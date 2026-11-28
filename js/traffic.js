@@ -347,11 +347,12 @@ function spawnMoving(A, px, pz, mid) {
   look(A, 0.05);
   return true;
 }
-function spawnBike(A, px, pz) {
+function spawnBike(A, px, pz, unseen = false) {
   const R0 = pick(NET.roads), d = Math.random() < 0.5 ? 1 : -1, a = rnd(R0.a0 + 10, R0.a1 - 10);
   if (NET.J && Math.abs(a) < 16) return false;
   const p = LP(R0, d, a, R0.bike);
   if (Math.hypot(p.x - px, p.z - pz) < 18 || !free(p.x, p.z, 10, A) || !clearAt(p.x, p.z, 1.6) || E.world.cars.some(C => !C.hidden && Math.hypot(C.x - p.x, C.z - p.z) < 6)) return false;
+  if (unseen && seen(p.x, p.z, 3)) return false;   // [fix100] a recycled bike never pops in where you can see it
   A.cruise = NET.bikeCruise * rnd(0.85, 1.15);
   bikeLeg(A, R0, d, a);
   A.x = p.x; A.z = p.z; A.yaw = yawOf(R0, d); A.v = A.cruise * 0.8; A.s = 0; A.seg = 0; A.down = false;
@@ -372,6 +373,7 @@ function bikeLeg(A, R0, d, a) {
   addUturn(Rt, r2, d2, aEnd, r2.bike, 2.6);
   Rt.next = { R: r2, d: -d2, a: aEnd };
   A.route = Rt; A.s = 0; A.seg = 0; A.off = A.offT = 0; A.passing = false;
+  A.jArr = 0; if (T.J && T.J.busy === A) T.J.busy = null;   // [fix100] junction handshake: a new leg drops any old claim on the crossing
 }
 // ---------------------------------------------------------------- trips: from a kerb (or the edge of the map) to another
 // start: a spot the car is parked at (null: anywhere — a fresh spawn). Returns { route, from, to } or null.
@@ -467,6 +469,7 @@ function gather() {
 function agent(A, dt) {
   if (A.st === 'hidden') {
     if (!T.panic && A.kind === 'car' && (A.respawn -= dt) <= 0) { A.respawn = rnd(4, 10); const P = E.getP(); spawnMoving(A, P ? P.s.pos.x : 0, P ? P.s.pos.z : 0, false); }
+    else if (!T.panic && A.kind === 'bike' && A.respawn > 0 && (A.respawn -= dt) <= 0) { A.respawn = rnd(4, 10); const P = E.getP(); if (spawnBike(A, P ? P.s.pos.x : 0, P ? P.s.pos.z : 0, true)) A.respawn = 0; }   // [fix100]
     return;
   }
   if (A.st === 'abandoned') return;
@@ -796,7 +799,9 @@ function hits(A, dt) {
   // the dead: knocked flying, or rolled over
   for (const u of E.Z.list) {
     if (!u.alive || !u.active || (u._carT > t)) continue;
-    const lx = inside(u.s.pos, 0.32); if (lx === null) continue;
+    const bsc = u.bossT ? Math.max(1, u.s.root.scale.x || 1) : 1;   // [fix100] a boss is wider (its scale)
+    const lx = inside(u.s.pos, 0.32 * bsc); if (lx === null) continue;
+    if (u.bossT && u.bossT !== 'mini' && sp > 1.6) { u._carT = t + 1; E.damage(u, car ? sp * 1.5 : 2, null, { dir: new THREE.Vector3(s, 0, c), part: 'chest', vehicle: true }); if (car) crash(A, sp, 'flesh'); else knockOff(A, s, c, Math.max(sp, 3.5)); continue; }   // [fix100] heavy: like hitting a wall
     if (u.z && u.z.down > 0 && !u.s.fly) { if (sp > 1) { u._carT = t + 0.6; E.damage(u, car ? 8 + sp : 3, null, { dir: new THREE.Vector3(0, -1, 0), part: 'chest', vehicle: true }); if (E.SND.stomp) E.SND.stomp(V3.set(u.s.pos.x, 0.3, u.s.pos.z)); } continue; }
     if (sp < (car ? 2.5 : 2.2)) continue;
     u._carT = t + 0.8;
@@ -816,7 +821,7 @@ function hits(A, dt) {
 function look(A, dt) {
   if (A.kind === 'car') {
     A.out = 0;
-    DRIVE.carLook(A, dt, { brakeLit: A.brakeLit && A.st !== 'parked', ind: A.st === 'drive' || A.st === 'ready' ? A.ind || 0 : 0 });
+    DRIVE.carLook(A, dt, { off: A.st === 'parked' /* [fix100] */, brakeLit: A.brakeLit && A.st !== 'parked', ind: A.st === 'drive' || A.st === 'ready' ? A.ind || 0 : 0 });
     // the driver, sat at the wheel (posed in full when you could see it, less often further off)
     const D = A.D; if (!D || D.st !== 'seat') return;
     seatPose(A, D, dt);
@@ -916,7 +921,7 @@ function doorPt(A) { return DRIVE.carToWorld(A, A.hx + 0.5, A.spec.cab.front + 0
 // gone somewhere else, out of sight: parked on another street, or driving in from the edge of the map
 function nearYou(A, r) { const P = E.getP && E.getP(); return !!P && Math.hypot(P.s.pos.x - A.x, P.s.pos.z - A.z) < r; }
 function recycle(A) {
-  if (A.kind === 'bike') { const P = E.getP(); hideAgent(A); for (let k = 0; k < 20; k++) if (spawnBike(A, P ? P.s.pos.x : 0, P ? P.s.pos.z : 0)) break; return; }
+  if (A.kind === 'bike') { const P = E.getP(); hideAgent(A); let ok = false; for (let k = 0; k < 20 && !ok; k++) ok = spawnBike(A, P ? P.s.pos.x : 0, P ? P.s.pos.z : 0, true); if (!ok) A.respawn = rnd(3, 8); return; }   // [fix100] unseen; retried later
   const D = A.D;
   if (A.spot) { A.spot.taken = null; A.spot = null; } if (A.dest) { A.dest.taken = null; A.dest = null; }
   const S = pick(NET.spots.filter(S => !S.taken && !seen(S.x, S.z, 4) && planFrom(A, S)));

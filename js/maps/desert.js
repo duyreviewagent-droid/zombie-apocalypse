@@ -434,7 +434,7 @@ export function buildMap(K) {
     K.wbeam([tx - 0.2, TOPY + 2.1, tz + 0.3], [tx - 1.8, TOPY + 0.3, tz + 1.6], 0.012, 0.012, M.fabricC);
     inst(G.cushion, 'fabricB', mat4(tx - 1.6, TOPY, tz - 1.6, 0.3, 1, 1, 1.4)); inst(G.lantern, 'lanternOn', mat4(tx - 1.9, TOPY + 0.25, tz - 1.0), false);
     lampAt(tx - 1.9, TOPY + 0.6, tz - 1.0, { pool: 1.4, gy: TOPY, pow: 0.25, dist: 6 });
-    K.container('nightstand', tx - 1.6, tz - 1.6, 0.3, 'Father Tomás\'s blanket', 0, null, { floorY: TOPY });   // [fix100] note('chapel', tx - 1.6, tz - 1.4, TOPY + 0.1);
+    K.container('nightstand', tx - 1.6, tz - 1.6, 0.3, 'Father Tomás\'s blanket', 0, null, { floorY: TOPY }); note('chapel', tx - 1.6, tz - 1.4, TOPY + 0.1);   // [fix100i] note back out of the comment
     K.container('closet', tx + 1.6, tz + 1.5, 0.9, 'Closet under the stairs', 0);
   }
 

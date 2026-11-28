@@ -116,8 +116,11 @@ export function update(dt, hour, day) {
 // are you close enough to the door to climb in, while it waits?
 export function canBoard(pos) {
   if (!S || S.st !== 'landed' || S.boardT <= 0 || !pos) return false;
-  const d = doorPos();
-  return Math.hypot(pos.x - d.x, pos.z - d.z) < C.boardRadius && Math.abs((pos.y ?? d.y) - S.gy) < 2.2;
+  const d = doorPos(), v = VEH(), near = p => Math.hypot(pos.x - p.x, pos.z - p.z) < C.boardRadius;
+  if (Math.abs((pos.y ?? d.y) - S.gy) >= 2.2) return false;
+  if (near(d)) return true;
+  if (!v.door) { const d2 = v.group.localToWorld(V(-DOOR.x, DOOR.y, DOOR.z)); if (near(d2)) return true; }   // [fix100i] the helicopter has a door on each side
+  return false;
 }
 // someone climbs in: 'player' (default), or any object ({ player: true, id, name } for an online player, a townsperson…).
 // Returns the seat number (use seatPos(i) to sit a body inside if you want), or -1 if it can't take them now.

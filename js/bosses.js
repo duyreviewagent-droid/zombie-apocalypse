@@ -62,6 +62,7 @@ export function spawnBoss(type = 'mini', x, z) {
     const yaw = P.s.yaw, d = { mini: 6, boss: 9, giant: 32 }[type];
     x = P.s.pos.x + Math.sin(yaw) * d; z = P.s.pos.z + Math.cos(yaw) * d;
     if (type === 'giant') { const f = freeNear(x, z, 8); if (f) [x, z] = f; }
+    else { const f = spawnSpot(P, yaw, d, BOSS_TYPES[type].room); if (f) [x, z] = f; }   // [fix100] walkable, in sight, room to stand
   }
   const u = body(P); if (!u) return null;
   wake(u, x, z, { boss: type, force: true, state: 'chase', yaw: Math.atan2(P.s.pos.x - x, P.s.pos.z - z) });
@@ -83,10 +84,10 @@ export function update(dt) {
     if (!u.active || !u.bossT) { live.delete(u); continue; }
     if (!u.alive) { if (!u.bossDone) { u.bossDone = true; died(u, P); } if (u.deadT > 3 || !u.giant) live.delete(u); continue; }
     if (u.heavy && u.s.fly) u.s.fly = null;
-    if (u.bossT === 'mini' || !P) continue;
-    // the bar: the boss or The Zombie that's near, or after you
-    const d = u.s.pos.distanceTo(P.s.pos), on = d < (u.giant ? 140 : 40) || (u.z.state === 'chase' && u.z.tgt === P && d < 80);
-    const score = (u.giant ? -1000 : 0) + d;
+    if (!P) continue;
+    // the bar: the boss or The Zombie that's near, or after you (a mini boss only close by and after you, and a boss beats it) [fix100]
+    const d = u.s.pos.distanceTo(P.s.pos), mini = u.bossT === 'mini', on = mini ? d < 22 && u.z.state === 'chase' && u.z.tgt === P : d < (u.giant ? 140 : 40) || (u.z.state === 'chase' && u.z.tgt === P && d < 80);
+    const score = (u.giant ? -1000 : mini ? 300 : 0) + d;
     if (on && score < bd) { bd = score; best = u; }
   }
   showBar(['play', 'bag', 'note', 'phone'].includes(G.state) && P && P.alive ? best : null);
@@ -136,6 +137,16 @@ function kids(u, n, type, P) {
   SND.stomp && SND.stomp(V(c.x, 0.3, c.z));
   emit('zombieGroan', spots.length ? Z.list[Z.list.length - 1] : u, true);
 }
+// [fix100] a test boss's spot: on the ground, with room for its size, and you can see it (ahead first, then round you)
+function spawnSpot(P, yaw, d, R) {
+  const Wd = W(), a0 = V(P.s.pos.x, 1, P.s.pos.z), b0 = V();
+  for (let k = 0; k < 24; k++) {
+    const a = yaw + (k ? ((k & 1) ? 1 : -1) * Math.ceil(k / 2) * 0.26 : 0), dd = d * (k < 12 ? 1 : 0.7);
+    const x = P.s.pos.x + Math.sin(a) * dd, z = P.s.pos.z + Math.cos(a) * dd;
+    if (Wd.walkable(x, z) && roomFor(x, z, R) && Wd.los(a0, b0.set(x, 1, z))) return [x, z];
+  }
+  return null;
+}
 function roomFor(x, z, r) { const Wd = W(); for (let a = 0; a < 8; a++) if (!Wd.walkable(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r)) return false; return true; }
 
 // ---------------------------------------------------------------- the boss bar
@@ -148,25 +159,39 @@ function showBar(u) {
     st.textContent = `#bossBar{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 98px);transform:translateX(-50%) translateY(-6px);width:min(560px,70vw);z-index:40;pointer-events:none;opacity:0;transition:opacity .35s,transform .35s;text-align:center;font-family:'Bebas Neue','Oswald',Impact,sans-serif;color:#f2e6d8}
 #bossBar.on{opacity:1;transform:translateX(-50%)}
 body.heliOn #bossBar{top:calc(78px + 3vh + 170px)}
-#bossBar b{display:block;font-weight:400;font-size:22px;letter-spacing:.22em;text-shadow:0 2px 6px #000,0 0 18px rgba(180,20,10,.55);margin-bottom:4px}
+#bossBar b{display:block;white-space:nowrap;font-weight:400;font-size:22px;letter-spacing:.22em;text-shadow:0 2px 6px #000,0 0 18px rgba(180,20,10,.55);margin-bottom:4px}
 #bossBar.giant b{font-size:30px;letter-spacing:.3em;color:#ffd9c8}
 #bossBar .tr{position:relative;height:11px;background:rgba(10,6,6,.72);border:1px solid rgba(255,220,200,.28);box-shadow:0 2px 10px rgba(0,0,0,.6);overflow:hidden}
 #bossBar .tr i{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:left;display:block}
 #bossBar .lag{background:#f0d8b0;opacity:.55;transition:transform .9s .25s}
 #bossBar .hp{background:linear-gradient(#e0321c,#8c120a);transition:transform .12s}
+#bossBar.mini{width:min(380px,50vw)}#bossBar.mini b{font-size:17px;letter-spacing:.18em}#bossBar.mini .tr{height:8px}#bossBar.mini .hp{background:linear-gradient(#d0601c,#7c2a0a)}
 @media (max-width:620px),(max-height:520px){#bossBar{top:calc(env(safe-area-inset-top,0px) + 58px)}#bossBar b{font-size:17px}#bossBar.giant b{font-size:22px}#bossBar .tr{height:8px}}`;
     document.head.appendChild(st); document.body.appendChild(bar);
   }
   const bigEl = document.getElementById('big'), hide = !!(bigEl && +bigEl.style.opacity > 0.05);   // (out of the way of a big announcement)
   if (bar._hide !== hide) { bar._hide = hide; bar.style.visibility = hide ? 'hidden' : ''; }
   if (u !== barU) {
-    barU = u; bar.classList.toggle('on', !!u);
-    if (u) { bar.classList.toggle('giant', !!u.giant); bar.querySelector('b').textContent = BOSS_TYPES[u.bossT].name; }
+    barU = u; bar.classList.toggle('on', !!u); document.body.classList.toggle('bossOn', !!u);   // [fix100]
+    if (u) { bar.classList.toggle('giant', !!u.giant); bar.classList.toggle('mini', u.bossT === 'mini'); bar.querySelector('b').textContent = BOSS_TYPES[u.bossT].name; bar._fit = -1; }
   }
+  if (u && C.t - (bar._fit ?? -1) > 0.5) { bar._fit = C.t; fitBar(); }
   if (u) {
     const k = clamp(u.hp / u.maxHp, 0, 1).toFixed(3);
     if (bar._k !== k) { bar._k = k; bar.querySelector('.hp').style.transform = bar.querySelector('.lag').style.transform = `scaleX(${k})`; }
   }
+}
+
+// [fix100] phones / small screens: sit under the clock + compass and between the objective panel and its mirror on the right
+const fitMQ = typeof matchMedia === 'function' ? matchMedia('(max-width:900px),(max-height:560px)') : null;
+function fitBar() {
+  if (!fitMQ || !fitMQ.matches) { if (bar._fitOn) { bar._fitOn = false; bar.style.top = bar.style.width = ''; } return; }
+  const vis = el => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none' ? r : null; };
+  const o = vis(document.getElementById('obj')), cl = vis(document.getElementById('clock')), cp = vis(document.getElementById('compass'));
+  const W0 = innerWidth, side = o && o.top < 160 ? o.right + 10 : 16;
+  bar.style.width = Math.max(150, Math.min(bar.classList.contains('mini') ? 320 : 460, W0 - side * 2)) + 'px';
+  bar.style.top = Math.round(Math.max(cl ? cl.bottom : 0, cp ? cp.bottom : 0, 40) + 6) + 'px';
+  bar._fitOn = true;
 }
 
 // ---------------------------------------------------------------- THE ZOMBIE: where it comes in, its route, its mind
@@ -204,7 +229,7 @@ function announce(u) {
 
 // its own map of the town at 2 m: only buildings and walls stop it (it steps over fences, cars, hedges)
 let grid = null;
-const GC = 2, GM = 1.7;   // cell, and how far its legs keep from a wall
+const GC = 2, GM = 3.0;   // cell, and how far its legs keep from a wall [fix100] (was 1.7: its legs clipped walls)
 const tall = b => !b.off && b.y0 < 1.2 && b.y1 - Math.max(0, b.y0) > 2.3 && Math.max(b.hx, b.hz) > 0.7 && !b.noWalk && !b.window;
 function buildGrid() {
   const Wd = W(); if (grid && grid.w === Wd && grid.n === Wd.boxes.length && C.t - grid.t < 30) return grid;

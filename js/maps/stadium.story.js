@@ -75,7 +75,7 @@ export const calmGoal = 'Find <b>Ben</b> at the burger van, get a <b>programme</
 export const chapters = [
   { id: 'down', title: 'PITCH INVASION', goal: 'The lights are out and the gates are chained. Get <b>down from the stand</b> into the <b>concourse</b>.', done: 'reach:concourseN' },
   { id: 'tunnel', title: 'THE TUNNEL', goal: 'Through the <b>players\' tunnel</b> and the <b>dressing rooms</b>: the <b>floodlight key</b> is in the red cabinet in the <b>groundsman\'s store</b>.' },
-  { id: 'lights', title: 'LIGHTS ON', goal: 'Up the <b>back stairs</b> of the Main Stand to the <b>switch room</b>. Turn the <b>floodlights</b> on. Hold out until <b>02:00</b> on <b>day 3</b>.' },   // [fix100]   // (done in beats(): only once the lights are on — the helicopter can't land in the dark)
+  { id: 'lights', title: 'LIGHTS ON', goal: 'Up the <b>back stairs</b> of the Main Stand to the <b>switch room</b>. Turn the <b>floodlights</b> on. Hold out until <b>02:00</b> tonight.' },   // [fix100i] first flight is 02:00 day 2 (done in beats(): only once the lights are on — the helicopter can't land in the dark)
   { id: 'heli', title: 'THE HELICOPTER', goal: 'The air ambulance lands on the <b>centre circle</b>. It waits <b>one minute</b>. Get in — <b>E</b>.', done: 'board' },
 ];
 

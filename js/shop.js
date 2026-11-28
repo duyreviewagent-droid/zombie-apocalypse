@@ -78,6 +78,21 @@ const vendTex = () => canvasTex(256, 512, (g, w, h) => {
   g.fillStyle = '#000'; g.fillRect(212, 220, 10, 30); g.fillStyle = '#e8c860'; g.font = 'bold 11px Helvetica'; g.fillText('COINS', 217, 266); g.fillText('BILLS', 217, 300); g.fillStyle = '#000'; g.fillRect(198, 306, 38, 6);
   g.fillStyle = '#000'; g.fillRect(14, 448, 166, 46); g.fillStyle = '#e8e8e8'; g.font = 'bold 14px Helvetica'; g.fillText('PUSH', 97, 476);
 });
+// [fix100] the machine's painted-steel body (shared), and the goods on the shelves: printed packets, not plain blocks
+let bodyM = null, goodsM = null;
+const bodyMat = () => bodyM || (bodyM = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.35, map: canvasTex(128, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#5a0c10'); gr.addColorStop(0.5, '#7e161b'); gr.addColorStop(1, '#5a0c10'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${0.03 + Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1); }
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, h - 22, w, 22); g.fillRect(0, 0, w, 4); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(6, 8, 2, h - 34); g.fillRect(w - 8, 8, 2, h - 34);
+  zlMark(g, w / 2, 70, 44, 'rgba(244,215,122,.85)'); g.fillStyle = 'rgba(240,230,200,.7)'; g.textAlign = 'center'; g.font = 'bold 12px Helvetica, Arial, sans-serif'; g.fillText('ICE COLD', w / 2, 104);
+  g.fillStyle = 'rgba(60,40,20,.35)'; for (let i = 0; i < 5; i++) g.fillRect(10 + Math.random() * (w - 30), h - 60 + Math.random() * 30, 8 + Math.random() * 14, 2);   // scuffs at kick height
+}) }));
+const goodsMats = () => goodsM || (goodsM = [['#c8201a', '#fff', 'COLA'], ['#1a5ac8', '#e8f4ff', 'AQUA'], ['#e8b020', '#7a1a10', 'CHIPS'], ['#2a7a3a', '#f4f0d8', 'SOUP'], ['#e8e4d8', '#c8201a', 'BEANS'], ['#e86a1a', '#fff', 'BAR']].map(([bg, fg, t], k) =>
+  new THREE.MeshStandardMaterial({ roughness: k === 0 || k === 3 || k === 4 ? 0.3 : 0.6, metalness: k === 0 || k === 3 || k === 4 ? 0.35 : 0, map: canvasTex(64, 128, (g, w, h) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(6, 0, 6, h); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10);
+    g.fillStyle = fg; g.beginPath(); g.ellipse(w / 2, h * 0.36, 22, 14, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = bg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 13px Helvetica, Arial, sans-serif'; g.fillText(t, w / 2, h * 0.36 + 1);
+    g.fillStyle = fg; g.font = '9px Helvetica, Arial, sans-serif'; g.fillText('zLux · ' + (10 + k * 7) + 'oz', w / 2, h * 0.7); g.fillRect(14, h * 0.8, w - 28, 2);
+  }) })));
 const boxTex = () => canvasTex(512, 256, (g, w, h) => {
   g.fillStyle = '#8a6a42'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 42) { g.fillStyle = 'rgba(40,24,10,.5)'; g.fillRect(0, y, w, 3); }
   g.fillStyle = '#efe6d0'; g.fillRect(40, 30, w - 80, h - 60); zlMark(g, w / 2, 86, 84, '#2a3a20');
@@ -90,7 +105,7 @@ function buildShop(map) {
   const D = defs(map); if (!D) return;
   const W = E.world, P = Pf(D.x, D.z, D.yaw), gy = (W.groundY ? W.groundY(D.x, D.z, 0) : 0) || 0;
   const g = new THREE.Group(); g.position.set(D.x, gy, D.z); g.rotation.y = D.yaw; E.scene.add(g);
-  const S = { ...D, map, g, P, gy, cons: [], stock: null, sold: null };
+  const S = { ...D, map, g, P, gy, cons: [], stock: null, sold: null, reg: null };   // [fix100] reg: the till container (D.reg is its spot)
   const box = (m, w, h, d, x, y, z, ry = 0, parent = g) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
   const solid = (lx, lz, hx, hz, y1, surf = 'wood', ry = 0, y0 = 0) => { const [wx, wz] = P(lx, lz); const b = W.solid(wx, wz, hx, hz, D.yaw + ry, gy + y1, surf, gy + y0); if (W.moveBox) W.moveBox(b, b.x, b.z, b.yaw); return b; };
   // the counter (where the map has none)
@@ -109,7 +124,15 @@ function buildShop(map) {
     for (const sx of [-1, 1]) { box(wall, 0.08, 2.4, 1.9, sx * (D.hw + 0.3), 1.2, -0.6); solid(sx * (D.hw + 0.3), -0.6, 0.05, 0.95, 2.4, 'metal'); }
     box(mat('darkMetal', 0x2a2e34), D.hw * 2 + 0.9, 0.1, 2.6, 0, 2.45, -0.35);
     box(mat('shelfMetal', 0x8a8e94), D.hw * 2, 0.04, 0.32, 0, 1.3, -1.3); box(mat('shelfMetal', 0x8a8e94), D.hw * 2, 0.04, 0.32, 0, 1.75, -1.3);
-    const cols = [0xc8201a, 0x1a5ac8, 0xe8b020, 0x2a9a3a]; for (let k = 0; k < 14; k++) { const m = new THREE.MeshStandardMaterial({ color: cols[k % 4], roughness: 0.5 }); box(m, 0.08, 0.14, 0.08, -D.hw + 0.15 + (k % 7) * 0.33, 1.39 + Math.floor(k / 7) * 0.45, -1.3); }
+    const gm = goodsMats(); for (let k = 0; k < 14; k++) { const m = gm[k % gm.length]; box(m, 0.08, 0.14, 0.08, -D.hw + 0.15 + (k % 7) * 0.33, 1.39 + Math.floor(k / 7) * 0.45, -1.3); }   // [fix100] shared printed goods
+  }
+  if (D.build === 'counter' && D.shelf) {   // [fix100] the commissary's stocked shelf (behind the keeper) and its sign
+    const sm = mat('steel', 0x9aa0a6), gm = goodsMats(), sz = -1.38, sw = D.hw * 2;
+    for (const sx of [-1, 1]) box(sm, 0.04, 1.9, 0.36, sx * D.hw, 0.95, sz);
+    for (let r = 0; r < 4; r++) { const y = 0.12 + r * 0.5; box(sm, sw, 0.03, 0.36, 0, y, sz); if (r < 3 || !C.mobile) for (let k = 0; k < (C.mobile ? 6 : 9); k++) { const n = C.mobile ? 6 : 9; box(gm[(k + r * 2) % gm.length], 0.11 + (k % 2) * 0.03, 0.16 + (k % 3) * 0.04, 0.1, -D.hw + 0.16 + k * (sw - 0.32) / (n - 1), y + 0.1 + (k % 3) * 0.02, sz + 0.04); } }
+    solid(0, sz, D.hw, 0.2, 1.9, 'metal');
+    const t = signTex(D.title, 'ZLUX ONLY · NO CREDIT'), m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.15 });
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), m); sg.position.set(0, 2.42, sz + 0.02); g.add(sg); box(mat('darkMetal', 0x2a2e34), 1.68, 0.88, 0.04, 0, 2.42, sz - 0.02);
   }
   // the sign: "zLux accepted" (a big one on the kiosk, a card on the counter elsewhere)
   { const t = signTex(D.title, 'zLUX ACCEPTED HERE'), m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.18 });
@@ -117,26 +140,26 @@ function buildShop(map) {
     if (big) sg.position.set(0, 2.95, 0.98); else { sg.position.set(-0.45, D.top + 0.13, D.hd ? D.hd - 0.05 : 0.2); sg.rotation.x = -0.25; }
     g.add(sg); if (big) { const back = sg.clone(); back.rotation.y = Math.PI; back.position.z = 0.9; g.add(back); box(mat('darkMetal', 0x2a2e34), 2.5, 1.3, 0.06, 0, 2.95, 0.94); } }
   // the till: a cash register, a bill sticking out of the drawer, a tray of coins, a banded stack
-  { const [rx, rz] = D.reg, k = new THREE.Group(); k.position.set(rx, D.top, rz); k.rotation.y = Math.PI; g.add(k);
+  { const [rx, rz] = D.reg, k = new THREE.Group(), coins = []; k.position.set(rx, D.top, rz); k.rotation.y = Math.PI; g.add(k);
     const blk = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.5 }), scr = new THREE.MeshStandardMaterial({ color: 0x103020, emissive: 0x40ff90, emissiveIntensity: 0.5 });
     box(blk, 0.34, 0.09, 0.32, 0, 0.045, 0, 0, k); box(blk, 0.3, 0.1, 0.18, 0, 0.14, 0.05, 0, k);
     const sc = box(blk, 0.22, 0.14, 0.02, 0, 0.27, -0.02, 0, k); sc.rotation.x = -0.35; const sf = box(scr, 0.19, 0.11, 0.005, 0, 0.27, -0.032, 0, k); sf.rotation.x = -0.35;
     const b = M.makeBill(20, 0.5); b.position.set(0.02, 0.06, -0.19); b.rotation.y = 0.15; k.add(b);
-    for (let i = 0; i < 6; i++) { const c = M.makeCoin(i % 2 === 0); c.position.set(-0.05 + (i % 3) * 0.028, D.top + 0.0012 + Math.floor(i / 3) * 0.0023, 0.08); c.position.add(new THREE.Vector3(rx + 0.25, -D.top, rz)); g.add(c); }
+    for (let i = 0; i < 6; i++) { const c = M.makeCoin(i % 2 === 0); c.position.set(-0.05 + (i % 3) * 0.028, D.top + 0.0012 + Math.floor(i / 3) * 0.0023, 0.08); c.position.add(new THREE.Vector3(rx + 0.25, 0, rz)); g.add(c); coins.push(c); }   // [fix100] on the counter top (was -D.top: on the floor)
     const st = M.makeStack(10, 10); st.position.set(rx - 0.28, D.top + 0.001, rz + 0.04); st.rotation.y = 0.3; g.add(st);
-    S.till = [k, st];
+    S.till = [k, st, ...coins];
   }
   // the register to rob once it's all gone wrong (the Quick Stop has its own)
   const [rwx, rwz] = P(D.reg[0], D.reg[1] - 0.25);
-  if (D.useReg) { let best = null, bd = 2; for (const c of W.containers) { if (c.kind !== 'register') continue; const d = Math.hypot(c.x - D.useReg[0], c.z - D.useReg[1]); if (d < bd) { bd = d; best = c; } } if (best) best.zlxBig = true; }
-  else { const c = W.container('register', rwx, rwz, D.top, D.regLabel || 'The till', D.yaw + Math.PI, null, { zlxBig: true, hidden: true }); S.cons.push(c); }
+  if (D.useReg) { let best = null, bd = 2; for (const c of W.containers) { if (c.kind !== 'register') continue; const d = Math.hypot(c.x - D.useReg[0], c.z - D.useReg[1]); if (d < bd) { bd = d; best = c; } } if (best) { best.zlxBig = true; S.reg = best; } }   // [fix100] S.reg: the till container
+  else { const c = W.container('register', rwx, rwz, D.top, D.regLabel || 'The till', D.yaw + Math.PI, null, { zlxBig: true, hidden: true }); S.cons.push(c); S.reg = c; }
   if (D.shelf) { const [sx, sz] = P(-0.4, -0.3); S.cons.push(W.container(D.shelf[0], sx, sz, D.top, D.shelf[1], D.yaw + Math.PI, null, { hidden: true })); }
   // the vending machine / honesty box (works before and after)
   if (D.vend) {
     const V = D.vend, [vx, vz] = V.w || P(...V.at), vyaw = V.w ? V.yaw : D.yaw + (V.ry || 0), vy = (W.groundY ? W.groundY(vx, vz, 0) : 0) || 0;
     const vg = new THREE.Group(); vg.position.set(vx, vy, vz); vg.rotation.y = vyaw; E.scene.add(vg);
     if (V.kind === 'vend') {
-      const t = vendTex(), front = new THREE.MeshStandardMaterial({ map: t, roughness: 0.35, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35 }), body = new THREE.MeshStandardMaterial({ color: 0x6a1014, roughness: 0.45, metalness: 0.3 });
+      const t = vendTex(), front = new THREE.MeshStandardMaterial({ map: t, roughness: 0.35, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35 }), body = bodyMat();   // [fix100] painted steel, not a flat colour
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.85, 0.72), [body, body, body, body, front, body]); m.position.y = 0.925; m.castShadow = m.receiveShadow = true; vg.add(m);
       const b = W.solid(vx, vz, 0.45, 0.36, vyaw, vy + 1.85, 'metal', vy); if (W.moveBox) W.moveBox(b, b.x, b.z, b.yaw);
     } else {
@@ -181,7 +204,7 @@ export function dropPile(x, z, n) {
 // ---------------------------------------------------------------- E: the counter, the machine, money on the floor
 const keeperOK = S => {
   const G = E.G; if (G.phase !== 'calm') return null;
-  if (S.keeperRaj) { const r = E.PEOPLE && E.PEOPLE.PPL && E.PEOPLE.PPL.cast && E.PEOPLE.PPL.cast.raj; return r && r.active && r.alive && !r.gone && !r.zu && !r.doomed ? 'Raj' : null; }
+  if (S.keeperRaj) { const r = E.PEOPLE && E.PEOPLE.PPL && E.PEOPLE.PPL.cast && E.PEOPLE.PPL.cast.raj; return r && r.active && r.alive && !r.gone && !r.zu && !r.doomed && (!r.s || Math.hypot(r.s.pos.x - S.x, r.s.pos.z - S.z) < 8) ? 'Raj' : null; }   // [fix100] (and at his counter)
   return S.k && S.k.st === 'idle' ? S.k.name : null;
 };
 const facing = (px, pz, yaw, x, z, lim = 1.4) => { const a = Math.atan2(x - px, z - pz) - yaw; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < lim; };
@@ -245,12 +268,19 @@ function injectUI() {
 }
 const fxOf = I => [I.food ? `food +${I.food}` : '', I.water ? `water ${I.water > 0 ? '+' : ''}${I.water}` : '', I.heal ? `health +${I.heal}` : '', I.stopBleed ? 'stops bleeding' : '', I.cure ? `infection −${I.cure}` : '', I.stam ? `stamina +${I.stam}` : ''].filter(Boolean).join(' · ');
 const descOf = id => { const I = ITEMS[id]; return fxOf(I) || (I.cat === 'ammo' ? 'ammunition' : I.cat === 'melee' ? 'a weapon' : I.cat === 'gun' ? 'a gun — loud' : id === 'battery' ? 'for the flashlight / lantern' : id === 'bottle' ? 'throw it: a distraction' : id === 'flashlight' ? 'F to switch on' : id === 'lantern' ? 'L to light it' : ''); };
+// [fix100] the stock lives in G.stats (saved with the checkpoint, reset with a new run)
+const savedStock = S => { const st = E.G.stats; return st && st.zlxStock && st.zlxStock[S.map]; };
+const keepStock = S => { const st = E.G.stats; if (!st || !S.stock) return; (st.zlxStock ||= {})[S.map] = { k: S.stock.map(it => it.left), v: (S.vstock || []).map(it => it.left) }; };
+const ownedGun = id => { const I = ITEMS[id], P = E.P && E.P(); return !!(I && I.cat === 'gun' && P && P.arms && P.arms.guns && P.arms.guns[id]); };
 function openShop(S, mode) {
   const G = E.G; if (G.state !== 'play') return;
-  if (!S.stock || S.stockRun !== G.runId) { S.stock = (STOCK[S.map] || STOCK.maple).map(a => ({ id: a[0], price: a[1], left: a[2], n: a[3] || 1 })); S.vstock = VEND.map(a => ({ id: a[0], price: a[1], left: a[2], n: 1 })); S.stockRun = G.runId; }
+  const who = mode === 'vend' ? null : keeperOK(S); if (mode !== 'vend' && !who) return;   // [fix100] the keeper left meanwhile: no 'null is behind the counter'
+  if (!S.stock || S.stockRun !== G.runId) {
+    S.stock = (STOCK[S.map] || STOCK.maple).map(a => ({ id: a[0], price: a[1], left: a[2], n: a[3] || 1 })); S.vstock = VEND.map(a => ({ id: a[0], price: a[1], left: a[2], n: 1 })); S.stockRun = G.runId;
+    const sv = savedStock(S); if (sv) { (sv.k || []).forEach((n, i) => { if (S.stock[i]) S.stock[i].left = Math.min(S.stock[i].left, n); }); (sv.v || []).forEach((n, i) => { if (S.vstock[i]) S.vstock[i].left = Math.min(S.vstock[i].left, n); }); }   // [fix100] a loaded save keeps what was bought
+  }
   open = { S, mode, list: mode === 'vend' ? S.vstock : S.stock };
   G.state = 'shop'; E.keys.clear(); G.mouse.left = G.mouse.right = false; G.useReq = false;
-  const who = mode === 'vend' ? null : keeperOK(S);
   $('zsEye').textContent = S.eyebrow;
   $('zsTitle').innerHTML = icon('shop') + esc(mode === 'vend' ? (S.vendAt.kind === 'box' ? 'Honesty box' : 'zLux vending') : S.title);
   $('zsSub').textContent = mode === 'vend' ? (S.vendAt.kind === 'box' ? 'Take what you need. Leave the Lux in the tin.' : 'Still lit. Still takes coins. Push the button, the coil turns.')
@@ -264,7 +294,7 @@ function render() {
   $('zsWallet').innerHTML = `${icon('wallet')}<span>In your wallet:</span> ${zl(have)}`;
   $('zsGrid').innerHTML = open.list.map((it, i) => {
     const I = ITEMS[it.id]; if (!I) return '';
-    const owned = I.one && G.inv[it.id] > 0, short = it.price - have;
+    const owned = (I.one && G.inv[it.id] > 0) || ownedGun(it.id), short = it.price - have;
     const why = it.left <= 0 ? 'Sold out' : owned ? 'You have one' : short > 0 ? `Need ${short} more` : 'Buy';
     const nm = (I.name || it.id) + (it.n > 1 ? ` <small>×${it.n}</small>` : '');
     return `<div class="zsIt ${why !== 'Buy' ? 'no' : ''}"><div class="zsTop">${icon(ITEM_ICON[it.id] || 'box')}<div class="zsNm">${nm}</div></div><div class="zsD">${esc(descOf(it.id))}</div>`
@@ -274,8 +304,8 @@ function render() {
 }
 function buy(i) {
   const G = E.G, it = open && open.list[i]; if (!it) return;
-  const I = ITEMS[it.id]; if (it.left <= 0 || (G.inv.zlux || 0) < it.price || (I.one && G.inv[it.id] > 0)) return;
-  G.inv.zlux -= it.price; it.left--;
+  const I = ITEMS[it.id]; if (it.left <= 0 || (G.inv.zlux || 0) < it.price || (I.one && G.inv[it.id] > 0) || ownedGun(it.id)) return;   // [fix100] owned guns too
+  G.inv.zlux -= it.price; it.left--; keepStock(open.S);
   const r = E.addItem(it.id, it.n);
   E.toast(`Bought ${I.name}${it.n > 1 ? ' ×' + it.n : ''}${r === 'repair' ? ' (fresh one)' : r === 'ammo' ? ' (took the ammo)' : ''} — Z ${it.price} Lux`, I.cat === 'gun' || I.cat === 'melee' ? 'gold' : 'good', ITEM_ICON[it.id]);
   if (E.SND && E.SND.pickup) E.SND.pickup(I.cat === 'melee' || I.cat === 'gun' ? 'weapon' : I.cat === 'ammo' ? 'ammo' : 'item');
@@ -318,7 +348,7 @@ export function update(dt) {
   const calm = G.phase === 'calm';
   for (const S of SHOPS) {
     for (const c of S.cons) c.hidden = calm;                 // the till and the stock: searchable once the keeper's gone
-    if (S.till && !calm) { const reg = S.cons[0]; if (reg && reg.searched) for (const o of S.till) o.visible = false; }
+    if (S.till && !calm) { const reg = S.reg && S.reg.kind ? S.reg : null; if (reg && reg.searched) for (const o of S.till) o.visible = false; }
     const K = S.k; if (!K) continue;
     const d = Math.hypot(K.s.pos.x - P.s.pos.x, K.s.pos.z - P.s.pos.z);
     if (calm) {

@@ -60,7 +60,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // ---------------------------------------------------------------- save (records and settings only)
 const SAVE_KEY = 'zombieapocalypse.save.v1';
 const save = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
-for (const [k, v] of Object.entries({ diff: 'medium', bestDays: 0, bestHours: 0, kills: 0, runs: 0, escapes: 0, deaths: 0, music: 0.6, sfx: 1, quality: 2, shake: true, sens: 1, view: 'third', invert: false })) save[k] ??= v;
+for (const [k, v] of Object.entries({ diff: 'medium', bestDays: 0, bestHours: 0, kills: 0, runs: 0, escapes: 0, deaths: 0, music: 0.6, sfx: 1, quality: MOB ? 1 : 2, shake: true, sens: 1, view: 'third', invert: false })) save[k] ??= v;   // [fix100] phones / tablets start on Medium (1)
 const PERSIST = !Q.has('nosave');
 function writeSave() { if (!PERSIST) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } }
 // ---------------------------------------------------------------- the map: picked on "Set up your run" (?map=<id> for tests). One map per page load.
@@ -142,17 +142,22 @@ function buildComposer() {
   const q = save.quality, pr = Math.min(devicePixelRatio, q >= 3 ? 2 : q >= 1 ? 1.25 : 1);
   renderer.setPixelRatio(pr);
   // MSAA only on Ultra (it's the most expensive thing per pixel); Medium / High get FXAA instead
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q >= 3 && pr < 1.5 && !Q.has('nomsaa') ? 4 : 0 });
+  const useAO = q >= 2 && !Q.has('noao');   // [fix100]
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q >= 3 && pr < 1.5 && !Q.has('nomsaa') ? 4 : 0, depthTexture: useAO ? new THREE.DepthTexture(1, 1) : null });   // [fix100] the scene pass's own depth feeds the AO (each of the composer's two targets gets its own copy)
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   aoPass = null;
-  if (q >= 2 && !Q.has('noao')) {   // ambient occlusion: full resolution on Ultra, half (8 samples) on High
+  if (useAO) {   // [fix100] ambient occlusion: full resolution on Ultra, half (8 samples) on High
     const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
     if (q < 3) { const ss = ao.setSize.bind(ao); ao.setSize = (w, h) => ss(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2))); ao.setSize(innerWidth, innerHeight); }
     ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.6, thickness: 1.4, scale: 1.15, samples: q >= 3 ? 16 : 8 });   // [render] a wider reach: corners, eaves, under cars and furniture sit in their own soft shade
+    // [fix100] no second scene draw for normals: GTAO reads the depth the RenderPass just wrote (normals rebuilt from depth)
+    ao._renderGBuffer = false; ao.normalTexture = null;
+    for (const m of [ao.gtaoMaterial, ao.pdMaterial]) { m.defines.NORMAL_VECTOR_TYPE = 0; m.defines.DEPTH_SWIZZLING = 'x'; m.uniforms.tNormal.value = null; m.needsUpdate = true; }
+    { const r0 = ao.render.bind(ao); ao.render = (rd, wb, rb, ...a) => { const d = rb && rb.depthTexture; if (d) { ao.gtaoMaterial.uniforms.tDepth.value = d; ao.pdMaterial.uniforms.tDepth.value = d; } return r0(rd, wb, rb, ...a); }; }
     ao.blendIntensity = 0.95; composer.addPass(ao); aoPass = ao;
   }
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.88); composer.addPass(bloomPass);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.5, 0.92); composer.addPass(bloomPass);   // [fix100] a higher threshold: lamp and tower halos glow, they don't wash out the screen
   composer.addPass(new OutputPass());
   fxaa = q >= 1 && q < 3 ? new ShaderPass(FXAAShader) : null; if (fxaa) composer.addPass(fxaa);
   film = new ShaderPass(FilmShader); composer.addPass(film);
@@ -169,7 +174,7 @@ function buildComposerMobile() {
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = null;
-  if (MOB.bloom && q >= 1) { bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.9); composer.addPass(bloomPass); }
+  if (MOB.bloom && q >= 1) { bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 0.93); composer.addPass(bloomPass); }   // [fix100] tamer halos
   composer.addPass(new OutputPass());
   fxaa = DEV.tablet && q >= 1 ? new ShaderPass(FXAAShader) : null; if (fxaa) composer.addPass(fxaa);   // tablets: a cheap edge smooth (no MSAA here)
   film = new ShaderPass(FilmShader); composer.addPass(film);
@@ -356,7 +361,7 @@ async function load() {
   if (!MAPLE()) placeMapNotes();
   if (world.lockGates) world.lockGates();
   ACC.init({ C, G, save, camera, Z, P: () => P, writeSave });   // [acc]
-  SHOP.init({ scene, world, camera, G, keys, KINDS, PEOPLE, SND, P: () => P, MAP_ID: () => MAP_ID, toast, think, addItem, startSearch, showScreen, closeBag, equipGun, startThrow, later, fillTank });   // [zLux] the store, its keeper, the HUD wallet
+  SHOP.init({ scene, world, camera, G, keys, KINDS, PEOPLE, SND, P: () => P, MAP_ID: () => MAP_ID, toast, think, addItem, startSearch, showScreen, closeBag, equipGun, startThrow, later, fillTank, STATS });   // [zLux] the store, its keeper, the HUD wallet [fix100] STATS: Big Spender
   initHeli();
   DRIVE.initDrive({ scene, world, SND, fx, camera, damage, noise, Z, C, getP: () => P, hasKeys: () => (G.inv && G.inv.keys || 0) > 0, PEOPLE });
   TRAFFIC.initTraffic({ scene, world, SND, fx, camera, damage, noise, Z, C, G, getP: () => P, PEOPLE, KINDS, onStep, MP });   // [traffic]
@@ -386,6 +391,10 @@ async function load() {
   // warm up every shader so nothing stutters the first time it appears
   $('loadtext').textContent = 'warming up'; await tick();
   if (MOB) capTextures(scene);   // smaller textures, lower anisotropy, before anything's uploaded
+  if (renderer.initTexture) {   // [fix100] upload every texture now, a batch per tick (no hitch the first time something comes into view)
+    const texs = new Set(); scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) for (const k in m) { const t = m[k]; if (t && t.isTexture && !t.isRenderTargetTexture && t.image) texs.add(t); } });
+    let n = 0; for (const t of texs) { try { renderer.initTexture(t); } catch { } if (++n % 24 === 0) await tick(); }
+  }
   // (compiled against the composer's own render target: drawing into it, three.js leaves tone mapping to the output
   // pass, so a compile against the screen would make programs the game never uses)
   const warm = async (obj, tgt = null) => { const rt0 = renderer.getRenderTarget(); renderer.setRenderTarget(composer.readBuffer);
@@ -549,7 +558,7 @@ function lob(from, target, maxV) {
   for (const ang of [0.45, 0.6, 0.75]) { const c = Math.cos(ang), s = Math.sin(ang), den = 2 * c * c * (h * Math.tan(ang) - dy); if (den <= 0) continue; const v = Math.sqrt(g * h * h / den); if (v <= maxV) return V(dx / h * c * v, s * v, dz / h * c * v); }
   return V(dx / h * Math.cos(0.7) * maxV, Math.sin(0.7) * maxV, dz / h * Math.cos(0.7) * maxV);
 }
-const fires = [];
+const fires = []; let fireN = 0;   // [fix100]
 function updateThrows(dt) {
   for (let i = throws.length - 1; i >= 0; i--) {
     const T = throws[i]; T.t += dt;
@@ -565,8 +574,9 @@ function updateThrows(dt) {
       scene.remove(T.m); throws.splice(i, 1);
       fx.glass(at); SND.glass(at, 1); noise(at, 30);
       if (hitZ && hitZ.unit.npc) { PEOPLE.hurtNPC(hitZ.unit, hitZ.part === 'head' ? 22 : 12, P, { part: hitZ.part, thrown: true, dir: d }); SND.meleeHit('blunt', at, hitZ.part === 'head', 0.6); }
-      else if (hitZ) { damage(hitZ.unit, 12, P, { dir: d, part: hitZ.part, knock: 0.3 }); SND.meleeHit('blunt', at, hitZ.part === 'head', 0.6); }
-      if (T.id === 'molotov') { if (h && !hitZ) at.addScaledVector(d, -0.35); const fy = world.groundY ? world.groundY(at.x, at.z, at.y + 0.3) : 0; const fp = V(at.x, fy + 0.02, at.z); fires.push({ p: fp, t: 9, r: 2.4, sndT: 0 }); SND.ignite(fp); world.blood && null; world.paint(fp.x, fp.z, 2.6, 'scorch', 0.9); fx.flames(fp, 2.4, 30); noise(fp, 22); }
+      else if (hitZ) { const hd = hitZ.part === 'head'; damage(hitZ.unit, hd ? 25 : 12, P, { dir: d, part: hitZ.part, knock: 0.3, weapon: T.id, thrown: true }); SND.meleeHit('blunt', at, hd, 0.6); }   // [fix100] credited to the bottle / Molotov; 25 on the head
+      if (hitZ) fx.blood(at, d, hitZ.part === 'head' ? 0.8 : 0.5);   // [fix100]
+      if (T.id === 'molotov') { if (h && !hitZ) at.addScaledVector(d, -0.35); const fy = world.groundY ? world.groundY(at.x, at.z, at.y + 0.3) : 0; const fp = V(at.x, fy + 0.02, at.z); fires.push({ p: fp, t: 9, r: 2.4, sndT: 0, id: ++fireN });   /* [fix100] id: which Molotov burned whom */ SND.ignite(fp); world.blood && null; world.paint(fp.x, fp.z, 2.6, 'scorch', 0.9); fx.flames(fp, 2.4, 30); noise(fp, 22); }
       continue;
     }
     T.v.y -= 9.8 * dt; T.p.addScaledVector(T.v, dt);
@@ -580,8 +590,8 @@ function updateThrows(dt) {
     fx.flames(F.p, F.r * Math.min(1, F.t / 2), 3);
     F.sndT -= dt; if (F.sndT <= 0) { F.sndT = 0.45; SND.fireLoop(F.p, Math.min(1, F.t / 3)); }
     const lvl = u => Math.abs((u.s.gy ?? u.s.pos.y) - F.p.y) < 1.2;   // same floor as the fire
-    for (const u of Z.list) if (u.alive && lvl(u) && Math.hypot(u.s.pos.x - F.p.x, u.s.pos.z - F.p.z) < F.r) { u.burn = 6; }
-    for (const n of C.npcs || []) if (n.alive && !n.gone && lvl(n) && Math.hypot(n.s.pos.x - F.p.x, n.s.pos.z - F.p.z) < F.r) { n.burnT = (n.burnT || 0) + dt; if (n.burnT > 0.4) { n.burnT = 0; PEOPLE.hurtNPC(n, 7, P, { fire: true }); if (Math.random() < 0.5) fx.fire(V(n.s.pos.x, 1, n.s.pos.z), 1); } }
+    for (const u of Z.list) if (u.alive && lvl(u) && Math.hypot(u.s.pos.x - F.p.x, u.s.pos.z - F.p.z) < F.r) { if (!(u.burn > 0 && u.burnD === u.deaths)) { u.burnId = F.id; u.burnAcc = 0; } u.burn = 1e9; u.burnD = u.deaths; }   // [fix100] alight until it dies
+    for (const n of C.npcs || []) if (n.alive && !n.gone && lvl(n) && Math.hypot(n.s.pos.x - F.p.x, n.s.pos.z - F.p.z) < F.r) { n.burnT = (n.burnT || 0) + dt; if (n.burnT > 0.4) { n.burnT = 0; PEOPLE.hurtNPC(n, 7, P, { fire: true, fireId: F.id }); if (Math.random() < 0.5) fx.fire(V(n.s.pos.x, 1, n.s.pos.z), 1); } }
     if (P.alive && !DRIVE.active() && lvl(P) && Math.hypot(P.s.pos.x - F.p.x, P.s.pos.z - F.p.z) < F.r * 0.85) { G.burnHurt = (G.burnHurt || 0) + dt; if (G.burnHurt > 0.35) { G.burnHurt = 0; damage(P, 4, null, { fire: true }); } }
   }
 }
@@ -597,7 +607,7 @@ addEventListener('keydown', e => {
   if ((e.code === 'KeyP' || e.code === 'Escape') && G.state === 'title' && STATS.isOpen()) return;
   if (e.code === 'KeyP' || e.code === 'Escape') { if (G.state === 'bag') closeBag(); else togglePause(); e.preventDefault(); return; }
   if (e.code === 'KeyV' && (G.state === 'play' || G.state === 'dead')) { save.view = save.view === 'first' ? 'third' : 'first'; writeSave(); syncSettings(); toast(save.view === 'first' ? 'First person' : 'Third person', 'grey'); tut('view'); return; }
-  if (e.code === 'Tab') { e.preventDefault(); if (G.state === 'bag' || (G.packAnim && G.packAnim.dir > 0)) closeBag(); else if (G.state === 'play' && P.alive) openBag(); return; }
+  if (e.code === 'Tab') { e.preventDefault(); if (TOUCH && G.state !== 'bag' && G.packAnim && G.packAnim.dir > 0 && (performance.now() - (G.bagT0 || 0) < 400 || PACK.swing <= 0.5)) return;   /* [fix100] touch: a double tap doesn't zip it straight back up */ if (G.state === 'bag' || (G.packAnim && G.packAnim.dir > 0)) closeBag(); else if (G.state === 'play' && P.alive) openBag(); return; }
   if (e.code === 'KeyT' && (G.state === 'play' || G.state === 'phone') && P.alive) { e.preventDefault(); if (G.state === 'phone') closePhone(); else openPhone(); return; }
   if (e.code === 'KeyM') { save.music = save.music > 0 ? 0 : 0.6; SND.setMusic(save.music); syncSettings(); writeSave(); }
   if (G.state === 'result' && (e.code === 'Enter' || e.code === 'Space')) { $('resultPanel').querySelector('button')?.click(); return; }
@@ -762,7 +772,7 @@ C.events.zombieClaw = u => {
 // each zombie's own voice: women higher, every one a little different, the big ones deep
 function zp(u) { if (!u) return 1; return ((u.big ? 0.72 : (u.s && (u.s.isFemale || (u.s.kind && u.s.kind.root && u.s.kind.root.userData.female)) ? 1.18 : 0.94)) + (((u.id || 0) * 29) % 9) * 0.012) * (u.vpK || 1); }   // [boss] vpK: deeper
 C.events.zombieGrab = u => {
-  if (MP.clawRemote(u, rnd(12, 18) * DIFF.dmg * (u.big ? 1.5 : 1), true)) return;   // MP: grabbed a friend: a bite on their side
+  if (MP.clawRemote(u, rnd(18, 26) * DIFF.dmg * (u.big ? 1.5 * u.bigK : 1), true)) return;   // [fix100] the same bite as yours   // MP: grabbed a friend: a bite on their side
   if (!P.alive || G.grabbedBy || G.vaulting || C.godMode) return;
   G.grabbedBy = u; G.grabT = 0; G.struggle = 0; tip('grab'); STATS.event('grabbed'); G.biteAt = rnd(1.9, 2.6) * (G.stam < 25 ? 0.8 : 1);
   u.z.hold = true;   // it takes hold of your shoulders (zombies.js zombiePose reaches both hands to you)
@@ -846,7 +856,7 @@ const DIFFS = {
   hard: { name: 'HARD', count: 1.2, speed: 1.1, run: 1.1, runners: 1, dmg: 1, big: 0.08, bigMul: 1, desc: '20% more zombies, 10% faster.' },
   extreme: { name: 'EXTREME', count: 2, speed: 1.5, run: 1.5, runners: 1.2, dmg: 1.3, big: 0.1, bigMul: 1, desc: 'Twice as many. 50% faster. They hit 30% harder.' },
   apocalypse: { name: 'APOCALYPSE', count: 3.5, speed: 2.2, run: 2.2, runners: 1.4, dmg: 2.2, big: 0.14, bigMul: 1.2, desc: '250% more, 120% faster, 120% more damage. The big ones are 1.2× worse.' },
-  zombiex: { name: 'ZombieX', count: 6, speed: 2, run: 2, runners: 1, dmg: 4, big: 0.18, bigMul: 1.6, allRun: true, noSprint: true, desc: '500% more. They ALL run, at double speed. 300% more damage. Big ones 1.6× worse. You can\'t run.' },
+  zombiex: { name: 'ZombieX', count: 6, speed: 2.4, run: 2.4, runners: 1, dmg: 4, big: 0.18, bigMul: 1.6, allRun: true, noSprint: true, desc: '500% more. They ALL run, 140% faster. 300% more damage. Big ones 1.6× worse. You can\'t run.' },
 };
 const DIFF = { dmg: 1 };
 const POOL_CAP = { easy: 34, medium: 34, hard: 40, extreme: 60, apocalypse: 84, zombiex: 110 };
@@ -927,14 +937,15 @@ function playerStep(dt) {
   if (G.stam <= 0.5) G.winded = true; if (G.winded && G.stam > 30) G.winded = false;
   // ---- melee ----
   if (!gun) {
-    if (G.clickReq && !grabbed && !busy && A.throwT < 0) {
+    const swapPend = G.weapon !== MEL.cur && (G.weapon === 'fists' || isMelee(G.weapon)) && HANDS && HANDS.busy();   // [fix100] the new one isn't in your hand yet: no swing
+    if (G.clickReq && !grabbed && !busy && !swapPend && A.throwT < 0) {
       // a body on the ground in front of you: finish it
       const downed = Z.list.find(u => u.alive && u.z.down > 0 && u.s.pos.distanceTo(S.pos) < 1.6 && Math.abs(wrapPi(Math.atan2(u.s.pos.x - S.pos.x, u.s.pos.z - S.pos.z) - aimYaw)) < 0.9);
       const opt = downed ? { anim: MEL.W.id === 'fists' ? 'Punch_Cross' : 'Sword_Attack', rate: 1.1 } : {};
-      if (MEL.attack(G.stam, opt)) { G.stam -= MEL.W.stam; MEL.swing.target = downed || null; tut('attack'); }
+      if (MEL.attack(G.stam, opt)) { G.stam -= MEL.W.stam; MEL.swing.target = downed || null; MEL.swing.W = MEL.W; tut('attack'); }   // [fix100] W: the weapon this swing started with
     }
-    if (G.shoveReq && !grabbed && !busy && !MEL.swing && G.stam > 5 && A.throwT < 0) {
-      if (MEL.attack(G.stam, { anim: 'Push', rate: 1.35, push: true })) { G.stam -= 12; }
+    if (G.shoveReq && !grabbed && !busy && !swapPend && !MEL.swing && G.stam > 5 && A.throwT < 0) {
+      if (MEL.attack(G.stam, { anim: 'Push', rate: 1.35, push: true })) { G.stam -= 12; MEL.swing.W = MEL.W; }   // [fix100]
     }
     const ev = MEL.update(dt);
     if (MEL.whoosh) SND.swing(MEL.whooshK, null);
@@ -969,7 +980,7 @@ function playerStep(dt) {
 }
 // a swing lands: whoever's in front of you, within reach
 function meleeLand(aimYaw) {
-  const W = MEL.W, S = P.s, sw = MEL.swing || {};
+  const sw = MEL.swing || {}, W = sw.W || MEL.W, S = P.s;   // [fix100] the weapon you swung, even if it changed mid-swing
   const push = !!sw.push, power = sw.power || 1;
   const reach = push ? 1.2 : W.reach + 0.05, arc = push ? 1.25 : W.heavy ? 0.95 : 0.8;
   const hits = [];
@@ -1236,6 +1247,7 @@ function setupMapStory() {
   G.radioDone = false;
   if (STORY && STORY.reset) try { STORY.reset(); } catch (e) { console.error(e); }
   if (world.lockGates) try { world.lockGates(); } catch (e) { console.error(e); }
+  if (STORY && STORY.cast && PEOPLE.castMap) try { PEOPLE.castMap(STORY.cast, (MAPINFO && MAPINFO.spots) || (world.jungle && world.jungle.SPOTS) || {}); } catch (e) { console.error(e); }   // [fix100] the map's own people, at their places
 }
 // the map's broadcast (radio, walkie-talkie, prison PA): captions only — the words on screen, never a made-up voice
 function startMapNews() {
@@ -1430,7 +1442,7 @@ function mapIntroLines() {
   return [`<p class="date">${String((STORY && STORY.subtitle) || '').toUpperCase()} · ${mapName().toUpperCase()} · ${hhmm((STORY && STORY.startHour) ?? 8)}</p>`, ...il.map(l => `<p>${String(l).replace(/</g, '&lt;')}</p>`), ...(role && STORY.roles && STORY.roles[role] && STORY.roles[role].startText ? [`<p>${STORY.roles[role].startText}</p>`] : [])];
 }
 function introThen(fn) {
-  const lines = !MAPLE() ? mapIntroLines() : ['<p class="date">SATURDAY, NOVEMBER 8 · MAPLE HOLLOW · 10:30 AM</p>', '<p>Blue sky. Somebody\'s mowing a lawn two streets over. Down at the Quick Stop, Raj has fired up the grill.</p>', `<p>You're ${G.who ? G.who.name : 'Sam Carter'}, ${G.who ? G.who.job : 'high-school history teacher'}, at ${G.who ? addressOf(G.who.house) : '44 Main St'}. Em took the kids to her sister\'s in Ridgefield for the weekend. The house is quiet.</p>`, '<p>It\'s a normal Saturday.</p>', '<p>For about another hour and a half.</p>'];
+  const lines = !MAPLE() ? mapIntroLines() : ['<p class="date">SATURDAY, NOVEMBER 8 · MAPLE HOLLOW · 10:30 AM</p>', '<p>Blue sky. Somebody\'s mowing a lawn two streets over. Down at the Quick Stop, Raj has fired up the grill.</p>', `<p>You're ${G.who ? G.who.name : 'Sam Carter'}, ${G.who ? G.who.job : 'high-school history teacher'}, at ${G.who ? addressOf(G.who.house) : '44 Main St'}. ${isSam() ? 'Em took the kids to her sister\'s in Ridgefield for the weekend. ' : 'Nothing on till lunch. '}The house is quiet.</p>`, '<p>It\'s a normal Saturday.</p>', '<p>For about another hour and a half.</p>'];
   $('introLines').innerHTML = lines.join('');
   G.state = 'intro'; showScreen('intro');
   const ps = [...$('introLines').children];
@@ -1725,7 +1737,8 @@ function tutShow() {
   $('tutN').textContent = `TUTORIAL · STEP ${TUT.i + 1} OF ${TL().length}`; $('tutTitle').textContent = S.title; $('tutText').innerHTML = S.text;
   $('tutKeys').innerHTML = S.keys.map(k => `<kbd>${k}</kbd>`).join('');
   $('tutDots').innerHTML = TL().map((_, i) => `<i class="${i < TUT.i ? 'd' : i === TUT.i ? 'c' : ''}"></i>`).join('');
-  $('tutSkip').textContent = 'Skip tutorial'; $('tutNext').style.display = '';
+  $('tutSkip').textContent = (innerWidth <= 700 || innerHeight <= 560) ? 'Skip ›' : 'Skip tutorial';   // [fix100i]
+  $('tutNext').style.display = '';
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   if (TUT.done.has(S.id)) { TUT.wait = 0.6; el.classList.add('ok'); }
 }
@@ -1791,6 +1804,7 @@ function faceOf(body, name = '') {   // [looks] the portrait is of the person yo
   const fk = body + ':' + name; if (FACES[fk] != null) return FACES[fk];
   try {
     const ps = new THREE.Scene(); ps.background = new THREE.Color(0x1c1a18);
+    { const fill = new THREE.DirectionalLight(0xffe8d4, 1.5); fill.position.set(0.3, 1.7, 3); ps.add(fill); }   // [fix100] front fill so dark faces are lit
     ps.add(new THREE.HemisphereLight(0xfff4e8, 0x302820, 1.6)); const key = new THREE.DirectionalLight(0xfff0dc, 2.4); key.position.set(1.2, 2.2, 2); ps.add(key);
     const rim = new THREE.DirectionalLight(0x9ab0ff, 1.2); rim.position.set(-1.5, 2, -1.5); ps.add(rim);
     const s2 = new Soldier(KINDS[body] || KINDS.human, ps, { clone: true }); LOOKS.applyLook(s2, LOOKS.lookFor('who:' + name, body)); s2.place(0, 0, 0); for (let i = 0; i < 20; i++) s2.update(1 / 30, {});
@@ -1856,7 +1870,7 @@ function saveRun() { if (G.slot == null) G.slot = 0; const d = runData(); if (!d
 function checkpoint() {
   if (save.ckpt === false || MP.on()) return;   // MP: no checkpoints online
   const d = runData();
-  if (!d) { if (P && P.alive && G.state !== 'title' && G.state !== 'result') later(checkpoint, 1.5); return; }   // on the phone, mid-jump: try again in a moment
+  if (!d) { if (!G.ckptWait && P && P.alive && G.state !== 'title' && G.state !== 'result') { G.ckptWait = true; later(() => { G.ckptWait = false; checkpoint(); }, 1.5); } return; }   // on the phone, mid-jump: try again in a moment ([fix100] only one retry pending at a time)
   G.ckpt = d; writeSlot(); toast('Checkpoint saved', 'grey', 'check'); tip('checkpoint');
 }
 // which flights have been and gone (the one in the air or on the ground right now counts as still to come)
@@ -1878,6 +1892,9 @@ function runData() {
     props: world.props.map((it, i) => it.taken ? i : -1).filter(i => i >= 0),
     shed: world.containers.indexOf(world.containers.find(c => c.fixed && c.fixed[0] && c.fixed[0][0] === 'gascan')),
     map: MAP_ID, radioDone: !!G.radioDone, role: G.role || null,
+    nch: CHS().length,   // [fix100] the chapter count (the slot list shows "Chapter n" without this map loaded)
+    st: (() => { const R = STATS.run(); return R ? { c: R.c, kills: R.kills, dist: R.dist } : null; })(),   // [fix100] this run's STATS so far
+    npcSaved: PEOPLE.PPL.list.filter(u => u.boarded).map(u => u.id),   // [fix100] who already flew out
   };
   return JSON.parse(JSON.stringify(d));
 }
@@ -1909,6 +1926,8 @@ function applyRun(d) {
   for (const [id, mag] of d.guns || []) { P.arms.give(id); P.arms.guns[id].visible = false; if (P.arms.ammo[id]) P.arms.ammo[id].mag = mag; }
   if (WEAPONS[G.weapon] && P.arms.guns[G.weapon]) equipGun(G.weapon); else if (G.melee[G.weapon] != null) equipMelee(G.weapon); else { G.weapon = 'fists'; MEL.set('fists'); }
   if (G.phase === 'outbreak') { SND.setPeace(0); SND.musicPlaying(true); }
+  { const R = STATS.run(); if (R && d.st) { Object.assign(R.c, d.st.c || {}); Object.assign(R.kills, d.st.kills || {}); Object.assign(R.dist, d.st.dist || {}); } }   // [fix100] (newGame's resetRun zeroed them)
+  if (d.npcSaved && d.npcSaved.length) { const ids = new Set(d.npcSaved); for (const u of PEOPLE.PPL.list) if (ids.has(u.id)) { u.boarded = true; u.seat = null; u.gone = true; u.hidden = true; u.active = false; u.s.setVisible(false); if (u.mel) u.mel.hideAll(); } C.npcs = (C.npcs || []).filter(u => !ids.has(u.id)); }   // [fix100] the ones who already flew out stay gone
   const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60);
   bigText('CONTINUED', `${(G.who && G.who.name) || ''} · DAY ${G.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, 3.5);
 }
@@ -1921,6 +1940,16 @@ function refreshContinue() {
 
 // ---------------------------------------------------------------- your phone: Messages, Phone (Mom, Ben, 911); the other apps are broken
 const CONTACTS = { mom: { name: 'Mom', sub: 'Lisbon, Portugal', av: '👩' }, bro: { name: 'Ben', sub: 'next door', av: '🧔' } };
+const isSam = () => !G.who || G.who.name === 'Sam Carter';   // [fix100] Em and the kids are Sam's family only
+// [fix100] the phone per map: STORY.phone { date, contacts: { k: {name, sub, av} }, script: { k: { calm0, ob0, late, ... } }, calls: { k: { calm: [], ob: [] } } };
+// otherwise Maple keeps Mom and Ben, the other maps get only 911, and the date is the story's subtitle
+const phKeys = () => Object.keys((STORY && STORY.phone && STORY.phone.contacts) || (MAPLE() ? { mom: 1, bro: 1 } : {}));
+const phDate = () => String((STORY && STORY.phone && STORY.phone.date) || (STORY && STORY.subtitle) || 'Saturday, November 8');
+function phSetup() {
+  const sp = STORY && STORY.phone; if (sp && sp.contacts) Object.assign(CONTACTS, sp.contacts); if (sp && sp.script) Object.assign(SCRIPT, sp.script);
+  for (const k of phKeys()) { PH.msgs[k] ??= []; PH.unread[k] ??= 0; PH.step[k] ??= 'calm0'; SCRIPT[k] ??= {}; }
+  if (!isSam() && SCRIPT.mom && SCRIPT.mom.calm0 && !(sp && sp.script && sp.script.mom)) SCRIPT.mom.calm0 = { say: ['Morning sweetheart! It\'s 4pm here in Lisbon ☀️', 'Did you sleep in? Big plans today?'], opts: [['Slept till nine 😅', 'calm1'], ['Just a lazy Saturday', 'calm1']] };
+}
 const PH = { app: 'home', thread: null, call: null, msgs: { mom: [], bro: [] }, unread: { mom: 0, bro: 0 }, typing: null, step: { mom: 'calm0', bro: 'calm0' }, ambs: 0, chance: 0 };
 // each step: what they say, then the replies you can pick (each -> next step)
 const SCRIPT = {
@@ -1944,7 +1973,7 @@ const SCRIPT = {
     here: { say: ['im here. whats the plan'], opts: [] },
   },
 };
-function openPhone() { if (G.state !== 'play') return; if (G.role === 'inmate') { if (!(G.t < (G.noPhoneT || 0))) { G.noPhoneT = G.t + 4; think('No phone. They took it off me at intake.', 2.5); } return; } G.state = 'phone'; keys.clear(); G.mouse.left = G.mouse.right = false; PH.app = PH.app === 'call' && !PH.call ? 'home' : PH.app; renderPhone(); $('phone').classList.add('show'); SND.phoneTap && SND.phoneTap(); P.s.playUp('Interact', { rate: 0.7, fade: 0.2, fadeAt: 1.2 }); }
+function openPhone() { if (G.state !== 'play') return; if (G.role === 'inmate') { if (!(G.t < (G.noPhoneT || 0))) { G.noPhoneT = G.t + 4; think('No phone. They took it off me at intake.', 2.5); } return; } if (!PH.setup) { PH.setup = true; phSetup(); } G.state = 'phone'; keys.clear(); G.mouse.left = G.mouse.right = false; PH.app = PH.app === 'call' && !PH.call ? 'home' : PH.app; renderPhone(); $('phone').classList.add('show'); SND.phoneTap && SND.phoneTap(); P.s.playUp('Interact', { rate: 0.7, fade: 0.2, fadeAt: 1.2 }); }
 function closePhone() { if (G.state === 'phone') G.state = 'play'; $('phone').classList.remove('show'); if (PH.call && PH.call.who !== '911') PH.call = null; }
 function phTime() { const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60); return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')}`; }
 function addMsg(who, from, text) { PH.msgs[who].push({ from, text }); if (from === 'them' && !(G.state === 'phone' && PH.app === 'chat' && PH.thread === who)) { PH.unread[who]++; toast(`${CONTACTS[who].name}: ${text}`, 'grey', 'note'); SND.phoneBuzz(); } if (G.state === 'phone') renderPhone(); }
@@ -1964,8 +1993,8 @@ function renderPhone() {
   const hrs = Math.max(0, (G.day - 1) * 24 + G.hour - G.startHour), bat = Math.max(3, Math.round(100 - hrs * 5.5)), bar = `<div class="pbar"><span>${phTime()}</span><span>${G.phase === 'outbreak' ? '▂▄_ ' : '▂▄▆ '}${bat < 20 ? '<b style="color:#ff453a">' : ''}${bat}%${bat < 20 ? '</b>' : ''}</span></div>`;
   const app = (id, ic, nm, badge = 0) => `<button class="papp" data-app="${id}"><i>${ic}</i><span>${nm}</span>${badge ? `<b>${badge}</b>` : ''}</button>`;
   let h = bar;
-  if (PH.app === 'home') h += `<div class="phome"><div class="pclock">${phTime()}</div><div class="pdate">Saturday, November 8</div><div class="pgrid">${app('msgs', '💬', 'Messages', PH.unread.mom + PH.unread.bro)}${app('call', '📞', 'Phone')}${app('weather', '⛅', 'Weather')}${app('settings', '⚙️', 'Settings')}${app('store', '🛍️', 'App Store')}${app('camera', '📷', 'Camera')}</div><div class="phint">T or Esc to put it away</div></div>`;
-  else if (PH.app === 'msgs') h += `<div class="phead"><button class="pback">‹</button>Messages</div>` + Object.keys(CONTACTS).map(k => { const m = PH.msgs[k][PH.msgs[k].length - 1]; return `<button class="prow" data-thread="${k}"><i>${CONTACTS[k].av}</i><span><b>${CONTACTS[k].name}</b><small>${m ? m.text.replace(/</g, '&lt;') : CONTACTS[k].sub}</small></span>${PH.unread[k] ? `<em>${PH.unread[k]}</em>` : ''}</button>`; }).join('');
+  if (PH.app === 'home') h += `<div class="phome"><div class="pclock">${phTime()}</div><div class="pdate">${phDate().replace(/</g, '&lt;')}</div><div class="pgrid">${app('msgs', '💬', 'Messages', phKeys().reduce((a, k) => a + (PH.unread[k] || 0), 0))}${app('call', '📞', 'Phone')}${app('weather', '⛅', 'Weather')}${app('settings', '⚙️', 'Settings')}${app('store', '🛍️', 'App Store')}${app('camera', '📷', 'Camera')}</div><div class="phint">T or Esc to put it away</div></div>`;
+  else if (PH.app === 'msgs') h += `<div class="phead"><button class="pback">‹</button>Messages</div>` + (phKeys().length ? '' : '<div class="perr"><small>No messages</small></div>') + phKeys().map(k => { const m = PH.msgs[k][PH.msgs[k].length - 1]; return `<button class="prow" data-thread="${k}"><i>${CONTACTS[k].av}</i><span><b>${CONTACTS[k].name}</b><small>${m ? m.text.replace(/</g, '&lt;') : CONTACTS[k].sub}</small></span>${PH.unread[k] ? `<em>${PH.unread[k]}</em>` : ''}</button>`; }).join('');
   else if (PH.app === 'chat') {
     const k = PH.thread, S = SCRIPT[k][PH.step[k]];
     h += `<div class="phead"><button class="pback">‹</button>${CONTACTS[k].av} ${CONTACTS[k].name}<small>${CONTACTS[k].sub}</small></div><div class="pchat" id="pchat">${PH.msgs[k].map(m => `<div class="pm ${m.from}">${m.text.replace(/</g, '&lt;')}</div>`).join('')}${PH.typing && PH.typing[k] ? '<div class="pm them typing">• • •</div>' : ''}</div>`;
@@ -1974,7 +2003,7 @@ function renderPhone() {
   }
   else if (PH.app === 'call') {
     if (PH.call) { const C2 = PH.call; h += `<div class="pcall"><div class="pav">${C2.who === '911' ? '🚑' : CONTACTS[C2.who].av}</div><div class="pname">${C2.who === '911' ? '911' : CONTACTS[C2.who].name}</div><div class="pstat">${C2.state}</div><div class="pline">${C2.line || ''}</div><div class="popts">${(C2.opts || []).map(([t], i) => `<button class="popt" data-copt="${i}">${t}</button>`).join('')}</div><button class="pend">End call</button></div>`; }
-    else h += `<div class="phead"><button class="pback">‹</button>Phone</div>` + [['mom', '👩', 'Mom'], ['bro', '🧔', 'Ben'], ['911', '🚑', '911 · Emergency']].map(([k, av, nm]) => `<button class="prow" data-callto="${k}"><i>${av}</i><span><b>${nm}</b><small>${k === '911' ? (PH.ambs ? `${PH.ambs}/3 ambulances sent` : 'police · fire · ambulance') : CONTACTS[k].sub}</small></span><em class="pdial">📞</em></button>`).join('');
+    else h += `<div class="phead"><button class="pback">‹</button>Phone</div>` + [...phKeys().map(k => [k, CONTACTS[k].av, CONTACTS[k].name]), ['911', '🚑', '911 · Emergency']].map(([k, av, nm]) => `<button class="prow" data-callto="${k}"><i>${av}</i><span><b>${nm}</b><small>${k === '911' ? (PH.ambs ? `${PH.ambs}/3 ambulances sent` : 'police · fire · ambulance') : CONTACTS[k].sub}</small></span><em class="pdial">📞</em></button>`).join('');
   }
   else { const nm = { weather: 'Weather', settings: 'Settings', store: 'App Store', camera: 'Camera' }[PH.app]; h += `<div class="phead"><button class="pback">‹</button>${nm}</div><div class="perr"><div>⚠️</div><b>${nm} isn't responding</b><small>Error 0x8E1 — the app has malfunctioned and can't open. ${PH.app === 'weather' ? 'Location services unavailable.' : PH.app === 'store' ? 'Cannot connect to the App Store.' : 'Try again later.'}</small></div>`; }
   el.innerHTML = h;
@@ -2000,7 +2029,8 @@ function startCall(who) {
       renderPhone(); }, 3.2);
   } else {
     later(() => { if (!alive()) return;
-      const L = who === 'mom' ? (G.phase === 'outbreak' ? ['"Oh thank God — I\'ve been calling and calling!"', '"Listen to me. Get Ben. Stay together. Don\'t open the door to ANYONE."', '"I love you. Call me when you can."'] : ['"Hi honey! What a surprise!"', '"Are you eating? You sound tired."', '"Ok, love you, bye bye!"'])
+      const cl = STORY && STORY.phone && STORY.phone.calls && STORY.phone.calls[who];   // [fix100] a map's own contacts' calls
+      const L = cl ? ((G.phase === 'outbreak' ? cl.ob : cl.calm) || cl.calm || ['*no answer*']) : who === 'mom' ? (G.phase === 'outbreak' ? ['"Oh thank God — I\'ve been calling and calling!"', '"Listen to me. Get Ben. Stay together. Don\'t open the door to ANYONE."', '"I love you. Call me when you can."'] : ['"Hi honey! What a surprise!"', '"Are you eating? You sound tired."', '"Ok, love you, bye bye!"'])
         : (G.phase === 'outbreak' ? ['"Yeah?! — sorry, I\'m whispering, there\'s one in my yard."', '"Text me if you want me to come over. I\'ll come."'] : ['"Yo! Burgers at twelve, right?"', '"Cool. See you there."']);
       L.forEach((l, i) => later(() => alive() && callLine(l), i * 3.6));
       later(() => { if (alive()) { PH.call = null; renderPhone(); } }, L.length * 3.6 + 1);
@@ -2027,10 +2057,11 @@ function broCome() { const r = PEOPLE.brotherComes ? PEOPLE.brotherComes(P) : 'n
 function phoneTick(dt) {
   // the clock on the open phone keeps time (just the text — no full redraw)
   if (G.state === 'phone') { const pt = phTime(); if (PH.clk !== pt) { PH.clk = pt; const el = $('phoneScreen'); if (el) { const c = el.querySelector('.pclock'), b = el.querySelector('.pbar span'); if (c) c.textContent = pt; if (b) b.textContent = pt; } } }
-  if (!MAPLE() && !(STORY && STORY.phone)) { updateAmbulances(dt); return; }   // Mom and Ben's texts are Maple Hollow's story
-  if (!PH.started) { PH.started = true; addMsg('mom', 'them', SCRIPT.mom.calm0.say[0]); addMsg('mom', 'them', SCRIPT.mom.calm0.say[1]); addMsg('bro', 'them', SCRIPT.bro.calm0.say[0]); addMsg('bro', 'them', SCRIPT.bro.calm0.say[1]); PH.step.mom = 'calm0'; PH.step.bro = 'calm0'; }
-  if (G.phase === 'outbreak' && !PH.obSent) { PH.obSent = true; later(() => theySay('bro', 'ob0'), 25); later(() => theySay('mom', 'ob0'), 60); }
-  if (G.phase === 'outbreak' && PH.obSent && G.t - (PH.lateT ?? G.t) > HOUR * 3 && ['ob3', 'late1'].includes(PH.step.mom)) { PH.lateT = G.t; theySay('mom', 'late'); }
+  if (!phKeys().length) { updateAmbulances(dt); return; }   // [fix100] no contacts on this map (Mom and Ben are Maple Hollow's story): just 911
+  if (!PH.setup) { PH.setup = true; phSetup(); }
+  if (!PH.started) { PH.started = true; for (const k of phKeys()) { const c0 = SCRIPT[k].calm0; if (c0) for (const l of c0.say) addMsg(k, 'them', l); PH.step[k] = 'calm0'; } }
+  if (G.phase === 'outbreak' && !PH.obSent) { PH.obSent = true; phKeys().forEach((k, i) => { if (SCRIPT[k].ob0) later(() => theySay(k, 'ob0'), k === 'bro' ? 25 : k === 'mom' ? 60 : 25 + i * 35); }); }
+  if (G.phase === 'outbreak' && PH.obSent && SCRIPT.mom && SCRIPT.mom.late && G.t - (PH.lateT ?? G.t) > HOUR * 3 && ['ob3', 'late1'].includes(PH.step.mom)) { PH.lateT = G.t; theySay('mom', 'late'); }
   PH.lateT ??= G.t;
   updateAmbulances(dt);
 }
@@ -2144,6 +2175,7 @@ function boardAmbulance(A) {
   G.inAmb = true; P.s.setVisible(false); if (G.grabbedBy) releaseGrab(false);   // you're inside the van: out of sight, out of reach
   later(() => {
     G.inAmb = false; P.s.setVisible(true);
+    ACH.event('ambHealed');   // [fix100] climbing in counts, before the roll
     const healed = Math.random() < PH.chance;
     if (healed) { P.hp = P.maxHp; G.bleed = 0; G.infection = 0; G.stam = 100; toast('The paramedic patched you up — cleaned, stitched, antibiotics', 'good', 'medkit'); SND.bandage(); ACH.event('ambHealed'); }   // [ach]
     else toast('"Sorry — we can\'t do anything for you here." They help you back out.', 'bad');
@@ -2154,7 +2186,7 @@ function boardAmbulance(A) {
 // ---------------------------------------------------------------- the three save slots, and "are you sure?"
 function slotLine(r) {
   if (!r) return '<small>Empty</small>';
-  const d = r.ckpt, st = (MAPS[r.map || 'maple'] || MAPS.maple).name + ' · ' + (d ? `Chapter ${(d.v2 ? Math.min(d.G.stage, (r.map || 'maple') === MAP_ID ? CHS().length - 1 : 9) : Math.min(d.G.stage, 1)) + 1} · day ${d.G.day}, ${String(Math.floor(d.G.hour)).padStart(2, '0')}:${String(Math.floor((d.G.hour % 1) * 60)).padStart(2, '0')}` : 'no checkpoint yet — starts from the beginning');
+  const d = r.ckpt, st = (MAPS[r.map || 'maple'] || MAPS.maple).name + ' · ' + (d ? `Chapter ${(d.v2 ? Math.min(d.G.stage, d.nch ? d.nch - 1 : (r.map || 'maple') === MAP_ID ? CHS().length - 1 : 9) : Math.min(d.G.stage, 1)) + 1} · day ${d.G.day}, ${String(Math.floor(d.G.hour)).padStart(2, '0')}:${String(Math.floor((d.G.hour % 1) * 60)).padStart(2, '0')}` : 'no checkpoint yet — starts from the beginning');
   return `<small>${st} · ${(DIFFS[r.diff] || DIFFS.medium).name}<br>${new Date(r.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>`;
 }
 function showSlots(mode, go = null) {
@@ -2531,7 +2563,8 @@ function zombiesStep(dt) {
     if (u.lodN === 0 || !u.lastCmd) { cmd = zombieThink(u, dt * u.lod, MP.target(u, P), G); u.lastCmd = cmd; }
     else { cmd = Object.assign({}, u.lastCmd); cmd.jump = false; }
     cmd = Object.assign({}, cmd);
-    if (u.burn > 0) { u.burn -= dt; if (Math.random() < 0.7 * Math.min(1, dt * 60 / u.lod)) fx.fire(V(S.pos.x, 0.9 + Math.random() * 0.6, S.pos.z), 1); if (Math.random() < dt * 3) damage(u, 6, P, { fire: true }); if (cmd.move != null) cmd.speed *= 1.3; }
+    if (u.burn > 0 && u.burnD !== u.deaths) u.burn = 0;   // [fix100] a pooled body woken again isn't still on fire
+    if (u.burn > 0) { u.burn -= dt; if (Math.random() < 0.7 * Math.min(1, dt * 60 / u.lod)) fx.fire(V(S.pos.x, 0.9 + Math.random() * 0.6, S.pos.z), 1); u.burnAcc = (u.burnAcc || 0) + dt; if (u.burnAcc >= 0.25) { u.burnAcc -= 0.25; damage(u, 6.25, P, { fire: true, fireId: u.burnId, weapon: 'molotov' }); } if (cmd.move != null) cmd.speed *= 1.3; }   // [fix100] ~25 dps until it drops
     if (G.grabbedBy === u) { cmd.move = null; }
     cmd.aimYaw = S.yaw; cmd.combat = 0;
     const ox = S.pos.x, oz = S.pos.z; u._ox = ox; u._oz = oz; u._mv = true;
@@ -2575,7 +2608,7 @@ function separate() {
   const list = Z.list.filter(u => u.active && u.alive && u.z.down <= 0 && u.s.pos.distanceTo(F) < R0);
   for (const n of C.npcs || []) if (n.alive && !n.gone && n.s.pos.distanceTo(F) < R0) list.push(n);
   if (P.alive && !G.vault && !G.inAmb) list.push(P);
-  sepHash.clear();
+  sepHash.clear(); const moved = new Set(), rad = u => (u.zombie ? 0.38 : 0.3) * (u.sizeK || 1);   // [fix100] a zombie's shoulders: 0.38 each
   const key = (cx, cz) => (cx + 2048) * 4096 + (cz + 2048);
   for (let i = 0; i < list.length; i++) { const p = list[i].s.pos, k = key(Math.floor(p.x / 2), Math.floor(p.z / 2)); let b = sepHash.get(k); if (!b) sepHash.set(k, b = []); b.push(i); }
   for (let i = 0; i < list.length; i++) {
@@ -2584,15 +2617,16 @@ function separate() {
       const bucket = sepHash.get(key(cx + ox, cz + oz)); if (!bucket) continue;
       for (const j of bucket) {
         if (j <= i) continue;
-        const b = list[j].s.pos, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), Rr = 0.3 * ((list[i].sizeK || 1) + (list[j].sizeK || 1));
+        const b = list[j].s.pos, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), Rr = rad(list[i]) + rad(list[j]);   // [fix100]
         if (d < Rr && d > 1e-4 && Math.abs((a.y || 0) - (b.y || 0)) < 1.2) {
           const p = (Rr - d) / d * 0.5;
           const wa = (list[i] === P ? 0.35 : 1) * (list[i].massK || 1), wb = (list[j] === P ? 0.35 : 1) * (list[j].massK || 1);   // [boss] massK: the big ones barely budge   // a crowd pushes you, you push it less
-          a.x -= dx * p * wa; a.z -= dz * p * wa; b.x += dx * p * wb; b.z += dz * p * wb;
+          a.x -= dx * p * wa; a.z -= dz * p * wa; b.x += dx * p * wb; b.z += dz * p * wb; moved.add(list[i]); moved.add(list[j]);
         }
       }
     }
   }
+  for (const u of moved) if (!u.giant) world.collide(u.s.pos, u === P ? 0.33 : 0.3 * Math.min(2.6, u.sizeK || 1));   // [fix100] a shove never pushes anyone into a wall
   // the ones on the floor (knocked down, or dead) are heavy: the others walk round them, not through them, and they
   // don't budge (measured at the hips — where the body actually is, not where its feet were). You can still step over.
   for (const u of Z.list) {
@@ -2776,9 +2810,10 @@ function playerDied(info) {
   cancelSearch(); dropHeld(info); MEL.hideAll(); P.arms.hideAll();
   SND.sting('death'); SND.musicPlaying(false); SND.playerDeath(P.s.deathRate || 1);
   save.deaths++; writeSave();
-  bigText(G.deathCause === 'turned' ? 'YOU TURNED' : 'YOU DIED', '', 5);
+  const mpDown = MP.died();   // [fix100] MP first: a friend still up gets you back up (mp.js), so no 'YOU DIED'
+  if (mpDown) bigText('YOU\'RE DOWN', 'a friend can help you up', 5); else bigText(G.deathCause === 'turned' ? 'YOU TURNED' : 'YOU DIED', '', 5);
   if (G.deathCause === 'turned') later(() => { P.s.resetActs(); P.s.play('LayToIdle', { fade: 0.5, rate: 0.6 }); }, 2.5);
-  if (!MP.died()) later(() => endRun('died'), 5);   // MP: a friend still up gets you back up (mp.js)
+  if (!mpDown) later(() => endRun('died'), 5);   // MP: a friend still up gets you back up (mp.js)
 }
 function endRun(how) {
   if (G.state === 'result' || G.state === 'title') return;
@@ -2796,12 +2831,13 @@ function endRun(how) {
   const cause = { turned: 'The infection took you. You got back up.', starved: 'You starved.', thirst: 'You died of thirst.', bled: 'You bled out.', burned: 'You burned.', fall: 'The fall killed you.', crash: 'You crashed.', killed: 'Somebody you hurt hurt you back. Worse.', eaten: 'They got you.' }[G.deathCause] || '';
   const sv = G.saved || 0, hurt = G.stats.humansHurt || 0, killedH = G.stats.humansKilled || 0;
   const E = END(), outro = E && STORY.outro && STORY.outro[E.kind];
-  const title = win ? (E && E.win) || 'YOU MADE IT' : how === 'left' ? (E && E.lose) || 'LEFT BEHIND' : 'YOU DIED';
+  const fam = !G.who || !G.who.name || G.who.name === 'Sam Carter' ? ' Somewhere past the hills, Em and the kids are waiting.' : '';   // [fix100] only Sam has Em and the kids
+  const title = win ? (E && E.win) || (G.escHow === 'truck' ? 'YOU DROVE OUT' : 'YOU MADE IT') : how === 'left' ? (E && E.lose) || 'LEFT BEHIND' : 'YOU DIED';
   const story = E && win ? (E.winText || (outro ? outro.filter(l => !/^YOU MADE IT$/.test(l)).join(' ') : `You got out of ${mapName()}.`)) + (sv ? ` ${sv} other ${sv === 1 ? 'survivor' : 'survivors'} made it with you.` : '')
     : E && how === 'left' ? E.loseText || `The ${rideName()} left without you. Nobody is coming back for ${mapName()}.`
-    : win && G.escHow === 'truck' ? `Dale's pickup hits the quarantine fence at sixty. The chain-link folds under the bumper, the roadblock lights spin past, and then it's just the road east and the dark trees going by. In the mirror Maple Hollow glows, and burns, and gets small. ${sv ? `${sv} other ${sv === 1 ? 'survivor' : 'survivors'} rode out with you.` : 'You drive alone.'} Somewhere past the hills, Em and the kids are waiting.`   // [fix100] the truck ending
+    : win && G.escHow === 'truck' ? `Dale's pickup hits the quarantine fence at sixty. The chain-link folds under the bumper, the roadblock lights spin past, and then it's just the road east and the dark trees going by. In the mirror Maple Hollow glows, and burns, and gets small. ${sv ? `${sv} other ${sv === 1 ? 'survivor' : 'survivors'} rode out with you.` : 'You drive alone.'}${fam}`   // [fix100] the truck ending
     : win
-    ? `The skids lift off the asphalt. Below you the crossroads fills with them — running, reaching, falling away as the searchlight swings past the Quick Stop. Maple Hollow gets small and dark. ${sv ? `${sv} other ${sv === 1 ? 'survivor' : 'survivors'} made it aboard with you.` : 'Nobody else made it aboard.'} Somewhere past the hills, Em and the kids are waiting.`
+    ? `The skids lift off the asphalt. Below you the crossroads fills with them — running, reaching, falling away as the searchlight swings past the Quick Stop. Maple Hollow gets small and dark. ${sv ? `${sv} other ${sv === 1 ? 'survivor' : 'survivors'} made it aboard with you.` : 'Nobody else made it aboard.'}${fam}`   // [fix100] fam
     : how === 'left' ? 'The last helicopter lifted off without you. The rotors fade over the hills, and the town goes quiet — except for them. Nobody is coming back for Maple Hollow.'
     : cause;
   $('resultPanel').innerHTML = `<div class="sub">${mapName().toUpperCase()} · ${DIFF.name} · DAY ${G.day}</div>
@@ -2813,8 +2849,8 @@ function endRun(how) {
     <div class="btns">${!win && G.ckpt ? `<button class="m go" id="rCkpt">Retry · Chapter ${Math.min(Math.floor(G.ckpt.G.stage) || 0, CHS().length - 1) + 1}</button>` : ''}<button class="m" id="rAgain">Try again</button><button class="m" id="rMenu">Title</button></div>`;
   STATS.animate($('resultPanel'));
   showScreen('result');
-  $('rAgain').onclick = () => { showScreen(null); G.ckpt = null; newGame(); };
-  if ($('rCkpt')) $('rCkpt').onclick = () => { const d = G.ckpt; G.who = { body: d.who.body, name: d.who.name, job: d.who.job, house: world.houses[d.who.house] }; save.diff = d.diff; showScreen(null); newGame(d).then(() => { G.ckpt = d; }); };
+  $('rAgain').onclick = () => { const go = () => { showScreen(null); G.ckpt = null; newGame(); }; if (!win && G.ckpt && G.slot != null) ask('Start over?', `This deletes your checkpoint (Chapter ${Math.min(Math.floor(G.ckpt.G.stage) || 0, CHS().length - 1) + 1}) and starts from the beginning.`, 'Start over', go, 'Cancel'); else go(); };   // [fix100] ask before wiping a checkpoint
+  if ($('rCkpt')) $('rCkpt').onclick = () => { const d = G.ckpt; G.who = { body: d.who.body, name: d.who.name, job: d.who.job, house: world.houses[d.who.house] || homeHouse() }; save.diff = d.diff; showScreen(null); newGame(d).then(() => { G.ckpt = d; }); };   // [fix100] || homeHouse()
   $('rMenu').onclick = () => toTitle();
   if (MP.on()) { $('rAgain').remove(); if ($('rCkpt')) $('rCkpt').remove(); $('rMenu').textContent = 'Leave the room'; $('rMenu').classList.add('go'); }   // MP
 }
@@ -2835,7 +2871,7 @@ function resetWorldState() {
   $('fade').classList.remove('on');
 }
 async function newGame(restore = null) {
-  timers.length = 0; G.runId = (G.runId || 0) + 1; G.inAmb = false;
+  timers.length = 0; G.runId = (G.runId || 0) + 1; G.inAmb = false; G.ckptWait = false;   // [fix100] (the timers it waited on are gone)
   DRIVE.reset();
   resetWorldState();
   const D = DIFFS[save.diff] || DIFFS.medium;
@@ -2854,7 +2890,7 @@ async function newGame(restore = null) {
   HANDS.flush(); PACK.swing = PACK.zip = 0; G.packAnim = null; clearLitter(); tutStop('quiet'); tipHide(true);
   setBody(who.body); G.pname = who.name.split(' ')[0];
   { const L0 = LOOKS.lookFor('who:' + who.name, who.body), uni = G.role === 'inmate' || G.role === 'guard';   // [looks] you look like your card
-    LOOKS.applyLook(P.s, uni ? { ...L0, hat: G.role === 'guard' ? 'cap' : 'none', hatCol: 1 } : L0);   // the prison: an inmate goes bare-headed, a guard wears the navy cap
+    LOOKS.applyLook(P.s, uni ? { ...L0, hat: G.role === 'guard' ? 'cap' : 'none', hatCol: 1 } : L0); HEADS = null; G.fpHidden = null;   // [fix100i] re-scan head meshes after the look   // the prison: an inmate goes bare-headed, a guard wears the navy cap
     if (G.role === 'inmate') LOOKS.outfit(P.s, 0xe26e1e, 0xe26e1e);   // the orange jumpsuit (as people.js uniformOn() dyes it)
     else if (G.role === 'guard') LOOKS.outfit(P.s, 0x22305a, 0x1b2440); }   // navy uniform shirt and trousers
   G.home = who.house;
@@ -2891,7 +2927,7 @@ async function newGame(restore = null) {
   G.state = 'play'; showScreen(null);
   document.body.classList.add('playing');
   C.mode = 'play'; SND.setMode('play'); SND.musicPlaying(false); SND.setPeace(1);
-  save.runs++; writeSave();
+  if (!restore) save.runs++; writeSave();   // [fix100] a continue isn't a new run
   fadeHelp();
   if (!MAPLE()) mapTips();
   if (restore) return applyRun(restore);
@@ -2908,7 +2944,7 @@ async function newGame(restore = null) {
     return;
   }
   bigText('SATURDAY', `A NORMAL DAY · ${D.name}`, 4);
-  later(() => think('Em took the kids to her sister\'s for the weekend. Quiet house. Nice day out.', 4.5), 2.5);
+  later(() => think(who.name === 'Sam Carter' ? 'Em took the kids to her sister\'s for the weekend. Quiet house. Nice day out.' : `Quiet Saturday — ${famLine(who)}. Nice day out.`, 4.5), 2.5);   // [fix100] only Sam has Em and the kids
   later(() => { if (G.phase === 'calm') think('Dale\'s out washing that old truck again. I should say hi.', 4); }, 8);
   if (Q.has('skipcalm')) later(() => { startNews(); endNews(true); }, 0.1);   // test hook: straight to the outbreak
 }
@@ -2979,6 +3015,7 @@ function toTitle() {
   refreshContinue();
   STATS.addTitleButton(document.querySelector('#title .menu'), '03');
   ACH.addTitleButton(document.querySelector('#title .menu'), '04');   // [ach]
+  { const mn = document.querySelector('#title .menu'), sb = $('btnStats'), ab = $('btnAch'); if (mn && sb && ab && sb.nextElementSibling !== ab) mn.insertBefore(sb, ab); }   // [fix100] 03 Stats before 04 Achievements
   $('career').innerHTML = save.runs ? `best: ${save.bestDays} day${save.bestDays === 1 ? '' : 's'} survived · ${save.kills} zombies put down<br>${save.escapes} escape${save.escapes === 1 ? '' : 's'} · ${save.deaths} death${save.deaths === 1 ? '' : 's'}` : 'nobody has made it out yet';
 }
 function showScreen(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); }
@@ -2991,7 +3028,7 @@ function openBag() {
   if (G.grabbedBy || DRIVE.active() || G.search) return;
   if (G.packAnim && G.packAnim.dir > 0) return;
   if (HANDS.busy()) HANDS.flush();
-  G.packAnim = { dir: 1, t: 0, snd: {} }; rustle(0.25, 0.28, 1500);
+  G.packAnim = { dir: 1, t: 0, snd: {} }; G.bagT0 = performance.now(); rustle(0.25, 0.28, 1500);   // [fix100] bagT0: touch double-tap guard
 }
 function bagShown() { unlockMouse(); document.body.classList.add('bagopen'); G.state = 'bag'; keys.clear(); G.mouse.left = G.mouse.right = false; renderBag(); showScreen('bag'); tut('bag'); }
 // ...and zip it up and sling it back on
@@ -3265,9 +3302,9 @@ function updateCamera(dt) {
   if (Math.abs(camera.fov - fovNow) > 0.01) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
   PSCALE.value = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
   if (P && G.state !== 'escaping') {
-    const hideMe = G.inAmb || !DRIVE.active() && (G.scoped || (G.tooClose && P.alive && !(G.bagCamK > 0.3 && (G.bagCamD ?? 1) > 0.7))); P.s.setVisible(!hideMe); if (P.arms.cur && P.alive) for (const id in P.arms.guns) P.arms.guns[id].visible = !hideMe && id === P.arms.cur;
+    const hideMe = G.inAmb || (MP.isRiding && MP.isRiding()) || !DRIVE.active() && (G.scoped || (G.tooClose && P.alive && !(G.bagCamK > 0.3 && (G.bagCamD ?? 1) > 0.7))); P.s.setVisible(!hideMe); if (P.arms.cur && P.alive) for (const id in P.arms.guns) P.arms.guns[id].visible = !hideMe && id === P.arms.cur;
     // in first person your own head isn't in the way (the rest of you is: look down and you'll see your feet)
-    const fp = (G.fpK || 0) > 0.5 && FP(); if (fp !== G.fpHidden) { G.fpHidden = fp; for (const m of headMeshes()) m.visible = !fp; }
+    const fp = (G.fpK || 0) > 0.5 && FP(); if (fp !== G.fpHidden) { G.fpHidden = fp; for (const m of headMeshes()) m.visible = !fp && !m.userData.lkOff; }   // [fix100i] keep looks-hidden meshes hidden
   }
   world.update(dt, G.t, S ? S.pos : pivot, inside);
   LANTERN.update(dt, G.t);
@@ -3438,7 +3475,7 @@ function hud(dt) {
   if ($('slots')._h !== sl) { $('slots').innerHTML = sl; $('slots')._h = sl; }
   const ctx = G.state === 'play' && P.alive && !G.grabbedBy ? context() : null;
   G.ctx = ctx;
-  { const ph = ctx ? `${TOUCH ? touchIcon('hand') : '<kbd>E</kbd>'}<span class="tx" style="display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-width:0">${ctx.label}${ctx.sub ? `<span class="sm" style="white-space:nowrap">${TOUCH ? touchWords(ctx.sub) : ctx.sub}</span>` : ''}</span>` : ''; if ($('prompt')._h !== ph) { $('prompt').innerHTML = ph; $('prompt')._h = ph; } }   // [fix100] one text column
+  { const ph = ctx ? `${TOUCH ? touchIcon('hand') : '<kbd>E</kbd>'}<span class="tx" style="display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-width:0">${ctx.label}${ctx.sub ? `<span class="sm" style="white-space:normal;overflow-wrap:anywhere">${TOUCH ? touchWords(ctx.sub) : ctx.sub}</span>` : ''}</span>` : ''; if ($('prompt')._h !== ph) { $('prompt').innerHTML = ph; $('prompt')._h = ph; } }   // [fix100] one text column
 }
 
 // ---------------------------------------------------------------- menus
@@ -3461,6 +3498,7 @@ function showDiffs() {
     const pick = a => a[Math.floor(Math.random() * a.length)];
     if (pickDiff === 'random') pickDiff = pick(Object.keys(DIFFS)); if (pickMap === 'random') pickMap = pick(Object.keys(MAPS));
     save.diff = pickDiff; writeSave(); if (pickMap !== MAP_ID) { $('diffGo').textContent = 'Loading…'; switchMap(pickMap, true); } else showWho(() => introThen(newGame)); };
+  { const h = $('diff').querySelector('h2'); if (h) h.textContent = 'PICK A MAP · HOW BAD IS IT?'; }   // [fix100]
   mark(); showScreen('diff'); const sc = $('diff').querySelector('.center-panel'); if (sc) sc.scrollTop = 0;
 }
 $('btnPlay').onclick = () => { startAudio(); showDiffs(); };
@@ -3474,6 +3512,7 @@ function togglePause() {
   if (G.state === 'play' || (G.state === 'escaping' && G.boarded && !G.heliCine)) {
     unlockMouse();
     G.prevState = G.state; G.state = 'pause'; keys.clear(); G.mouse.left = G.mouse.right = false; showScreen('pause'); SND.pause(true); document.body.classList.add('paused');
+    if ($('pauseMap')) $('pauseMap').textContent = mapName();   // [fix100]
     $('pauseSub').textContent = `${DIFF.name} · day ${G.day} · ${G.stats.kills} put down`;
     STATS.showInPause(document.querySelector('#pause .center-panel')); $('restart').style.display = MP.on() ? 'none' : ''; HELI.setMuted(true); HELI.setUIVisible(false);
   } else if (G.state === 'pause') { G.state = G.prevState || 'play'; showScreen(null); SND.pause(false); document.body.classList.remove('paused'); HELI.setMuted(false); HELI.setUIVisible(true); lockMouse(); }
@@ -3584,22 +3623,29 @@ function step(dt) {
   film.uniforms.life.value = G.state === 'title' ? 0 : world.presetName === 'desert' ? Math.max(world.sunny || 0, (world.daylight ?? 0) * 0.7) : world.sunny || 0;   // (the desert by day: bleached by the sun, not grey-green)
   film.uniforms.time.value = G.t;
   G.insideK = lerp(G.insideK || 0, G.inside ? 1 : 0, Math.min(1, dt * 3));
-  renderer.toneMappingExposure = lerp(1.0, 1.35, world.night * (1 - G.insideK));   // eyes adjust to the night outside (not under a roof with the lights on)
+  renderer.toneMappingExposure = lerp(1.0, 1.35, world.night * (1 - G.insideK)) * (1 - 0.22 * G.insideK * (world.daylight ?? 0));   // [fix100] indoors by day x0.78 (windows don't blow out)   // eyes adjust to the night outside (not under a roof with the lights on)
+  if (G.state !== 'title' && G.insideK > 0.01 && world.night > 0.01) { const f = G.insideK * world.night; world.hemi.groundColor.lerp(CEIL_FILL, f * 0.5); world.hemi.intensity += f * 0.2; }   // [fix100] indoors at night: a soft bounce up onto the ceilings (rooms aren't black voids overhead)
   drawOverlay(dt); hud(dt);
   if (DBG) { let d = $('dbg'); if (!d) { d = document.createElement('div'); d.id = 'dbg'; d.style.cssText = 'position:fixed;top:120px;left:10px;color:#0f0;font:12px monospace;z-index:30;white-space:pre;text-shadow:0 0 3px #000'; document.body.appendChild(d); } d.textContent = `${SND.debugInfo()} | fps ${(1 / dtS).toFixed(0)} pr ${renderer.getPixelRatio().toFixed(2)} | ${G.state} | zombies ${Z.list.filter(u => u.alive).length}/${Z.list.length} chase ${G.chasing} | ${P.s.pos.x.toFixed(1)},${P.s.pos.z.toFixed(1)} | calls ${renderer.info.render.calls} tris ${renderer.info.render.triangles}`; }
 }
 let frameN = 0, shadowEvery = 1;
+const CEIL_FILL = new THREE.Color(0x8a7a64);   // [fix100]
 function render() {
   renderer.info.reset(); frameN++;
   if (bloomPass && !MOB) bloomPass.enabled = world.night > 0.3 || save.quality >= 3 || G.state === 'title';   // bloom where there's light to bloom: night, lamps, fire
-  if (bloomPass && !MOB) { bloomPass.strength = lerp(0.24, 0.42, world.night || 0); bloomPass.radius = lerp(0.45, 0.6, world.night || 0); }   // [render] a faint lens glow by day, more round lamps and fire at night
+  if (bloomPass && !MOB) { bloomPass.strength = lerp(0.22, 0.34, world.night || 0); bloomPass.radius = lerp(0.42, 0.52, world.night || 0); bloomPass.threshold = lerp(0.9, 0.94, world.night || 0); }   // [fix100] tuned: tower floodlight halos stay halos   // [render] a faint lens glow by day, more round lamps and fire at night
   if (film) {   // [render] the grade follows the sun: amber light at the golden hours, a little more colour by day
     const h = G.hour ?? 12, out = (1 - (G.insideK || 0) * 0.6) * (1 - Math.min(1, (world.rain || 0) * 1.5)) * (1 - (world.night || 0));
     film.uniforms.gold.value = Math.max(smooth(5.4, 6.6, h) * (1 - smooth(7.4, 9.0, h)), smooth(16.4, 18.0, h) * (1 - smooth(19.2, 20.4, h))) * out * 0.62;
     film.uniforms.day.value = G.state === 'title' ? 0 : clamp(world.daylight ?? (1 - (world.night || 0)), 0, 1);
   }
   if (!MOB) { renderer.shadowMap.autoUpdate = shadowEvery < 2; if (shadowEvery > 1) renderer.shadowMap.needsUpdate = frameN % shadowEvery === 0; }
-  if (window.__hitBoxes && C.t - (window.__hitT || 0) > 0.5) { window.__hitT = C.t; window.__hitBoxes(); } if (window.__hitDbg) window.__hitDbg(); composer.render(); }
+  if (window.__hitBoxes && C.t - (window.__hitT || 0) > 0.5) { window.__hitT = C.t; window.__hitBoxes(); } if (window.__hitDbg) window.__hitDbg();
+  // [fix100] the shadow maps at most once and the scene's matrices exactly once per frame, however many passes draw it
+  const SM = renderer.shadowMap, au = SM.autoUpdate; if (au) { SM.autoUpdate = false; SM.needsUpdate = true; }
+  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;
+  try { composer.render(); } finally { scene.matrixWorldAutoUpdate = true; if (au) SM.autoUpdate = true; }
+}
 let perfT = 0, perfN = 0, perfSum = 0;
 let perfGood = 0, perfLvl = 0;
 const PR_CAP = Math.min(2, devicePixelRatio || 1);
@@ -3630,7 +3676,7 @@ function frame(now) {
   const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
   dtS = lerp(dtS, dt, 0.2);
   if (G.state !== 'loading' && !MANUAL) {   // the game runs on real time (a slow frame takes up to 3 steps of at most 1/30 s); dtS only smooths the camera
-    const n = Math.min(3, Math.ceil(dt / (1 / 30) - 1e-6) || 1), h = dt / n;
+    const n = Math.min(2, Math.ceil(dt / (1 / 30) - 1e-6) || 1), h = dt / n;   // [fix100] at most 2 catch-up steps (a slow frame doesn't snowball)
     for (let i = 0; i < n; i++) step(h);
     render(); perf(dt);
   }
@@ -3645,21 +3691,37 @@ const TC = initTouch({
   assist: () => {
     if (!P || !P.alive || DRIVE.active() || G.state !== 'play') return;
     const gun = !!P.arms.cur, R = gun ? 28 : 4.2, cone = gun ? 0.22 : 1.2; let best = null, bs = 1e9;
-    for (const u of Z.list) { if (!u.active || !u.alive) continue; const dx = u.s.pos.x - P.s.pos.x, dz = u.s.pos.z - P.s.pos.z, d = Math.hypot(dx, dz); if (d > R || d < 0.2) continue;
-      let da = Math.atan2(dx, dz) - G.camYaw; da = Math.atan2(Math.sin(da), Math.cos(da)); if (Math.abs(da) > cone) continue; const sc = d + Math.abs(da) * 3; if (sc < bs) { bs = sc; best = da; } }
-    if (best !== null) { G.assistYaw = G.camYaw + best * (gun ? 0.85 : 1); G.assistT = G.t + 0.35; }   // (edgeSteer swings the camera there smoothly)
+    const O = gun ? camera.position : P.s.pos, eye = V(O.x, gun ? O.y : (P.s.gy || 0) + 1.5, O.z), tgt = V();   // [fix100] a gun measures from the camera (what you see), a swing from you
+    for (const u of Z.list) { if (!u.active || !u.alive) continue; const dx = u.s.pos.x - O.x, dz = u.s.pos.z - O.z, d = Math.hypot(dx, dz); if (d > R || d < 0.2) continue;
+      let da = Math.atan2(dx, dz) - G.camYaw; da = Math.atan2(Math.sin(da), Math.cos(da)); if (Math.abs(da) > cone) continue; const sc = d + Math.abs(da) * 3; if (sc >= bs) continue;
+      if (u.chest) tgt.copy(u.chest); else tgt.set(u.s.pos.x, (u.s.gy || 0) + 1.3, u.s.pos.z); if (!world.los(eye, tgt)) continue;   // [fix100] not through walls
+      bs = sc; best = da; }
+    if (best === null) return;
+    if (gun) {   // [fix100] a gun snaps on at once (the shot this tap fires has to go where you turned), then the aim point is refreshed
+      G.assistYaw = null; G.camYaw += best;
+      if (P.head) { const c = camera.position, pv = P.head, ca = Math.cos(-best), sa = Math.sin(-best), x = c.x - pv.x, z = c.z - pv.z; c.x = pv.x + x * ca - z * sa; c.z = pv.z + x * sa + z * ca; }
+      camera.rotateOnWorldAxis(V(0, 1, 0), best); camera.updateMatrixWorld(); G.lookT = G.t; cursorAim();
+    } else { G.assistYaw = G.camYaw + best; G.assistT = G.t + 0.35; }   // (a swing: edgeSteer swings the camera there smoothly)
   },
   ammo: () => { const A = P && P.arms; if (!A || !A.cur) return ''; const a = A.ammo[A.cur]; return `${a.mag}/${G.inv[A.W.ammo] || 0}`; },
 });
 if (TOUCH) document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') togglePause(); });   // a call, the home button: pause
+// [fix100] the [perf2] shadow proxies keep no CPU copy of their vertices, so after a lost context they can't be re-uploaded:
+// drop them and let the merged chunks they stood in for cast their own shadows again
+function restoreShadowCasters() {
+  const px = []; scene.traverse(o => { if (o.userData.shadowProxy) px.push(o); else if (o.userData.pxd) { delete o.userData.pxd; o.castShadow = true; } });
+  for (const o of px) { o.removeFromParent(); o.geometry.dispose(); }
+}
+// [fix100] someone else's family, from their card ("lives alone with a very old cat called Biscuit")
+function famLine(w) { try { const m = /<span>FAMILY<\/span><span>([^<]*?)(?: · Mom in Lisbon|<)/.exec(whoInfoHTML(w, null, '')); const t = document.createElement('textarea'); t.innerHTML = m ? m[1] : ''; return t.value.trim() || 'just me this weekend'; } catch { return 'just me this weekend'; } }
 // ---- iOS drops the WebGL context when memory runs short or the tab's been in the background: wait for it to come
 // back (pausing the game), rebuild the post-processing; if it doesn't come back, save the run where it is and reload
 guardContext(canvas, {
-  onLost: () => { if (G.state === 'play') togglePause(); },
-  onRestored: () => { if (world.sun && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; } buildComposer(); },
+  onLost: () => { try { G.lostRun = G.state === 'play' ? runData() : null; } catch { G.lostRun = null; } if (G.state === 'play') togglePause(); },   // [fix100] capture the run before pausing
+  onRestored: () => { if (world.sun && world.sun.shadow.map) { world.sun.shadow.map.dispose(); world.sun.shadow.map = null; } buildComposer(); restoreShadowCasters(); },   // [fix100]
   onGiveUp: () => {
     const q = new URLSearchParams(location.search); q.delete('play');
-    try { if (RUN_ON && P && P.alive && G.phase && G.phase !== 'title' && ['play', 'pause', 'bag', 'phone', 'note'].includes(G.state)) { if (G.slot == null) G.slot = 0; const d = runData(); if (d) { G.ckpt = d; writeSlot(); q.set('slot', G.slot); } } } catch (e) { console.error(e); }
+    try { if (RUN_ON && !MP.on() && G.slot != null && P && P.alive && G.phase && G.phase !== 'title' && (['play', 'bag', 'phone', 'note'].includes(G.state) || (G.state === 'pause' && G.prevState === 'play'))) { const d = (G.state === 'pause' && G.lostRun) || runData(); if (d) { G.ckpt = d; writeSlot(); q.set('slot', G.slot); } } } catch (e) { console.error(e); }   // [fix100] never online / slotless; the run captured when the context went
     location.search = q.toString();
   },
 });

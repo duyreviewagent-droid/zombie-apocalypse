@@ -824,7 +824,7 @@ export function buildMap(K) {
     // fire pit, log benches, a folding table and chairs, crates, the camp jeep
     for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28; K.rock(-68 + Math.cos(a) * 0.75, -36 + Math.sin(a) * 0.75, 0.3, { solid: false }); }
     K.paint(-68, -36, 1.4, 'dark', 0.8); campfire(-68, -36, false);
-    for (const [x, z, yaw] of [[-70.4, -36, 0], [-68, -33.6, Math.PI / 2 + 0.1]])   // [fix100] 2nd log bench moved off the lab hut's north door (it poked into the doorway) { K.xadd(G.log, M.jPalmBark, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45)); K.xadd(G.logEnds, M.jEndGrain, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45), false); K.solid(x, z, 0.24, 0.9, yaw, 0.44, 'wood', 0, { vault: true }); }
+    for (const [x, z, yaw] of [[-70.4, -36, 0], [-68, -33.6, Math.PI / 2 + 0.1]]) { K.xadd(G.log, M.jPalmBark, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45)); K.xadd(G.logEnds, M.jEndGrain, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45), false); K.solid(x, z, 0.24, 0.9, yaw, 0.44, 'wood', 0, { vault: true }); }   // [fix100i] body was commented out; 2nd bench moved off the lab hut door
     K.gardenTable(-63, -30); K.gardenChair(-62, -29, 2.5); K.gardenChair(-64.2, -31, -0.6);
     K.crateStack(-84, -32, 0.2, 3); K.crateStack(-86, -33.5, -0.5, 1); K.crateStack(-56, -27, 0.9, 2);
     K.car(-50, -32, 1.3, 6, 'pickup');

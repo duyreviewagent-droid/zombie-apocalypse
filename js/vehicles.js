@@ -111,7 +111,7 @@ function mats() {
 function plateMat(text) {
   const L = () => String.fromCharCode(65 + Math.random() * 26 | 0);
   text ||= L() + L() + L() + ' ' + Math.floor(100 + Math.random() * 899);
-  const t = canvasTex(128, 64, (g) => { g.fillStyle = '#e8e4d8'; g.fillRect(0, 0, 128, 64); g.strokeStyle = '#30405a'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 60); g.fillStyle = '#20304a'; g.font = 'bold 27px Helvetica'; g.textAlign = 'center'; g.fillText(text, 64, 46); g.font = '9px Helvetica'; g.fillText('MAPLE COUNTY', 64, 14); });
+  const t = canvasTex(128, 64, (g) => { g.fillStyle = '#e8e4d8'; g.fillRect(0, 0, 128, 64); g.strokeStyle = '#30405a'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 60); g.fillStyle = '#20304a'; g.font = 'bold 27px Helvetica'; g.textAlign = 'center'; g.fillText(text, 64, 46, 116); g.font = '9px Helvetica'; g.fillText('MAPLE COUNTY', 64, 14, 116);   /* [fix100] maxWidth */ });
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
 }
 const lamp = (m, e) => { const o = m.clone(); o.emissive = new THREE.Color(e); o.emissiveIntensity = 0; return o; };

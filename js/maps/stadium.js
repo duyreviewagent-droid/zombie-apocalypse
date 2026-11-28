@@ -129,11 +129,16 @@ export function buildMap(K) {
     add('sdBarrier', std({ map: bt3, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.45, metalness: 0.7 }), 1.1); }
   const strip = add('sdStrip', glow(0xf6f6f2, 0xfff6e8, 2.2));
   const lens = add('sdLens', glow(0xfffbe8, 0xfff4dc, 6, { side: THREE.DoubleSide }));
+  // [fix100] brushed stainless (turnstiles), the façade's lit strip over the glazing, the uplights' lenses, the tunnel mat
+  add('sdStainless', std({ color: 0xc2c6ca, roughness: 0.28, metalness: 0.85 }));
+  const bandLit = add('sdBandLit', glow(0xe8f0ff, 0xcfe0ff, 1.4)), upLens = add('sdUpLens', glow(0xfff2d8, 0xffe8c0, 2.2));
+  add('sdTunnelMat', std({ map: K.ctex(128, 128, (g, w, h) => { g.fillStyle = HOME.col; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.28)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 3); g.fillStyle = 'rgba(255,220,120,0.5)'; g.fillRect(0, 0, w, 4); }, [1, 1]), roughness: 0.95 }), 1.2);
   const screenM = add('sdScreen', std({ map: T.screen, emissive: 0xffffff, emissiveMap: T.screen, emissiveIntensity: 1.25, roughness: 0.3 }));
   const GLOW = [boards, boardEnd, ribbon, strip, screenM];
   const GLOW0 = GLOW.map(m => m.emissiveIntensity);
   // every sign shares one atlas texture (one material)
-  const ATL = signAtlas(2048), signMat = add('sdSigns', std({ map: ATL.tex, roughness: 0.5, emissive: 0xffffff, emissiveMap: ATL.tex, emissiveIntensity: 0.35 }));
+  const ATL = signAtlas(tier() ? 1024 : 2048),   // [fix100] (half size on phones / tablets)
+    signMat = add('sdSigns', std({ map: ATL.tex, roughness: 0.5, emissive: 0xffffff, emissiveMap: ATL.tex, emissiveIntensity: 0.35 }));
   GLOW.push(signMat); GLOW0.push(0.35);
   const sign = (lines, x, y, z, ry, w = 2.4, h = 0.6, bg = '#1a2a4a', fg = '#ffffff') => { const r = ATL.add(lines, bg, fg, w / h); if (!r) return; K.xadd(ATL.plane(r, w, h), signMat, K.mat4(x, y, z, ry), false); };
 
@@ -254,7 +259,7 @@ export function buildMap(K) {
   const concHouses = [];
   function concourse(st, v0, v1, yC = 3.0) {
     const L = st.L;
-    sbox(st, -L, v0, L, v1, 0, 0.015, { top: 'sdConc' }, { solid: false });   // (under the 3 cm floors of the rooms on it: no z-fighting)
+    sbox(st, -L, v0, L, v1, 0.006, 0.022, { top: 'sdConc' }, { solid: false });   // [fix100] (lifted clear of the ground layer)   // (under the 3 cm floors of the rooms on it: no z-fighting)
     sbox(st, -L, v0, L, v1, yC, yC + 0.15, { bot: 'ceilTile' }, { extra: {} });
     sbox(st, -L, v0 - 0.25, L, v0, 0, yC, { [bf(st)]: 'sdBlock', top: 'sdBlock' }, {});
     for (let u = -L + 3; u < L - 1; u += 4) sbox(st, u - 0.6, (v0 + v1) / 2 - 0.08, u + 0.6, (v0 + v1) / 2 + 0.08, yC - 0.05, yC, { bot: 'sdStrip' }, { solid: false });
@@ -316,7 +321,8 @@ export function buildMap(K) {
     const yaw = yawTo(st) + Math.PI, n = Math.floor((u1 - u0) / 1.2);
     for (let k = 0; k < n; k++) {
       const u = u0 + 0.35 + k * 1.2; const [x, z] = P(st, u, st.back + 0.2);
-      K.inst(G.turnstile, MAT.metal, K.mat4(x, 0, z, yaw + Math.PI / 2));
+      K.inst(G.turnstile, MAT.sdStainless, K.mat4(x, 0, z, yaw + Math.PI / 2));   // [fix100] (brushed steel, a ticket reader on top)
+      K.WX(G.box, MAT.black, x, 1.04, z, yaw, 0.22, 0.08, 0.16); K.WX(G.box, upLens, x, 1.085, z, yaw, 0.08, 0.01, 0.06);
       sbox(st, u - 0.17, st.back - 0.15, u + 0.17, st.back + 0.55, 0, 1.0, null, { surf: 'metal' });   // (a little narrower than the cabinet: the 0.7 m lane between two was too tight to get through)
     }
     const [x, z] = P(st, (u0 + u1) / 2, st.back + 0.58); sign([label, 'TURNSTILES'], x, 2.72, z, yaw, 3.2, 0.62, '#0e2a4a');   // (in front of the shutter that comes down after the outbreak)   // (under the canopy, over the lanes: the canopy hid a higher one)
@@ -330,13 +336,18 @@ export function buildMap(K) {
     // openings: [u0, u1, yBottom, yTop] (a gate at the ground, a door up on the first floor)
     const ops = openings.slice().sort((p, q) => p[0] - q[0]); let u = -L;
     const fm = { px: 'sdClad', nx: 'sdClad', pz: 'sdClad', nz: 'sdClad', top: 'sdClad', [pf(st)]: 'sdBlock' };
-    const fpiece = (a, b, y0, y1) => { if (b - a > 0.01 && y1 - y0 > 0.01) sbox(st, a, st.back, b, st.back + t, y0, y1, fm, { surf: 'metal' }); };
+    const fpiece = (a, b, y0, y1) => { if (b - a > 0.01 && y1 - y0 > 0.01) { sbox(st, a, st.back, b, st.back + t, y0, y1, fm, { surf: 'metal' }); if (y0 < 0.01) sbox(st, a, st.back + t, b, st.back + t + 0.06, 0, 0.45, { [bf(st)]: 'concrete', top: 'concrete' }, { solid: false }); } };   // [fix100] (a concrete plinth: the façade's ground layer)
     for (const [a, b, ya, yb] of ops) { fpiece(u, a, 0, yTop - 1.2); fpiece(a, b, 0, ya); fpiece(a, b, yb, yTop - 1.2); u = b; }
     fpiece(u, L, 0, yTop - 1.2);
     // a band of dark glazing (the first floor of the Main Stand; high windows on the others), steel fins every 5 m
     const [g0, g1] = st.main ? [L1 + 0.5, L1 + 2.7] : [3.6, 5.6], out = st.back + t;
     let ug = -L + 0.6;
     for (const [a, b, ya, yb] of ops.concat([[L - 0.6, L, 0, 99]])) { if (yb > g0 && ya < g1) { if (a - 0.3 > ug) sbox(st, ug, out, a - 0.3, out + 0.04, g0, g1, { [bf(st)]: 'sdGlassBand' }, { solid: false }); ug = b + 0.3; } }
+    sbox(st, -L + 0.6, out + 0.02, L - 0.6, out + 0.07, g1 + 0.04, g1 + 0.14, { [bf(st)]: 'sdBandLit', bot: 'sdBandLit' }, { solid: false });   // [fix100] the lit strip over the glazing
+    for (let uf = -L + 5; uf < L - 2; uf += 10) {   // [fix100] uplights at the foot of the façade (not in a gate)
+      if (ops.some(([a, b, ya]) => ya < 0.5 && uf > a - 1 && uf < b + 1)) continue;
+      const [x, z] = P(st, uf, out + 0.45), yw = Math.atan2(st.o[0], st.o[1]); K.WX(G.box, MAT.darkMetal, x, 0.08, z, yw, 0.42, 0.16, 0.3); K.WX(G.box, upLens, x, 0.165, z, yw, 0.34, 0.012, 0.22);
+    }
     for (let uf = -L + 2.5; uf < L - 1; uf += 5) {
       if (ops.some(([a, b]) => uf > a - 0.6 && uf < b + 0.6) || Math.abs(uf) < 8.6) continue;   // (none across the stand's name)
       const [x, z] = P(st, uf, out + 0.3); K.inst(G.box, MAT.sdFin, K.mat4(x, (yTop - 1.2) / 2, z, Math.atan2(st.o[0], st.o[1]), 0.22, yTop - 1.2, 0.6));
@@ -360,8 +371,10 @@ export function buildMap(K) {
       K.wbeam([a[0], y, a[1]], [a[0], y + 4.2, a[1]], 0.35, 0.35, MAT.sdSteel);
       K.wbeam([a[0], y + 4.2, a[1]], [b[0], y + 0.2, b[1]], 0.3, 0.45, MAT.sdSteel);
       K.wbeam([a[0], y + 0.2, a[1]], [b[0], y + 0.2, b[1]], 0.22, 0.3, MAT.sdSteel);
-      for (let k = 1; k < 5; k++) { const t2 = k / 5, m = P(st, u, vb + (vFront + 0.5 - vb) * t2); K.wbeam([m[0], y + 0.2, m[1]], [m[0], y + 4.2 - 4.0 * t2, m[1]], 0.12, 0.12, MAT.sdSteel, false); }
+      for (let k = 1; k < 5; k++) { const t2 = k / 5, m = P(st, u, vb + (vFront + 0.5 - vb) * t2); K.wbeam([m[0], y + 0.2, m[1]], [m[0], y + 4.2 - 4.0 * t2, m[1]], 0.12, 0.12, MAT.sdSteel, false);
+        const n2 = P(st, u, vb + (vFront + 0.5 - vb) * (k + 1) / 5); K.wbeam([m[0], y + 4.2 - 4.0 * t2, m[1]], [n2[0], y + 0.2, n2[1]], 0.1, 0.1, MAT.sdSteel, false); }   // [fix100] (the truss's diagonals)
     }
+    for (let u = -st.L + 5; u < st.L; u += 10) { const [x, z] = P(st, u, vFront + 1.0), yw = Math.atan2(st.o[0], st.o[1]); K.WX(G.box, MAT.darkMetal, x, y - 0.5, z, yw, 0.55, 0.2, 0.4); K.WX(G.box, lens, x, y - 0.61, z, yw, 0.46, 0.02, 0.32); }   // [fix100] lamps under the roof's front edge (they glow with the floodlights)
   }
   // stairs up the outside of a stand's end, from the corner to the top gangway, with a landing beside it
   function endStairs(st, s) {
@@ -422,6 +435,7 @@ export function buildMap(K) {
   deck(N, -3.3, 0.25, 3.3, CONC, 3.25);
   sbox(N, -2.6, CONC, 2.6, 15, 2.8, 2.95, { bot: 'ceilTile' }, {});
   sbox(N, -2.6, 0.25, 2.6, 15, 0, 0.03, { top: 'sdRubber' }, { solid: false });
+  sbox(N, -1.5, 1.2, 1.5, 7.2, 0.03, 0.042, { top: 'sdTunnelMat', side: 'sdTunnelMat' }, { solid: false });   // [fix100] the club's mat down the tunnel
   for (let v = 1.5; v < 15; v += 2.5) sbox(N, -0.5, v - 0.08, 0.5, v + 0.08, 2.75, 2.8, { bot: 'sdStrip' }, { solid: false });
   { const [x, z] = P(N, 0, 0.2); sign(['THIS IS', 'HARBOR CITY'], x, 2.55, z, 0, 4.6, 0.7, HOME.col); }   // over the tunnel mouth, pitch side
   // the tunnel gate: a pair of steel doors
@@ -502,7 +516,7 @@ export function buildMap(K) {
     K.wall(x0, z0, x1, z1, { h: 5.4, t: 0.25, mat: 'sdBlock', inMat: 'sdBlock', openings: [{ at: -24.5, w: 1.0, door: true, dir: 1, col: 0x5a6a7a }, { at: 23, w: 1.0, door: true, dir: 1, col: 0x5a6a7a }, { at: -2.5, w: 1.6 }, { at: 2.5, w: 1.6 }] }); }
   for (const s of [-1, 1]) { const [x0, z0] = P(N, s * 50.15, 15), [x1, z1] = P(N, s * 50.15, 18); K.wall(x0, z0, x1, z1, { h: 3.3, t: 0.3, mat: 'sdClad', inMat: 'sdBlock', openings: [{ at: 0, w: 1.0, door: true, dir: s, col: 0x3a4a3a }] }); }
   // concourse: ceiling at 5.4 (the first floor's underside), floor, lights, the lobby in the middle
-  sbox(N, -50, 18, 50, 30, 0, 0.015, { top: 'sdConc' }, { solid: false });   // (first aid, the shop and the toilets have their own 3 cm floors on top)
+  sbox(N, -50, 18, 50, 30, 0.006, 0.022, { top: 'sdConc' }, { solid: false });   // [fix100]   // (first aid, the shop and the toilets have their own 3 cm floors on top)
   for (let u = -47; u < 48; u += 4) sbox(N, u - 0.6, 23.92, u + 0.6, 24.08, 5.35, 5.4, { bot: 'sdStrip' }, { solid: false });
   // first-floor slab over the corridor & concourse; it's also what you walk on up there
   sbox(N, -50, 15, 50, 30, L1 - 0.42, L1, f => f === 'bot' ? 'ceilTile' : f === 'top' ? null : 'sdBlock', { extra: { noWalk: true } });
@@ -814,6 +828,12 @@ export function buildMap(K) {
     K.block(x, 0.45, z, 3.0, 2.9, 1.2, 0, f => f === 'bot' ? 'darkMetal' : f === 'top' ? 'white' : 'sdVanLiv', 'metal');
     K.solid(x + 0.9, z, 3.95, 1.2, 0, 2.9, 'metal');
     K.WX(G.box, MAT.darkMetal, x - 1.8, 1.7, z + 1.21, 0, 2.2, 0.9, 0.02);
+    { const zi = z + 1.235;   // [fix100] the kitchen through the hatch: a steel back wall, the griddle and its hood, fryer baskets, a menu, sauces on the counter
+      K.WX(G.box, MAT.sdStainless, x - 1.8, 1.72, zi, 0, 2.1, 0.84, 0.01); K.WX(G.box, MAT.black, x - 2.3, 1.36, zi + 0.03, 0, 0.9, 0.08, 0.05); K.WX(G.box, MAT.chrome, x - 2.3, 2.02, zi + 0.04, 0, 1.0, 0.18, 0.07);
+      for (const dx of [-1.25, -1.05]) K.WX(G.box, MAT.chrome, x + dx, 1.42, zi + 0.04, 0, 0.16, 0.12, 0.07);
+      sign(['MENU', 'BURGER $6 · FRIES $3'], x - 1.3, 1.92, zi + 0.012, 0, 0.9, 0.3, '#1a1a1a', '#ffe8a0');
+      for (const [dx, m] of [[-0.6, MAT.redPaint], [-0.5, MAT.yellowPaint], [-2.9, MAT.redPaint], [-2.8, MAT.yellowPaint]]) K.WX(G.cyl, m, x + dx, 1.05, z + 1.55, 0, 0.06, 0.2, 0.06);
+      K.WX(G.box, MAT.white, x - 1.6, 1.0, z + 1.55, 0, 0.14, 0.1, 0.1); }
     K.xadd(G.plane, MAT.awning, K.mat4(x - 1.8, 2.55, z + 1.6, 0, 2.6, 0.9, 1, -1.1, 0), false);
     // wheels (axles across the van), hub caps, dark arches over them
     const vWheel = (wx, zz) => { K.WX(G.wheel, MAT.rubber, wx, 0.42, z + zz, Math.PI / 2, 0.85, 0.85, 0.85); K.WX(G.cyl, MAT.chrome, wx, 0.42, z + zz + Math.sign(zz) * 0.12, 0, 0.48, 0.04, 0.48, Math.PI / 2, 0); K.WX(G.box, MAT.black, wx, 0.86, z + Math.sign(zz) * 1.205, 0, 1.0, 0.12, 0.02); };
@@ -959,12 +979,28 @@ export function buildMap(K) {
       add('sdTower' + si, std({ map, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 0, roughness: st.curtain ? 0.25 : 0.8, metalness: st.curtain ? 0.4 : 0 }), 14);
     });
     add('sdTowerCap', std({ map: K.TX.concreteTexture(0.7), color: 0x9a9c9e, roughness: 0.9 }), 4);
+    // [fix100] shopfronts round the ground floor (an 8 m tile: four 2 m units, glass, a lit fascia, an awning) and plant on the roofs
+    { const SC2 = ['#a8201a', '#1c4a7a', '#2a6a3a', '#c88a20', '#5a2a6a', '#2a2c30'], R3 = rng(5150);
+      add('sdShop', std({ map: K.ctex(256, 256, (g, w, h) => {
+        g.fillStyle = '#4a4c50'; g.fillRect(0, 0, w, h);
+        const y0 = h * (1 - 4.2 / 8);
+        for (let k = 0; k < 4; k++) { const x = k * 64, c = SC2[Math.floor(R3() * SC2.length)];
+          g.fillStyle = '#2a2c30'; g.fillRect(x, y0, 64, h - y0);
+          g.fillStyle = c; g.fillRect(x + 2, y0 + 4, 60, 16); g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillRect(x + 12, y0 + 10, 40, 4);   // the fascia and its lettering
+          g.fillStyle = c; for (let j = 0; j < 6; j++) { g.fillStyle = j % 2 ? '#e8e4dc' : c; g.fillRect(x + 4 + j * 9.3, y0 + 22, 9.3, 9); }   // the striped awning
+          const gr = g.createLinearGradient(0, y0 + 34, 0, h); gr.addColorStop(0, '#3a4a58'); gr.addColorStop(1, '#141a20'); g.fillStyle = gr; g.fillRect(x + 6, y0 + 36, 34, h - y0 - 44);
+          g.fillStyle = '#1a1e22'; g.fillRect(x + 44, y0 + 40, 14, h - y0 - 40); g.fillStyle = 'rgba(255,230,170,0.35)'; g.fillRect(x + 8, y0 + 60, 30, 18); }
+      }, [1, 1]), roughness: 0.5, metalness: 0.2 }), 8); }
     for (let k = 0; k < 26; k++) {
       const a = k / 26 * Math.PI * 2 + R2() * 0.1, d = 135 + R2() * 25, x = Math.cos(a) * d, z = Math.sin(a) * d;
       const hw = 7 + R2() * 9, hd = 7 + R2() * 9, h = Math.round((14 + R2() * 46) / 3.5) * 3.5, m = 'sdTower' + (k % 4);
       K.box(x, 0, z, hw, h, hd, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : m);
       K.box(x, h, z, hw + 0.25, h + 1.1, hd + 0.25, a, f => f === 'bot' ? null : 'sdTowerCap');   // the parapet
       K.box(x + Math.cos(a) * hw * 0.3, h + 1.1, z - Math.sin(a) * hw * 0.3, hw * 0.3, h + 3.6, hd * 0.35, a, f => f === 'bot' ? null : 'sdTowerCap');   // the plant room on the roof
+      K.box(x, 0, z, hw + 0.12, 4.2, hd + 0.12, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : 'sdShop');   // [fix100] the shopfronts
+      { const tx = x - Math.cos(a) * hw * 0.45, tz = z + Math.sin(a) * hw * 0.45; K.WX(G.cyl, MAT.alu, tx, h + 2.9, tz, 0, 2.6, 2.4, 2.6); K.WX(G.cyl, MAT.darkMetal, tx, h + 4.15, tz, 0, 2.7, 0.12, 2.7);   // [fix100] a water tank, AC units, an aerial
+        for (const q of [-0.5, 0.5]) K.WX(G.box, MAT.alu, x + Math.sin(a) * hd * q, h + 1.6, z + Math.cos(a) * hd * q, a, 1.6, 1.0, 1.1);
+        if (k % 3 === 0) K.WX(G.cyl, MAT.darkMetal, x, h + 3.6 + 4, z, 0, 0.12, 8, 0.12); }
     }
   }
 
@@ -977,6 +1013,12 @@ export function buildMap(K) {
   queue(10, -79, 18, -76, 14, Math.PI);             // programmes
   queue(-60, -98, 60, -78, 120, 0, false);          // milling about the plaza
   queue(-60, 66, 60, 74, 60, Math.PI, false);       // walking in from the car park
+  // [fix100] loose crowd-barrier sections round the plaza, and the litter of a match night (cups, wrappers, programmes)
+  for (const [bx, bz, by] of [[-52, -79, 0.3], [-47, -93, -0.2], [48, -83, -0.35], [53, -94, 0.25]]) { K.block(bx, 0, bz, 0.04, 1.1, 1.25, by, f => f === 'px' || f === 'nx' ? 'sdBarrier' : f === 'top' ? 'metal' : null, 'metal', true); for (const q of [-1, 1]) K.WX(G.box, MAT.metal, bx + Math.sin(by) * q * 1.1, 0.03, bz + Math.cos(by) * q * 1.1, by, 0.6, 0.05, 0.08); }
+  { const RL = rng(313), LM = [MAT.white, MAT.redPaint, MAT.white, MAT.yellowPaint, MAT.bluePaint || MAT.white];
+    for (let k = 0; k < (tier() > 1 ? 40 : 90); k++) { const x = -62 + RL() * 124, z = -99 + RL() * 27, m = LM[k % LM.length], yw = RL() * 6.28;
+      if (Math.hypot(x - SPOTS.start.x, z - SPOTS.start.z) < 2) continue;
+      if (k % 3 === 0) K.WX(G.cyl, m, x, 0.04, z, yw, 0.08, 0.11, 0.08, Math.PI / 2, 0, false); else K.WX(G.box, m, x, 0.006, z, yw, 0.12 + RL() * 0.14, 0.01, 0.1 + RL() * 0.12, 0, 0, false); } }
   // (not inside the rooms on the concourse: first aid, the shop, the lobby, the toilets)
   const inRoom = (st, u) => st.main ? (u > -46.2 && u < -39.3) || (u > 37.3 && u < 46) || (u > -16.8 && u < -6.2) || Math.abs(u) < 6.6 : Math.abs(u - (st.L === 50 ? -14 : -12)) < 5.3;
   for (const st of Object.values(STANDS)) for (let k = 0; k < (st.main ? 50 : 70); k++) { let u = (R() - 0.5) * st.L * 1.8; const v = st.main ? 24 + R() * 4 : CONC + 4 + R() * 3, yaw = R() * 6.28, col = R() < 0.7 ? (st.away ? 2 : 0) : 3; if (inRoom(st, u)) continue; const [x, z] = P(st, u, v); standers.push([x, z, yaw, col]); }
@@ -996,7 +1038,7 @@ export function buildMap(K) {
   // [crowdfade] the hand-over between a far figure and its real body (~22 m): a short screen-door cross-fade, not a pop.
   // aSwap per fan: t0 + 1 when he became near (the real body dithers in, the figure out), -(t0 + 1) when he went back
   // far, 0 never near. Both sides use the same noise per pixel with opposite tests: every pixel is exactly one of them.
-  const FADE = 0.6;
+  const FADE = 0.3;   // [fix100] (a fast cross-fade)
   const SWAP_V = `attribute float aSwap; varying float vRV;`, SWAP_VM = `vRV = aSwap > 0.0 ? clamp((cT + 1.0 - aSwap) / ${FADE.toFixed(2)}, 0.0, 1.0) : aSwap < 0.0 ? 1.0 - clamp((cT + 1.0 + aSwap) / ${FADE.toFixed(2)}, 0.0, 1.0) : 0.0;`;
   const IGN = `float cIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));`;
   const crowdMat = (rough, kind = '') => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough }); m.onBeforeCompile = sh => { Object.assign(sh.uniforms, crowdUni); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRV;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -1050,6 +1092,7 @@ export function buildMap(K) {
   const mtx = new THREE.Matrix4(), qY = new THREE.Quaternion(), vS = new THREE.Vector3(), vP = new THREE.Vector3(), AY = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const place = f => mtx.compose(vP.set(f.x, f.y, f.z), qY.setFromAxisAngle(AY, f.yaw), vS.setScalar(f.s));
   const shareGeo = g => { const o = new THREE.BufferGeometry(); o.index = g.index; for (const a in g.attributes) o.setAttribute(a, g.attributes[a]); o.boundingSphere = g.boundingSphere; return o; };   // [crowdfade] (its own per-fan attributes; the same vertices)
+  const START_PTS = [SPOTS.start, SPOTS.burgerVan].filter(Boolean), nearStart = f => START_PTS.some(q => Math.hypot(f.x - q.x, f.z - q.z) < 12);   // [fix100] (no solid fans within 12 m of a start spot: you never spawn boxed in)
   const people = (list, kit, seated, hidden = false) => {
     const n = list.length, parts = ['top', 'legs', 'head', 'hair'].map(k => new THREE.InstancedMesh(hidden ? shareGeo(kit[k]) : kit[k], crowdMat(k === 'head' ? 0.6 : 0.85, seated ? 'seat' : 'walk'), n));
     list.forEach((f, i) => {
@@ -1064,7 +1107,7 @@ export function buildMap(K) {
     const aSwap = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); aSwap.setUsage(THREE.DynamicDrawUsage);
     for (const im of parts) { im.geometry.setAttribute('aRank', aRank); im.geometry.setAttribute('aSwap', aSwap); im.geometry.setAttribute(seated ? 'aGo' : 'aWalk', extra); im.castShadow = !seated && !hidden; im.receiveShadow = true; im.computeBoundingSphere(); crowd.add(im); }
     // the standing crowd is solid (you can't walk through the queue); a fan who's gone takes his box with him
-    if (!seated && !hidden) for (const f of list) if (!f.dense) f.box = K.solid(f.x, f.z, 0.2 * f.s, 0.2 * f.s, 0, 1.75 * f.s, 'wood', 0, { navSkip: true, fan: true });
+    if (!seated && !hidden) for (const f of list) if (!f.dense && !nearStart(f)) f.box = K.solid(f.x, f.z, 0.2 * f.s, 0.2 * f.s, 0, 1.75 * f.s, 'wood', 0, { navSkip: true, fan: true });
     return { list, parts, seated, extra, aSwap, mat: parts[0].instanceMatrix };
   };
   // 60% fewer fans everywhere (seats and the standing crowd), and fewer again on phones / tablets; an even spread,
@@ -1291,7 +1334,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
   }
 
   // ================================================================ lights: floodlights (4 spots), a floodlit fill
-  const floods = [];
+  const floods = []; let shFrame = 0;   // [fix100]
   for (const p of pylons) {
     const l = new THREE.SpotLight(0xf4f6ff, 0, 0, 0.62, 0.45, 0); l.position.set(p.hx, p.hy, p.hz); l.target.position.set(p.x * 0.15, 0, p.z * 0.15); l.castShadow = false;
     // (phones / tablets: two of the four, diagonally opposite, a little brighter — every light costs every pixel)
@@ -1403,7 +1446,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
     let warm = STADIUM.switchT != null ? Math.min(1, STADIUM.switchT / 60) : 1; warm = warm * warm * (3 - 2 * warm);
     if (STADIUM.switchT != null && STADIUM.switchT < 60) warm = Math.max(warm, 0.06 * Math.min(1, STADIUM.switchT / 1.5));   // (the strike: a dim glow at once)
     const on = STADIUM.lights ? warm : 0, night = W.night != null ? W.night : 1 - (W.daylight ?? 1);
-    for (const l of floods) { l.intensity = on * 3.2 * (tier() ? 1.6 : 1) * (0.35 + 0.65 * night); l.color.setRGB(1, 0.78 + 0.22 * warm, 0.55 + 0.45 * warm); if (l.castShadow) l.shadow.autoUpdate = l.intensity > 0.05; }
+    for (const l of floods) { l.intensity = on * 3.2 * (tier() ? 1.6 : 1) * (0.35 + 0.65 * night); l.color.setRGB(1, 0.78 + 0.22 * warm, 0.55 + 0.45 * warm); if (l.castShadow) { l.shadow.autoUpdate = false; if (l.intensity > 0.05 && night > 0.3 && (shFrame++ % 3) === 0) l.shadow.needsUpdate = true; } }   // [fix100] (the flood's shadow map: only at night, every 3rd frame)
     lens.emissiveIntensity = 0.15 + on * 7;
     // the fill: floodlit stands and pitch (fades with distance from the centre so the car park stays dark)
     const dc = focus ? Math.hypot(focus.x, focus.z) : 0;

@@ -158,7 +158,7 @@ function shot(u, o, d, W, first, agg = null) {
     const fall = W.pellets ? clamp(1 - (t - W.range * 0.4) / (W.range * 0.9), 0.1, 1) : clamp(1 - (t - W.range * 0.5) / (W.range * 1.5), 0.55, 1);
     const mult = hit.part === 'head' ? (W.id === 'sniper' ? 2.5 : 2.2) : hit.part === 'legs' ? 0.75 : hit.part === 'arms' ? 0.7 : 1;
     // the dead only really stop for a shot to the head
-    const zm = v.zombie ? (hit.part === 'head' ? 4 : hit.part === 'legs' ? 0.6 : 0.55) : mult;
+    const zm = v.zombie ? (hit.part === 'head' ? 4 : hit.part === 'legs' ? 0.6 : W.id === 'sniper' ? 0.9 : 0.55) : mult;   // [fix100] a rifle round still wrecks a body
     const dmg = W.dmg * zm * fall;
     if (agg) {
       const H = agg.get(v);
@@ -205,7 +205,7 @@ export function damage(v, dmg, by, info = {}) {
   if (v.isPlayer && C.godMode) return;
   if (by && by.team === v.team && by !== v && !info.blast && !info.fire) return;
   v.hp -= dmg; v.hurtT = 0; v.lastHitBy = by; v.lastHitT = C.t;
-  if (by && by.isPlayer && v !== by) { C.stats.hits++; emit('hitmarker', v, v.hp <= 0, info.part === 'head'); }
+  if (by && by.isPlayer && v !== by && !info.fire) { C.stats.hits++; emit('hitmarker', v, v.hp <= 0, info.part === 'head'); }   // [fix100] burning isn't a hit you landed
   if (v.isPlayer) emit('playerHurt', dmg, info, by);
   if (v.hp <= 0) { kill(v, by, info); return; }
   emit('hurt', v, dmg, by, info);

@@ -394,7 +394,7 @@ export class Arms {
       if (W.shellReload) {
         const per = W.reload, n = Math.floor((this.reloadT - 0.2) / per);
         if (this.reloadT > 0.2 && n >= (this.relN || 0) && a.mag < W.mag && (a.res > 0 || this.infinite)) { this.relN = n + 1; a.mag++; if (!this.infinite) a.res--; this.events('shell', {}); }
-        if (st.trigger && a.mag > 0 && this.reloadT > 0.3) { this.reloadT = -1; this.relN = 0; this.cycleT = 0; this.pumpOff = 0; this.spent = false; this.events('pump', {}); }
+        if (st.trigger && !this.prevTrigger && a.mag > 0 && this.reloadT > 0.3) {   /* [fix100] only a new press stops loading shells */ this.reloadT = -1; this.relN = 0; this.cycleT = 0; this.pumpOff = 0; this.spent = false; this.events('pump', {}); }
         else if (a.mag >= W.mag || (a.res <= 0 && !this.infinite) || this.reloadT >= this.reloadDur) { this.reloadT = -1; this.relN = 0; this.cycleT = 0; this.pumpOff = 0; this.spent = false; this.events('pump', {}); }
       } else {
         const ev = (t, n) => { if (k >= t && !this.relEvents[n]) { this.relEvents[n] = true; this.events(n, { id: this.cur }); } };

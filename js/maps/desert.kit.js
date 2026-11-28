@@ -31,13 +31,13 @@ function blotch(g, w, h, n, col, rMin, rMax, r = rng(9)) {
   }
 }
 // lime/mud plaster: soft trowel blotches, hairline cracks, a band of rising damp and splashed dirt at the foot
-function plasterTex(base, seed, patches = 1) {
+function plasterTex(base, seed, patches = 1, rain = true) {   // [fix100] rain=false: indoor walls (no streaks/runnels)
   const r = rng(seed);
   return canvas(512, 512, (g, w, h) => {
     g.fillStyle = rgb(base); g.fillRect(0, 0, w, h);
     blotch(g, w, h, 60, rgb(base, 1.05, 0.12), 20, 70, r); blotch(g, w, h, 60, rgb(base, 0.92, 0.12), 15, 60, r);
     // dust and rain streaks run down from the top, a band of splashed dirt along the foot
-    for (let i = 0; i < 40; i++) { const x = r() * w, gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, rgb(base, 0.8, 0.12)); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 2 + r() * 6, h * (0.2 + r() * 0.6)); }
+    if (rain) for (let i = 0; i < 40; i++) { const x = r() * w, gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, rgb(base, 0.8, 0.12)); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 2 + r() * 6, h * (0.2 + r() * 0.6)); }
     speckle(g, w, h, 9000, [rgb(base, 0.86, 0.35), rgb(base, 1.1, 0.35), rgb(base, 0.78, 0.25)], r, 1.4);
     // patches where the plaster has fallen off and the mud brick shows through
     for (let i = 0; i < patches; i++) {
@@ -51,7 +51,7 @@ function plasterTex(base, seed, patches = 1) {
     for (let i = 0; i < 14; i++) { let x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += (r() - 0.5) * 22; y += r() * 14; g.lineTo(x, y); } g.stroke(); }
     // [realism] rain erosion: wandering runnels the rare storms cut down the mud render (a dark groove with a lit lip,
     // so the normal map reads them as real grooves), trowel sweeps, and broad sun-bleached / shaded areas
-    for (let i = 0; i < 10; i++) {
+    if (rain) for (let i = 0; i < 10; i++) {   // [fix100]
       let x = 12 + r() * (w - 24), y = 8 + r() * h * 0.4; const len = h * (0.2 + r() * 0.35), wd = 1.5 + r() * 2.5; g.lineCap = 'round';
       const pts = [[x, y]]; while (y < pts[0][1] + len) { y += 6 + r() * 8; x += (r() - 0.5) * 5; pts.push([x, y]); }
       for (const [dx, col, lw] of [[1.2, rgb(base, 1.12, 0.45), wd * 0.6], [0, rgb(base, 0.68, 0.5), wd]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach(([px, py], k) => k ? g.lineTo(px + dx, py) : g.moveTo(px + dx, py)); g.stroke(); }
@@ -122,6 +122,18 @@ function sandTex() {
     for (let i = 0; i < 120; i++) { g.fillStyle = rgb([130, 110, 90], 0.7 + r() * 0.5); g.beginPath(); g.ellipse(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2, r() * 3, 0, 7); g.fill(); }   // pebbles
   });
 }
+// [fix100] the sand's own relief: a height field of wind ripples (soft crest, steep lee face) for the normal map
+function sandRippleHeight() {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'), r = rng(62);
+  const img = g.createImageData(512, 512), d = img.data;
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+    const u = x / 512 * Math.PI * 2, v = y / 512 * Math.PI * 2;
+    const ph = Math.sin(u * 9 + v * 4) + Math.sin(u * 17 - v * 6) * 0.5;   // fine grain along the crests
+    const f = (((y + Math.sin(u * 2 + v * 3) * 6 + Math.sin(u * 5) * 3) / (512 / 56)) % 1 + 1) % 1, saw = f < 0.75 ? f / 0.75 : (1 - f) / 0.25;   // asymmetric ripple
+    const vv = 110 + saw * 90 + Math.sin(ph) * 6 + (r() - 0.5) * 18; const i = (y * 512 + x) * 4; d[i] = d[i + 1] = d[i + 2] = vv; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); return c;
+}
 function rockTex() {
   const r = rng(71);
   return canvas(512, 512, (g, w, h) => {
@@ -159,12 +171,19 @@ function woodTex() {   // the rough-hewn beams (vigas, lintels, stall posts)
     for (let k = 0; k < 6; k++) { g.fillStyle = 'rgba(40,24,12,0.6)'; g.beginPath(); g.ellipse(r() * w, r() * h, 3 + r() * 4, 6 + r() * 8, 0, 0, 7); g.fill(); }
   });
 }
-function clothTex(a, b, seed) {   // awning cloth: wide stripes, sun-faded, stained
+function clothTex(a, b, seed) {   // awning cloth: wide stripes, sun-faded, stained; [fix100] 512px, a stitched hem
   const r = rng(seed);
-  return canvas(256, 256, (g, w, h) => {
-    for (let x = 0; x < w; x += 32) { g.fillStyle = (x / 32) % 2 ? a : b; g.fillRect(x, 0, 32, h); }
-    blotch(g, w, h, 18, 'rgba(255,245,220,0.25)', 20, 60, r); blotch(g, w, h, 10, 'rgba(70,50,30,0.18)', 10, 40, r);
+  return canvas(512, 512, (g, w, h) => {
+    for (let x = 0; x < w; x += 64) { g.fillStyle = (x / 64) % 2 ? a : b; g.fillRect(x, 0, 64, h); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x, 0, 1.5, h); }
+    blotch(g, w, h, 18, 'rgba(255,245,220,0.25)', 40, 120, r); blotch(g, w, h, 10, 'rgba(70,50,30,0.18)', 20, 80, r);
     for (let y = 0; y < h; y += 2) { g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(0, y, w, 1); }
+    for (let x = 0; x < w; x += 2) { g.fillStyle = 'rgba(255,255,255,0.03)'; g.fillRect(x, 0, 1, h); }   // the weave
+    // the hem: a doubled fold along the bottom edge, a row of stitches, a fold shadow and a frayed lip
+    const hy = h - 34; g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, hy - 3, w, 3); g.fillStyle = 'rgba(255,245,225,0.14)'; g.fillRect(0, hy, w, 2);
+    g.fillStyle = 'rgba(0,0,0,0.1)'; g.fillRect(0, hy + 2, w, h - hy - 2); g.fillStyle = 'rgba(40,30,20,0.55)';
+    for (let x = 3; x < w; x += 9) g.fillRect(x, hy + 10, 5, 1.6);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, h - 3, w, 3);
+    for (let x = 0; x < w; x += 3) if (r() < 0.4) { g.fillStyle = 'rgba(230,215,185,0.5)'; g.fillRect(x, h - 3 - r() * 3, 1, 4); }
   });
 }
 function frondTex() {
@@ -363,11 +382,12 @@ export function makeMats(TX) {
   const M = {};
   const PL = [[222, 196, 160], [214, 178, 136], [232, 216, 190], [200, 160, 118], [226, 204, 176], [190, 150, 112], [236, 226, 206], [208, 186, 150]];
   PL.forEach((c, i) => { M['plaster' + i] = std({ ...rel(plasterTex(c, 300 + i, i % 3 === 0 ? 1 : 0), 0.6, 1.6), roughness: 0.95 }); });
-  M.plasterIn = std({ ...rel(plasterTex([236, 228, 210], 399, 0), 0.35, 1.2), roughness: 0.95 });   // whitewashed inside walls
+  M.plasterIn = std({ ...rel(plasterTex([236, 228, 210], 399, 0, false), 0.35, 1.2), roughness: 0.95 });   // [fix100] no rain streaks indoors   // whitewashed inside walls
   M.plasterBlue = std({ ...rel(plasterTex([150, 176, 196], 398, 0), 0.6, 1.6), roughness: 0.95 });
   M.mudBrick = std({ ...rel(mudBrickTex(), 0.9, 2.4), roughness: 1 });
   M.sandstone = std({ ...rel(sandstoneTex(), 1.0, 2.6), roughness: 0.95 });
-  M.sand = std({ ...rel(sandTex(), 0.7, 1.8), roughness: 1 });   // [realism] ripples and pebbles in relief (desktop)
+  M.sand = std({ ...rel(sandTex(), 0.7, 1.8), roughness: 1 });
+  if (!low) { const sn = TX.normalFromHeight(sandRippleHeight(), 2.2); sn.wrapS = sn.wrapT = THREE.RepeatWrapping; M.sand.normalMap = sn; M.sand.normalScale = new THREE.Vector2(0.9, 0.9); }   // [fix100] real wind ripples in relief   // [realism] ripples and pebbles in relief (desktop)
   M.rock = std({ ...rel(rockTex(), 1.0, 2.2), roughness: 1 });
   // the boulders: the same strata, a touch paler and dustier (sun-bleached sandstone)
   M.boulder = std({ ...rel(rockTex(), 1.2, 2.6), color: 0xeadcc4, roughness: 1 });
@@ -426,6 +446,17 @@ export function makeMats(TX) {
   M.jerryR = std({ map: jerryTex([168, 40, 30], 181), roughness: 0.55 }); M.jerryW = std({ map: jerryTex([226, 222, 210], 182), roughness: 0.5 }); M.jerryB = std({ map: jerryTex([40, 80, 150], 183), roughness: 0.55 });
   // the lanterns (oil lamps, bulbs in tin shades): dim by day, bright at night — desert.js drives emissiveIntensity
   M.lanternOn = std({ color: 0xffe0a0, emissive: 0xffb050, emissiveIntensity: 0.4, roughness: 0.3 });
+  // [fix100] G.lantern = a tin frame + a glass core in one geometry: its 'aFrame' attribute (1 on the frame) turns
+  // those vertices into dark blackened tin with no glow; geometry without it (G.ubox reflectors) reads 0 = all glow
+  M.lanternOn.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float aFrame;\nvarying float vFrame;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFrame = aFrame;');
+    sh.fragmentShader = 'varying float vFrame;\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.055, 0.05), vFrame);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.75, vFrame);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - vFrame;');
+  };
+  M.lanternOn.customProgramCacheKey = () => 'd_lanternFrame';
+  M.lanternFrame = M.darkMetal || std({ color: 0x2a2c2e, roughness: 0.5, metalness: 0.7 });   // [fix100] for a split frame/glass draw
   M.canopyStrip = std({ color: 0xf4f2ea, emissive: 0xfff4dc, emissiveIntensity: 0.1, roughness: 0.3 });
   // the warm pool of light a lamp throws on the ground at night (additive, faded at the rim; desert.js fades it in)
   M.pool = (() => {
@@ -455,6 +486,21 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector
 export const mat4 = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) => { _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')); return new THREE.Matrix4().compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)); };
 
 // ---------------------------------------------------------------- shared prop geometry
+// [fix100] a hanging tin lantern, hung from y=0 down to -0.26: hook ring, pierced cone cap, 6 corner struts, base
+// tray (the frame) around a glass chimney (the core). Returned both separate and merged with the aFrame flag.
+function lanternGeo() {
+  const flat = (g, fr) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); g.setAttribute('aFrame', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(fr), 1)); return g; };
+  const parts = [
+    new THREE.TorusGeometry(0.025, 0.006, 4, 10).translate(0, -0.02, 0),
+    new THREE.ConeGeometry(0.105, 0.07, 6).translate(0, -0.075, 0),
+    new THREE.CylinderGeometry(0.105, 0.105, 0.012, 6).translate(0, -0.112, 0),
+    new THREE.CylinderGeometry(0.1, 0.085, 0.03, 6).translate(0, -0.245, 0),
+  ];
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; parts.push(new THREE.BoxGeometry(0.012, 0.12, 0.012).translate(Math.sin(a) * 0.098, -0.17, Math.cos(a) * 0.098)); }
+  const frame = mergeGeometries(parts.map(g => flat(g, 1))), glass = flat(new THREE.CylinderGeometry(0.075, 0.08, 0.12, 12).translate(0, -0.17, 0), 0);
+  const lantern = mergeGeometries([frame, glass]); lantern.computeBoundingSphere();
+  return { lantern, lanternFrame: frame, lanternGlass: glass };
+}
 export function makeGeo() {
   const lathe = (pts, seg = 16) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg);
   const G = {
@@ -500,7 +546,7 @@ export function makeGeo() {
     barrel: new THREE.CylinderGeometry(0.29, 0.29, 0.88, 14).translate(0, 0.44, 0),
     tire: new THREE.TorusGeometry(0.3, 0.11, 8, 16).rotateX(Math.PI / 2).translate(0, 0.11, 0),
     cushion: new THREE.BoxGeometry(0.6, 0.12, 0.6).translate(0, 0.06, 0),
-    lantern: new THREE.CylinderGeometry(0.08, 0.1, 0.24, 6).translate(0, -0.12, 0),
+    ...lanternGeo(),   // [fix100] lantern (frame+glass, one draw), lanternFrame, lanternGlass
     rug: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     // [realism] a weathered river stone: rounded, lumpy, flattened (not a crisp dodecahedron)
     stone: (() => { const g = new THREE.IcosahedronGeometry(0.3, 1); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = 0.85 + 0.18 * Math.sin(x * 11 + z * 7) + 0.08 * Math.sin(y * 17 + x * 9); p.setXYZ(i, x * n * 1.1, y * n * 0.7, z * n); } g.computeVertexNormals(); return g; })(),
@@ -520,7 +566,7 @@ export function makeGeo() {
 // K.TILE; returns { M (the same materials, unprefixed), G (prop geometry) }.
 export function install(K) {
   const M = makeMats(K.TX), G = makeGeo();
-  const TILES = { plaster: 6, plasterIn: 5, plasterBlue: 6, mudBrick: 2, sandstone: 4.5, sand: 4, rock: 8, beam: 1.2, tile: 1.6, tileB: 1.2, earth: 2.5, asphalt: 6, paintW: 1, paintY: 1, gravel: 2, wadi: 6, corr: 1.5, corrRust: 1.5, blueWood: 1.2, greenWood: 1.2, greyWood: 1.2, redWood: 1.2, awn: 2, dome: 3 };
+  const TILES = { plaster: 6, plasterIn: 8, plasterBlue: 6, mudBrick: 2, sandstone: 4.5, sand: 4, rock: 8, beam: 1.2, tile: 1.6, tileB: 1.2, earth: 2.5, asphalt: 6, paintW: 1, paintY: 1, gravel: 2, wadi: 6, corr: 1.5, corrRust: 1.5, blueWood: 1.2, greenWood: 1.2, greyWood: 1.2, redWood: 1.2, awn: 2, dome: 3 };
   for (const [k, m] of Object.entries(M)) {
     K.MAT['d_' + k] = m;
     const base = k.replace(/\d+$/, '');

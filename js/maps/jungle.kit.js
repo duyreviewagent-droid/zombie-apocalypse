@@ -165,6 +165,10 @@ function tentTex(col, seed) {
     for (let k = 0; k < 700; k++) { g.fillStyle = `rgba(24,26,18,${0.1 + r() * 0.3})`; g.fillRect(r() * w, h - Math.pow(r(), 2.5) * h * 0.5, 1 + r() * 1.5, 1 + r() * 1.5); }
     { const gr = g.createLinearGradient(0, h, 0, h - 46); gr.addColorStop(0, 'rgba(66,48,28,0.75)'); gr.addColorStop(0.4, 'rgba(66,48,28,0.3)'); gr.addColorStop(1, 'rgba(66,48,28,0)'); g.fillStyle = gr; g.fillRect(0, h - 46, w, 46); }
     for (let k = 0; k < 160; k++) { g.fillStyle = `rgba(70,52,30,${0.2 + r() * 0.4})`; g.beginPath(); g.arc(r() * w, h - Math.pow(r(), 2) * 60, 0.8 + r() * 2.5, 0, 7); g.fill(); }
+    // [fix100] rain drips running down from the seams, rusty grommet stains and dried mud smears
+    for (let k = 0; k < 26; k++) { const x = r() * w, y0 = r() < 0.5 ? 129 : r() * h * 0.5, L = 20 + r() * 70, gr = g.createLinearGradient(0, y0, 0, y0 + L); gr.addColorStop(0, 'rgba(58,46,28,0.3)'); gr.addColorStop(1, 'rgba(58,46,28,0)'); g.fillStyle = gr; g.fillRect(x, y0, 1 + r() * 2.5, L); }
+    for (let x = 16; x < w; x += 32) { const gr = g.createLinearGradient(0, 132, 0, 172); gr.addColorStop(0, 'rgba(120,64,24,0.45)'); gr.addColorStop(1, 'rgba(120,64,24,0)'); g.fillStyle = gr; g.fillRect(x - 1, 132, 3, 40); g.fillStyle = 'rgba(40,36,30,0.8)'; g.beginPath(); g.arc(x, 131, 2.2, 0, 7); g.fill(); }
+    for (let k = 0; k < 7; k++) { g.save(); g.translate(r() * w, h - 20 - r() * 70); g.rotate(r() * 3); g.fillStyle = `rgba(78,58,34,${0.2 + r() * 0.25})`; g.beginPath(); g.ellipse(0, 0, 8 + r() * 16, 3 + r() * 5, 0, 0, 7); g.fill(); g.restore(); }
   });
 }
 // palm thatch: overlapping layers of dry fronds
@@ -395,6 +399,16 @@ function hullTex() {
     g.fillStyle = '#1f3c5a'; g.fillRect(0, h * 0.64, w, h * 0.06); g.fillRect(0, 0, w, h * 0.05);
     for (let k = 0; k < 300; k++) { g.fillStyle = `rgba(${r() < 0.5 ? '120,90,60' : '60,50,40'},${r() * 0.35})`; g.fillRect(r() * w, r() * h, 1 + r() * 6, 1 + r() * 3); }
     for (let k = 0; k < 30; k++) { const x = r() * w; const gr = g.createLinearGradient(0, h * 0.05, 0, h * 0.65); gr.addColorStop(0, 'rgba(120,70,30,0.5)'); gr.addColorStop(1, 'rgba(120,70,30,0)'); g.fillStyle = gr; g.fillRect(x, h * 0.05, 2 + r() * 3, h * 0.6); }
+    // [fix100] (v: keel 0 → sheer ~0.84, so the canvas top 16% never shows) the antifouling up to a black
+    // boot-top waterline band, a green-brown scum line of river growth at the water, a dark gunwale band under the
+    // rub rail, and rust: bleeding streaks under the deck fittings and blistered rust patches by the waterline
+    g.fillStyle = '#8a2a1e'; g.fillRect(0, h * 0.46, w, h * 0.54);
+    for (let k = 0; k < 260; k++) { g.fillStyle = `rgba(${r() < 0.5 ? '60,20,14' : '150,70,50'},${0.15 + r() * 0.3})`; g.fillRect(r() * w, h * 0.46 + r() * h * 0.54, 1 + r() * 8, 1 + r() * 2); }
+    g.fillStyle = '#1a1c1e'; g.fillRect(0, h * 0.4, w, h * 0.06);
+    { const gr = g.createLinearGradient(0, h * 0.36, 0, h * 0.5); gr.addColorStop(0, 'rgba(70,80,40,0)'); gr.addColorStop(0.45, 'rgba(70,80,40,0.55)'); gr.addColorStop(1, 'rgba(50,56,30,0.2)'); g.fillStyle = gr; g.fillRect(0, h * 0.36, w, h * 0.14); }
+    g.fillStyle = '#1f3c5a'; g.fillRect(0, h * 0.15, w, h * 0.05);
+    for (let k = 0; k < 22; k++) { const x = r() * w, y0 = h * (0.2 + r() * 0.06), L = h * (0.08 + r() * 0.22), gr = g.createLinearGradient(0, y0, 0, y0 + L); gr.addColorStop(0, 'rgba(130,58,18,0.75)'); gr.addColorStop(0.5, 'rgba(150,80,30,0.35)'); gr.addColorStop(1, 'rgba(150,80,30,0)'); g.fillStyle = gr; g.fillRect(x, y0, 1.5 + r() * 3, L); }
+    for (let k = 0; k < 18; k++) { const x = r() * w, y = h * (0.3 + r() * 0.12), rad = 3 + r() * 9; const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, 'rgba(96,44,16,0.8)'); gr.addColorStop(0.6, 'rgba(140,72,28,0.45)'); gr.addColorStop(1, 'rgba(140,72,28,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
   });
 }
 // labels / signs / papers
@@ -583,6 +597,8 @@ function boatGeos() {
   const rail = []; for (const sd of [-1, 1]) rail.push(new THREE.CylinderGeometry(0.03, 0.03, 7.6, 6).rotateZ(Math.PI / 2).translate(0.6, 0.95, sd * 1.42)); for (let x = -3.2; x <= 4.2; x += 1.2) for (const sd of [-1, 1]) rail.push(new THREE.CylinderGeometry(0.025, 0.025, 0.75, 6).translate(x, 0.58, sd * (x > 3 ? 1.1 : 1.42)));
   const mast = [new THREE.CylinderGeometry(0.06, 0.08, 4.2, 8).translate(-1.0, 4.3, 0), new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6).rotateX(Math.PI / 2).translate(-1.0, 5.6, 0)];
   const tyre = []; for (const x of [-3.5, -1.2, 1.2, 3.2]) tyre.push(new THREE.TorusGeometry(0.28, 0.1, 6, 14).translate(x, -0.1, 1.62));
+  // [fix100] a rubber rub rail along both sheers, just under the gunwale (drawn with the tyres: no extra draw call)
+  for (const sd of [-1, 1]) { const pts = []; for (let i = 0; i <= nx; i++) { const t = i / nx, bw = Bm / 2 * Math.pow(Math.sin(Math.min(1, (1 - t) * 1.6 + 0.08) * Math.PI / 2), 0.7) * (t < 0.08 ? 0.85 + t * 2 : 1); pts.push(V((t - 0.5) * L, 0.25 + Math.pow(Math.max(0, t - 0.6), 2) * 2 - 0.1, sd * (bw + 0.04))); } tyre.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.055, 6)); }
   return { hull: merge([hull, transom]), deck, cab: merge(cab), glass: merge(glass), rail: merge([...rail, ...mast]), tyre: merge(tyre), L, B: Bm };
 }
 // an A-frame / wall tent's canvas (open front flap), w × d, wall h, ridge hr: local, door faces +z
@@ -590,8 +606,21 @@ function tentGeo(w, d, h, hr) {
   const P = [];
   const q = (a, b, c, e) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...e], 3)); const L1 = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L2 = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, L1 / 2, 0, L1 / 2, L2 / 2, 0, 0, L1 / 2, L2 / 2, 0, L2 / 2], 2)); g.computeVertexNormals(); P.push(g); };
   const x = w / 2, z = d / 2;
-  // side walls and roof slopes (both sides), back wall, back gable, front gable top, half-open flaps
-  for (const s of [-1, 1]) { q([s * x, 0, -z], [s * x, 0, z], [s * x, h, z], [s * x, h, -z]); q([s * x, h, -z], [s * x, h, z], [0, hr, z], [0, hr, -z]); }
+  // [fix100] a subdivided panel that sags between its poles (u along a→b, v along a→e; pushed along dir by
+  // amt · sin(πv) · the bays between the frame poles along u), the same uv / winding as q
+  const bays = d > 5 ? 2 : 1;
+  const sagq = (a, b, e, dir, amt, nu, nv) => {
+    const pos = [], uv = [], ix = [], L1 = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L2 = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]);
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const u = i / nu, v = j / nv, k = amt * Math.sin(Math.PI * v) * (0.35 + 0.65 * Math.abs(Math.sin(Math.PI * u * bays)));
+      for (let c = 0; c < 3; c++) pos.push(a[c] + (b[c] - a[c]) * u + (e[c] - a[c]) * v + dir[c] * k);
+      uv.push(u * L1 / 2, v * L2 / 2);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = j * (nu + 1) + i, p2 = p + nu + 1; ix.push(p, p + 1, p2 + 1, p, p2 + 1, p2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); P.push(g);
+  };
+  // side walls and roof slopes (both sides, sagging), back wall, back gable, front gable top, half-open flaps
+  for (const s of [-1, 1]) { sagq([s * x, 0, -z], [s * x, 0, z], [s * x, h, -z], [-s, 0, 0], 0.07, 8, 3); sagq([s * x, h, -z], [s * x, h, z], [0, hr, -z], [0, -1, 0], hr > 3 ? 0.17 : 0.13, 8, 4); }
   q([-x, 0, -z], [x, 0, -z], [x, h, -z], [-x, h, -z]);
   { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-x, h, -z, x, h, -z, 0, hr, -z, -x, h, z, x, h, z, 0, hr, z], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 0.6, 0, 0, 1, 0, 0.5, 0.6], 2)); g.computeVertexNormals(); P.push(g); }
   for (const s of [-1, 1]) q([s * x, 0, z], [s * x * 0.45, 0, z + 0.25], [s * x * 0.4, h, z + 0.05], [s * x, h, z]);   // the flaps tied back
@@ -618,7 +647,7 @@ export function jungleKit(K) {
     jCaveWet: std({ ...cave, color: 0x6a6660, roughness: 0.35, metalness: 0.1, envMap: caveEnv }),
     jTent: std({ map: tentTex([150, 138, 100], 3), roughness: 0.95, side: THREE.DoubleSide }),
     jTent2: std({ map: tentTex([96, 108, 70], 5), roughness: 0.95, side: THREE.DoubleSide }),
-    jTentBlue: std({ map: tentTex([60, 86, 120], 7), roughness: 0.9, side: THREE.DoubleSide }),
+    jTentBlue: std({ map: tentTex([104, 128, 146], 7), roughness: 0.95,   /* [fix100] sun-faded blue */ side: THREE.DoubleSide }),
     jThatch: std({ map: thatchTex(9), roughness: 1, side: THREE.DoubleSide }),
     jPole: std({ map: poleTex(13), roughness: 0.8 }),
     jRope: std({ map: ropeTex(), roughness: 1 }),
@@ -652,7 +681,7 @@ export function jungleKit(K) {
     jFlame: new THREE.MeshBasicMaterial({ map: flameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }),
     jEmber: std({ map: emberTex(), emissiveMap: null, emissive: 0xff6a20, emissiveIntensity: 0.6, roughness: 1 }),
     jFlag: std({ ...flags, color: 0xd8d0c0, roughness: 0.92 }),
-    jCliff: std({ ...cave, color: 0xc8beac, roughness: 0.9 }),
+    jCliff: std({ ...cave, color: 0xc8beac, roughness: 0.9 }),   // ([fix100] its maps are cloned + tiled 3× below)
     jFridge: std({ map: propTex('fridge'), roughness: 0.35 }),
     jCooler: std({ map: propTex('cooler'), roughness: 0.5 }),
     jGen: std({ map: propTex('generator'), roughness: 0.55, metalness: 0.2 }),
@@ -670,9 +699,11 @@ export function jungleKit(K) {
     jSpray: new THREE.PointsMaterial({ color: 0xeef4f2, size: 3.8, sizeAttenuation: true, transparent: true, depthWrite: false, opacity: 0.13, alphaMap: (() => { const t = canvas(64, 64, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, '#fff'); gr.addColorStop(0.5, '#777'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.fillRect(0, 0, w, w); }, false); return t; })() }),
   };
   M.jFall.map.wrapS = M.jFall.map.wrapT = THREE.RepeatWrapping; M.jFall.map.repeat.set(1, 2);
+  // [fix100] the cliff crags are unit icosahedra scaled up to ~6 m: tile their rock 3× (clones share the image) so it isn't smeared
+  for (const k of ['map', 'normalMap', 'roughnessMap']) if (M.jCliff[k]) { M.jCliff[k] = M.jCliff[k].clone(); M.jCliff[k].repeat.set(3, 2.5); M.jCliff[k].needsUpdate = true; }
   M.jEmber.emissiveMap = M.jEmber.map;
   Object.assign(K.MAT, M);
-  Object.assign(K.TILE, { jStone: 3.2, jStone2: 3.2, jCave: 4.5, jCaveWet: 7, jCaveFloor: 2.5, jTent: 2, jTent2: 2, jTentBlue: 2, jThatch: 2, jPole: 2, jRope: 0.5, jSand: 6, jRuinDark: 3.2, jFlag: 4, jCliff: 4.5, jShelf: 1.5, jMetalDark: 1.5, jCanvasGreen: 2, jTarp: 2 });
+  Object.assign(K.TILE, { jStone: 2.2, jStone2: 2.2, jCave: 4.5, jCaveWet: 7, jCaveFloor: 2.5, jTent: 2, jTent2: 2, jTentBlue: 2, jThatch: 2, jPole: 2, jRope: 0.5, jSand: 6, jRuinDark: 3.2, jFlag: 4, jCliff: 2.8, jShelf: 1.5, jMetalDark: 1.5, jCanvasGreen: 2, jTarp: 2 });
   const G = {
     giant: [giantTree(3, 26), giantTree(8, 30), giantTree(14, 22), giantTree(19, 28), giantTree(27, 24), giantTree(33, 32), giantTree(41, 25)],
     mid: [giantTree(52, 13, true), giantTree(57, 15, true), giantTree(63, 11, true), giantTree(68, 14, true)],

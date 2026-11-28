@@ -115,7 +115,7 @@ export function initVoice(ctx) {
   <div class="err"></div>
   <div class="r"><span>Input device</span><select data-a="dev"><option value="">Default</option></select></div>
   <div class="r"><span>Input level</span><span class="meter"><i></i></span></div>
-  <div class="r"><span>Mute my mic</span><button data-a="mute">Off</button></div>
+  <div class="r"><span>Mute my mic</span><button data-a="mute">Mic on</button></div>
   <h4>Talking</h4>
   <div class="r"><span>Mode</span><button data-a="open">Open mic</button><button data-a="ptt">Push to talk</button></div>
   <div class="r"><span>Push-to-talk key (hold)</span><button class="key" data-a="kptt"></button></div>
@@ -178,7 +178,7 @@ function syncUI() {
   if (!ui) return;
   const q = ui.q;
   q('mic').textContent = mic ? 'Turn microphone off' : 'Enable microphone'; q('mic').classList.toggle('on', !!mic);
-  q('mute').textContent = S.muted ? 'Muted' : 'Off'; q('mute').classList.toggle('on', S.muted);
+  q('mute').textContent = S.muted ? 'Mic off' : 'Mic on';   // [fix100] q('mute').classList.toggle('on', S.muted);
   q('open').classList.toggle('on', S.mode === 'open'); q('ptt').classList.toggle('on', S.mode === 'ptt');
   q('kptt').textContent = binding === 'pttKey' ? 'Press a key…' : keyLabel(S.pttKey);
   q('kradio').textContent = binding === 'radioKey' ? 'Press a key…' : keyLabel(S.radioKey);
@@ -245,6 +245,8 @@ export function setMuted(m) { S.muted = !!m; saveS(); syncUI(); }
 export const isMuted = () => S.muted;
 export const toggleMute = () => setMuted(!S.muted);
 export const micOn = () => !!mic;
+export function setPtt(on) { pttDown = !!on; }       // [fix100] touch hold-to-talk
+export function setRadio(on) { radioDown = !!on; }
 export function setMode(m) { S.mode = m === 'ptt' ? 'ptt' : 'open'; saveS(); syncUI(); }
 export function setKeys({ ptt, radio } = {}) { if (ptt) S.pttKey = ptt; if (radio) S.radioKey = radio; saveS(); syncUI(); }
 export function setPeerVolume(id, v) { S.peerVol[id] = v; saveS(); const p = peers.get(id); if (p && p.g) p.g.pv.gain.value = S.peerMute[id] ? 0 : v; }
@@ -426,7 +428,7 @@ function drawHudIdle() { if (ui.lbl.textContent !== 'Voice off' && !mic) { ui.lb
 function drawHud() {
   const h = ui.hud, st = !mic ? 'off' : S.muted ? 'muted' : radioSent ? 'radio' : sending ? 'live' : 'idle';
   h.classList.toggle('live', st === 'live'); h.classList.toggle('radio', st === 'radio'); h.classList.toggle('muted', st === 'muted');
-  const lbl = st === 'off' ? 'Mic off' : st === 'muted' ? 'Muted' : st === 'radio' ? 'Radio' : st === 'live' ? (S.mode === 'ptt' ? 'Talking' : 'Mic on') : `Hold ${keyLabel(S.pttKey)} to talk`;
+  const lbl = st === 'off' ? 'Mic off' : st === 'muted' ? 'Mic off' : st === 'radio' ? 'Radio' : st === 'live' ? (S.mode === 'ptt' ? 'Talking' : 'Mic on') : `Hold ${keyLabel(S.pttKey)} to talk`;
   const ic = st === 'radio' ? ICON_RADIO : st === 'off' || st === 'muted' ? ICON_OFF : ICON_MIC;
   if (ui.lbl.textContent !== lbl) ui.lbl.textContent = lbl;
   if (ui.ic.dataset.k !== st) { ui.ic.innerHTML = ic; ui.ic.dataset.k = st; }
@@ -452,5 +454,5 @@ export function peerState(id) { const p = peers.get(id); return p ? { connected:
 export const settings = () => ({ ...S });
 export const _debug = () => ({ ac, own, peers, mic, sendTrack, sending, radioSent, level });
 
-const api = { initVoice, update, receive, setPeers, peerJoined, peerLeft, leave, enableMic, disableMic, autoStart, setMuted, toggleMute, isMuted, micOn, setMode, setKeys, setPeerVolume, setPeerMuted, openSettings, closeSettings, settingsOpen, setVisible, speaking, onRadio, peerState, settings, speakerIcon };
+const api = { initVoice, update, receive, setPeers, peerJoined, peerLeft, leave, enableMic, disableMic, autoStart, setMuted, toggleMute, isMuted, micOn, setPtt, setRadio, setMode, setKeys, setPeerVolume, setPeerMuted, openSettings, closeSettings, settingsOpen, setVisible, speaking, onRadio, peerState, settings, speakerIcon };
 export default api;

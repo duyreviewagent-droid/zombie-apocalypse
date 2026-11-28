@@ -29,7 +29,7 @@ export function colorFor(id) { if (C && C.colorOf) { const c = C.colorOf(id); if
 const CSS = `
 #zcChat { position: fixed; left: 22px; bottom: var(--zc-bottom, 178px); z-index: 30; width: min(360px, calc(100vw - 44px)); font: 500 13px/1.35 Oswald, 'Helvetica Neue', Arial, sans-serif; color: #e9e4d8; pointer-events: none; display: flex; flex-direction: column; gap: 5px; transition: opacity .6s; }
 #zcChat.hidden { display: none; }
-#zcChat .log { max-height: min(210px, max(44px, calc(100vh - var(--zc-bottom, 178px) - 240px))); overflow-y: auto; overflow-x: hidden; padding: 6px 9px; background: rgba(8,8,7,.45); border-left: 2px solid rgba(232,176,74,.55); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; transition: opacity .8s, background .3s; overflow-wrap: anywhere; }
+#zcChat .log { max-height: min(210px, max(52px, calc(100vh - var(--zc-bottom, 178px) - 240px))); overflow-y: auto; overflow-x: hidden; padding: 6px 9px; background: rgba(8,8,7,.45); border-left: 2px solid rgba(232,176,74,.55); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; transition: opacity .8s, background .3s; overflow-wrap: anywhere; }
 #zcChat .log:empty { display: none; }
 #zcChat .ln { padding: 1px 0; text-shadow: 0 1px 2px rgba(0,0,0,.9); }
 #zcChat .ln .tm { color: #8d877b; font-size: 10px; margin-right: 6px; letter-spacing: .05em; }

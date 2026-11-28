@@ -722,6 +722,25 @@ export function fabricTexture(col = [96, 104, 120], seed = 11) {
   grime(g, N, N, seed, 0.35, 0);
   return withNormal(tex(c), c, 1.0);
 }
+// [fix100] curtain cloth: soft vertical folds (lit crest / shadowed trough, ~6 per tile, tiles across), a fine weave,
+// a hem band at the bottom and a little sun-fading at the top; the folds also go into the normal map
+export function curtainTexture(col = [150, 60, 52], seed = 81) {
+  return once('curtain' + col.join(',') + seed, () => {
+    const W = isLow() ? 128 : 256, H = W * 2, r = rng(seed), [c, g] = cv(W, H);
+    g.fillStyle = `rgb(${col.join(',')})`; g.fillRect(0, 0, W, H);
+    const folds = 6, ph = Array.from({ length: 3 }, () => r() * 6.28);
+    for (let x = 0; x < W; x++) {
+      const u = x / W * 6.2832, f = Math.sin(u * folds + 0.6 * Math.sin(u * 2 + ph[0])) * 0.75 + Math.sin(u * folds * 2 + ph[1]) * 0.25;
+      g.fillStyle = f > 0 ? `rgba(255,255,255,${f * 0.16})` : `rgba(0,0,0,${-f * 0.32})`; g.fillRect(x, 0, 1, H);
+    }
+    for (let y = 0; y < H; y += 2) { g.fillStyle = `rgba(0,0,0,${0.05 + r() * 0.04})`; g.fillRect(0, y, W, 1); }
+    for (let x = 0; x < W; x += 2) { g.fillStyle = `rgba(255,255,255,${0.03 + r() * 0.03})`; g.fillRect(x, 0, 1, H); }
+    const fade = g.createLinearGradient(0, 0, 0, H * 0.4); fade.addColorStop(0, 'rgba(255,240,210,0.12)'); fade.addColorStop(1, 'rgba(255,240,210,0)'); g.fillStyle = fade; g.fillRect(0, 0, W, H * 0.4);
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, H - H * 0.06, W, 2); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, H - H * 0.06 + 2, W, H * 0.06 - 2);   // hem
+    grime(g, W, H, seed, 0.15, 0);
+    return withNormal(tex(c), c, 1.6);
+  });
+}
 // kitchen worktop laminate: an almost flat colour with a fine speckle (not the outdoor concrete: no cracks or streaks)
 export function laminateTexture(col = [214, 206, 190], seed = 19) {
   const N = 256, r = rng(seed);
@@ -879,6 +898,7 @@ const BRANDS = {
   box: [['CORN', 'FLAKES', '#f0c020', '#b01810'], ['OATY', "O's", '#e8d8a0', '#2050a0'], ['MAPLE', 'CRUNCH', '#8a3a10', '#f8e0a0'], ['RICE', 'POPS', '#2a7ad0', '#ffffff'], ['BRAN', 'FLAKES', '#6a4a2a', '#f0e8d0'], ['CHOCO', 'BITES', '#3a1a10', '#f0a040'], ['PANCAKE', 'MIX', '#e8e0c8', '#c03018'], ['MAC &', 'CHEESE', '#2a5ad0', '#f8d020']],
   bottle: [['COLA', 'CLASSIC', '#b8141c', '#ffffff'], ['ORANGE', 'SODA', '#f07a10', '#ffffff'], ['LEMON', 'LIME', '#2a9a3a', '#f8f060'], ['SPRING', 'WATER', '#e8f2fa', '#2060b0'], ['ICED', 'TEA', '#e8c060', '#6a2a0a'], ['VOLT', 'ENERGY', '#141414', '#9af020']],
   chips: [['POTATO', 'CHIPS', '#e8c020', '#c01818'], ['SALT &', 'VINEGAR', '#2a8ad8', '#ffffff'], ['SOUR', 'CREAM', '#2a9a4a', '#ffffff'], ['BBQ', 'RIDGES', '#8a2a1a', '#f8d040'], ['CHEESE', 'PUFFS', '#f08a20', '#ffffff']],
+  jar: [['PEANUT', 'BUTTER', '#c8301e', '#f8e8b0'], ['DILL', 'PICKLES', '#2a6a2a', '#f4f0c8'], ['STRAWBERRY', 'JAM', '#8a1030', '#fbe8e8'], ['CHUNKY', 'SALSA', '#e0a020', '#8a1a10']],   // [fix100]
 };
 // per-brand cap colour, liquid colour and liquid opacity for the cooler bottles (same order as BRANDS.bottle)
 export const BOTTLE_BRANDS = [
@@ -890,9 +910,44 @@ export const BOTTLE_BRANDS = [
   { name: 'energy', cap: 0x181818, liquid: 0xc8e040, opacity: 0.75 },
 ];
 const labelCache = new Map();
+// [fix100] the back of a pack: a white "Nutrition Facts" panel (rules + grey rows) and a barcode under it
+function sidePanel(g, x, y, w, h, L, seed) {
+  const r = rng(77 + seed), ph = h * 0.66;
+  g.fillStyle = '#fbfaf4'; g.fillRect(x, y, w, ph); g.strokeStyle = '#111'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, ph - 1);
+  g.fillStyle = '#111'; g.textAlign = 'left'; fitText(g, 'Nutrition Facts', x + 3, y + 11, 'bold 11px Helvetica', w - 6);
+  g.fillRect(x + 3, y + 14, w - 6, 3);
+  const rows = Math.max(3, Math.floor((ph - 22) / 6));
+  for (let k = 0; k < rows; k++) { const yy = y + 21 + k * 6; g.fillStyle = 'rgba(20,20,20,0.55)'; g.fillRect(x + 3, yy, (w - 6) * (0.35 + r() * 0.3), 2); g.fillRect(x + w - 3 - (w - 6) * 0.14, yy, (w - 6) * 0.14, 2); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 3, yy + 3.5, w - 6, 0.6); }
+  const by = y + ph + 4, bh = h - ph - 4, bw = Math.min(w, bh * 2.2);
+  g.fillStyle = '#fff'; g.fillRect(x, by, bw, bh);
+  g.fillStyle = '#000'; for (let bx = x + 3; bx < x + bw - 3;) { const lw = r() < 0.5 ? 1 : 2; g.fillRect(bx, by + 2, lw, bh - 7); bx += lw + 1 + (r() * 2 | 0); }
+  g.font = '5px Helvetica'; g.textAlign = 'center'; g.fillText('0 12345 67890 ' + (seed % 10), x + bw / 2, by + bh - 1, bw - 4);
+}
+// [fix100] a product's side panel (box sides, bag backs): brand colour band on top, nutrition panel and barcode below
+export function productSideTexture(kind, i) {
+  const key = 'side' + kind + i; if (labelCache.has(key)) return labelCache.get(key);
+  const L = BRANDS[kind][i % BRANDS[kind].length], W = 64, H = 128, [c, g] = cv(W, H);
+  g.fillStyle = L[2]; g.fillRect(0, 0, W, H);
+  g.fillStyle = L[3]; g.textAlign = 'center'; fitText(g, L[0] + ' ' + L[1], W / 2, 14, 'bold 10px Helvetica', W - 6);
+  sidePanel(g, 4, 20, W - 8, H - 26, L, i);
+  const t = tex(c); t.wrapS = t.wrapT = 1001; labelCache.set(key, t); return t;
+}
 export function productTexture(kind, i) {
   const key = kind + i; if (labelCache.has(key)) return labelCache.get(key);
-  const L = BRANDS[kind][i % BRANDS[kind].length], W = kind === 'can' || kind === 'bottle' ? 256 : 128, H = kind === 'bottle' ? 64 : 128;
+  const L = BRANDS[kind][i % BRANDS[kind].length], W = kind === 'can' || kind === 'bottle' || kind === 'jar' ? 256 : 128, H = kind === 'bottle' ? 64 : 128;
+  if (kind === 'jar') {   // [fix100] a wrap-around jar label: cream panel with the brand, a fruit/veg motif, a nutrition strip and a barcode on the back
+    const [c, g] = cv(W, H);
+    g.fillStyle = L[2]; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(0, 6, W, 3); g.fillRect(0, H - 9, W, 3);
+    const cx = W * 0.3;
+    g.fillStyle = L[3]; g.beginPath(); g.ellipse(cx, H * 0.5, W * 0.24, H * 0.36, 0, 0, 7); g.fill();
+    g.strokeStyle = L[2]; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, H * 0.5, W * 0.22, H * 0.33, 0, 0, 7); g.stroke();
+    g.fillStyle = L[2]; g.textAlign = 'center';
+    fitText(g, L[0], cx, H * 0.44, 'bold 20px Georgia', W * 0.4);
+    fitText(g, L[1], cx, H * 0.66, 'bold italic 22px Georgia', W * 0.4);
+    sidePanel(g, W * 0.62, 12, W * 0.34, H - 24, L, i);
+    const t = tex(c); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; labelCache.set(key, t); return t;
+  }
   if (kind === 'bottle') {   // a wrap-around label band: two logos round the bottle, a stripe, small print
     const [c, g] = cv(W, H);
     g.fillStyle = L[2]; g.fillRect(0, 0, W, H);
@@ -1304,9 +1359,9 @@ export function bookAtlasTexture() {
 export function detailTexture(kind = 'paint') {
   return once('detail' + kind, () => {
     const N = isLow() ? 256 : 512, S = N / 512, r = rng(900 + kind.length * 31 + kind.charCodeAt(0)), [c, g] = cv(N);
-    const base = { paint: 246, metal: 240, wood: 246, woodOld: 242, plaster: 247, rough: 236, plastic: 246, fabric: 238, glaze: 250 }[kind] || 244;
+    const base = { paint: 246, metal: 240, wood: 246, woodOld: 242, plaster: 247, rough: 236, plastic: 246, fabric: 238, glaze: 250, cotton: 242, wool: 232 }[kind] || 244;   // [fix100] cotton/wool
     // a soft mottle: big uneven patches (paint thickness, oxidation, dust)
-    const mot = { paint: 10, metal: 22, wood: 6, woodOld: 12, plaster: 8, rough: 16, plastic: 6, fabric: 14, glaze: 4 }[kind] ?? 10;
+    const mot = { paint: 10, metal: 22, wood: 6, woodOld: 12, plaster: 8, rough: 16, plastic: 6, fabric: 14, glaze: 4, cotton: 10, wool: 16 }[kind] ?? 10;
     paintNoise(g, N, [[base - mot, base - mot, base - mot], [base, base, base], [Math.min(255, base + mot * 0.4), Math.min(255, base + mot * 0.4), Math.min(255, base + mot * 0.4)]], valueNoise(N, [2, 6, 18], 400 + base), 0, r);
     const ln = (x, y, a, L, w, col) => wrap9(g, N, N, () => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke(); });
     if (kind === 'metal') {
@@ -1333,6 +1388,16 @@ export function detailTexture(kind = 'paint') {
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const w = ((Math.floor(i / p) + Math.floor(j / p)) & 1) ? 1.04 : 0.92, k = (j * N + i) * 4, f = w * (0.96 + r() * 0.08); d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }   // the weave
       g.putImageData(id, 0, 0);
       grime(g, N, N, 951, 0.2, 0);
+    } else if (kind === 'cotton' || kind === 'wool') {   // [fix100] creased cotton (sheets, shirts) / fuzzy wool (blankets, jumpers)
+      const wool = kind === 'wool', id = g.getImageData(0, 0, N, N), d = id.data, p = Math.max(2, (wool ? 4 : 2) * S | 0);
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const w = wool ? (((i / p | 0) + ((j / (p * 1.5)) | 0)) & 1 ? 1.03 : 0.93) : ((((i / p | 0) + (j / p | 0)) & 1) ? 1.02 : 0.95), k = (j * N + i) * 4, f = w * (0.95 + r() * (wool ? 0.12 : 0.06)); d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }   // weave / knit
+      g.putImageData(id, 0, 0);
+      if (wool) for (let k = 0; k < 2200; k++) ln(r() * N, r() * N, r() * 6.28, (2 + r() * 6) * S, S * 0.6, `rgba(${r() < 0.5 ? '255,255,255' : '90,90,90'},${0.08 + r() * 0.1})`);   // stray fibres
+      for (let k = 0; k < (wool ? 10 : 22); k++) {   // creases: a dark fold line with a lit ridge beside it
+        const x = r() * N, y = r() * N, a = r() * 6.28, L = (60 + r() * 220) * S, bend = (r() - 0.5) * 60 * S, ex = x + Math.cos(a) * L, ey = y + Math.sin(a) * L;
+        for (const [o, col, w] of [[0, `rgba(60,60,60,${0.12 + r() * 0.1})`, 2.2], [2.5, `rgba(255,255,255,${0.1 + r() * 0.08})`, 1.6]]) wrap9(g, N, N, () => { g.strokeStyle = col; g.lineWidth = S * w * (wool ? 2 : 1); g.beginPath(); g.moveTo(x + o * S, y + o * S); g.quadraticCurveTo((x + ex) / 2 + bend, (y + ey) / 2 - bend, ex + o * S, ey + o * S); g.stroke(); });
+      }
+      grime(g, N, N, 955, wool ? 0.18 : 0.1, 0);
     } else {   // paint / plastic / glaze: orange peel, roller streaks, scuffs, a few chips
       grain(g, N, N, r, kind === 'glaze' ? 3 : 6);
       if (kind === 'paint') for (let k = 0; k < 60; k++) { const x = r() * N; g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '120,120,120'},${0.02 + r() * 0.03})`; g.fillRect(x, 0, (2 + r() * 10) * S, N); }   // roller / brush streaks
@@ -1350,7 +1415,7 @@ export function detailTexture(kind = 'paint') {
 // (stitched channels every ~9 cm). Shared materials only — no new draw calls; one program per kind/scale.
 export function detailPatch(m, kind, o = {}) {
   m.map = detailTexture(kind);
-  const sc = (o.scale || 1).toFixed(3), pleat = !!o.pleat, mid = (o.mid ?? ({ glaze: 0.4, plastic: 0.6, fabric: 0.7, metal: 1.2, woodOld: 1.2, rough: 1.1 }[kind] ?? 1)).toFixed(3);
+  const sc = (o.scale || 1).toFixed(3), pleat = !!o.pleat, mid = (o.mid ?? ({ glaze: 0.4, plastic: 0.6, fabric: 0.7, cotton: 0.6, wool: 0.8, metal: 1.2, woodOld: 1.2, rough: 1.1 }[kind] ?? 1)).toFixed(3);
   const k0 = String(m.customProgramCacheKey()), prev = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev.call(m, sh, r);
@@ -1376,6 +1441,19 @@ export function detailPatch(m, kind, o = {}) {
   m.customProgramCacheKey = () => k0 + '|dt3' + sc + mid + pleat;
   m.color.multiplyScalar(1.08); m.needsUpdate = true;
   return m;
+}
+// [fix100] wired safety glass alphaMap (alphaMap reads green): mostly see-through glass (~0.28) with an opaque
+// 25 mm square wire mesh welded at the crossings. Use on a transparent material: { transparent: true, alphaMap, map: null }
+export function wiredGlassAlpha() {
+  return once('wiredGlass', () => {
+    const N = isLow() ? 128 : 256, cell = N / 8, [c, g] = cv(N), r = rng(971);
+    g.fillStyle = 'rgb(72,72,72)'; g.fillRect(0, 0, N, N);
+    for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(255,255,255,${0.02 + r() * 0.03})`; g.fillRect(0, r() * N, N, 1 + r() * 3); }   // faint smears
+    g.fillStyle = 'rgb(236,236,236)'; const w = Math.max(1, N / 128);
+    for (let k = 0; k < 8; k++) { g.fillRect(k * cell, 0, w, N); g.fillRect(0, k * cell, N, w); }
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) g.fillRect(i * cell - w * 0.5, j * cell - w * 0.5, w * 2, w * 2);   // weld dots
+    const t = tex(c, { srgb: false, aniso: 4 }); t.colorSpace = THREE.NoColorSpace; return t;
+  });
 }
 // [design2] melamine: the faced board inside cupboards, drawers and closets — a warm white with a faint printed
 // grain, and (row 'edge') the PVC edge banding along a shelf's front: a slightly darker strip with a fine line

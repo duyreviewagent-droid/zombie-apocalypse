@@ -193,6 +193,7 @@ function finishExit(V, P, at) {
   const W = E.world;
   if (V.kind === 'car') {
     V.v = V.vs = 0; V.live.tail.emissiveIntensity = 0; V.live.rev.emissiveIntensity = 0; if (V.live.head) V.live.head.emissiveIntensity = 0;
+    lampsDark(V);   // [fix100] the glow sprites and indicators go out with it
     headlight(null);
     for (const D of V.live.doors || []) setDoor(D, 0);
     settle(V);
@@ -452,6 +453,8 @@ const CAR = { vmax: 18, acc: 6.5, brake: 11, rev: 5.5, revMax: 6, hand: 7, wbK: 
 const CARS = { sedan: { vmax: 30, acc: 5.5 }, suv: { vmax: 27, acc: 5 }, pickup: { vmax: 26, acc: 5 }, van: { vmax: 24, acc: 4 }, police: { vmax: 36, acc: 7 } };
 const carOf = V => (V.C && V.C.police ? CARS.police : CARS[V.type]) || CARS.sedan;
 const GRIP = 8.5;   // m/s² the tyres hold sideways (~0.85 g); ask for more and the car runs wide and slides
+// [fix100] keys, or the touch stick's analog steerX (touch.js puts it on G.input; -1 left .. 1 right)
+function steerIn(I) { const k = (I.left ? 1 : 0) - (I.right ? 1 : 0); if (k) return k; const G = window.ZA && window.ZA.G, ax = I.steerX ?? (G && G.input ? G.input.steerX || 0 : 0); return Math.abs(ax) > 0.08 ? -clamp(ax, -1, 1) : 0; }
 function carStep(V, dt, I) {
   const want = V.wantOut, up = I.up && !want, down = I.down && !want, hand = (I.brake && !want) || want;
   let a = 0; const v = V.v, CK = carOf(V);
@@ -470,7 +473,7 @@ function carStep(V, dt, I) {
   if ((up && v < 0 && nv > 0) || (down && v > 0.3 && nv < 0) || (want && v * nv < 0)) nv = 0;   // brake to a stop first, then the other way
   V.accel = (nv - v) / dt; V.v = nv;
   // steering: full lock when parking, much less at speed
-  const lock = 0.62 / (1 + Math.abs(V.v) * 0.11), st = (I.left ? 1 : 0) - (I.right ? 1 : 0);
+  const lock = 0.62 / (1 + Math.abs(V.v) * 0.11), st = steerIn(I);
   V.steer = st ? clamp(V.steer + st * 2.2 * dt, -lock, lock) : V.steer * Math.exp(-6 * dt);
   V.steer = clamp(V.steer, -lock, lock);
   const wb = V.spec.wheelZ[0] - V.spec.wheelZ[1];
@@ -739,10 +742,19 @@ function hitThings(V, dt) {
     if (!u.alive || !u.active) continue;
     if (hop) continue;
     const p = u.s.pos, dx = p.x - V.x, dz = p.z - V.z;
-    if (dx * dx + dz * dz > (hz + 1.5) ** 2) continue;
+    const bsc = u.bossT ? Math.max(1, u.s.root.scale.x || 1) : 1;   // [fix100] a boss is as wide as it's drawn
+    if (dx * dx + dz * dz > (hz + 1.5 * bsc) ** 2) continue;
     const c = Math.cos(V.yaw), s = Math.sin(V.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c - bo;
-    const r = 0.32;
+    const r = 0.32 * bsc;
     if (Math.abs(lx) > hx + r || Math.abs(lz) > hz + r) continue;
+    if (u.bossT && u.bossT !== 'mini' && !(u.z && u.z.down > 0)) {   // [fix100] heavy: you don't knock it down, you crash into it
+      const sp0 = Math.abs(V.v), t0 = E.C ? E.C.t : 0, sg = Math.sign(V.v) || 1, fx = Math.sin(V.yaw) * sg, fz = Math.cos(V.yaw) * sg;
+      if (fx * dx + fz * dz > 0) {
+        if (sp0 > 1.6 && !(u._carT > t0)) { u._carT = t0 + 1; E.damage(u, car ? sp0 * 2 : 2, rider, { dir: tv.set(fx, 0, fz).clone(), part: 'chest', vehicle: true }); crash(V, sp0, 'flesh'); if (cur !== V) return; }
+        V.v = -sg * Math.min(1, sp0 * 0.15); V.vs = 0;
+      }
+      continue;
+    }
     const sp = Math.abs(V.v) + Math.abs(V.vs || 0);
     const t = E.C ? E.C.t : 0;
     if (u.z && u.z.down > 0 && !u.s.fly) {   // one already on the road: roll over it (a jolt, a crunch), don't shove it
@@ -843,6 +855,7 @@ function carLook(V, dt, I) {
   const braking = (I.down && V.v > 0.3) || (I.up && V.v < -0.3) || I.brake || V.wantOut;
   const brake = V.ai ? !!I.brakeLit : braking;   // [traffic] its driver's foot on the brake
   const nk = smooth(0.18, 0.5, E.world.night || 0), dead = !!V.lampsDead;
+  if (I.off) { lampsDark(V); return; }   // [fix100] a parked car (its owner indoors): every lamp off
   L.tail.emissiveIntensity = dead ? 0 : brake ? 2.2 : 0.35 + nk * 0.6;
   L.rev.emissiveIntensity = V.v < -0.2 && I.down ? 1.2 : 0;
   if (L.head) L.head.emissiveIntensity = dead ? 0 : nk * 2.5;
@@ -862,6 +875,12 @@ function carLook(V, dt, I) {
 }
 // the lamps' glow in the air (sprites): white at the front after dark, red at the back (bright under braking)
 let GLOWM = null;
+function lampsDark(V) {   // [fix100]
+  const L = V.live; if (!L) return;
+  L.tail.emissiveIntensity = 0; L.rev.emissiveIntensity = 0; if (L.head) L.head.emissiveIntensity = 0;
+  if (L.ind && !V.hazard) for (const m of L.ind) m.emissiveIntensity = 0;
+  if (L.glow) for (const o of L.glow.s) o.visible = false;
+}
 function glows(V, nk, brake, dead) {
   const L = V.live;
   if (!L.glow) {
@@ -900,7 +919,7 @@ function bikeStep(B, dt, I) {
   nv = Math.max(nv, -BIKE.back);
   if (!up && !down && Math.abs(nv) < 0.05) nv = 0;
   B.v = nv; B.pedal = up;
-  const lock = 0.6 / (1 + Math.abs(B.v) * 0.38), st = (I.left ? 1 : 0) - (I.right ? 1 : 0);
+  const lock = 0.6 / (1 + Math.abs(B.v) * 0.38), st = steerIn(I);
   B.steer = st ? clamp(B.steer + st * 2.6 * dt * (air ? 0.3 : 1), -lock, lock) : B.steer * Math.exp(-7 * dt);
   B.steer = clamp(B.steer, -lock, lock);
   const yr = air ? (B.yawRate || 0) * 0.98 : B.v * Math.tan(B.steer) / B.U.base; B.yawRate = yr;   // no grip in the air: it keeps the turn it had
@@ -921,6 +940,8 @@ function bikeStep(B, dt, I) {
     const b = W.collide(cp, 0.3);
     for (const O of cars) if (O.moved && Math.hypot(O.x - B.x, O.z - B.z) < 7) pushRect(cp, 0.3, O.x, O.z, O.yaw, O.hx, O.hz, O.bo);
     for (const O of others) if (O.kind === 'car' && Math.hypot(O.x - B.x, O.z - B.z) < 7) pushRect(cp, 0.3, O.x, O.z, O.yaw, O.hx, O.hz, O.bo);   // [traffic]
+    for (const O of others) if (O.kind === 'bike' && Math.hypot(O.x - B.x, O.z - B.z) < 3 && pushRect(cp, 0.3, O.x, O.z, O.yaw, 0.15, 0.8, 0) && O.onHit) O.onHit(Math.sin(B.yaw), Math.cos(B.yaw), Math.abs(B.v));   // [fix100] bike vs bike
+    for (const O of bikes) if (O !== B && Math.hypot(O.x - B.x, O.z - B.z) < 3) pushRect(cp, 0.3, O.x, O.z, O.yaw, 0.1, 0.78, -0.02);   // [fix100] parked bikes are solid
     const dx = cp.x - x0, dz = cp.z - z0, d = Math.hypot(dx, dz);
     if (d < 1e-5) continue;
     B.x += dx; B.z += dz;
@@ -1055,7 +1076,7 @@ const REC = {};
 function loadRec() {
   if (REC.tried || !AC) return; REC.tried = true;
   // (there are no car engine recordings in sounds/ — the synthesized engine plays; the door is a real recorded door shutting)
-  for (const [k, f] of [['door', 'door_close_2.mp3']]) fetch(`sounds/${f}`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(0)).then(b => AC.decodeAudioData(b)).then(buf => { REC[k] = buf; }).catch(() => {});
+  for (const [k, f] of [['door', 'door_close_2.mp3']]) fetch(`sounds/r/${f}`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(0)).then(b => AC.decodeAudioData(b)).then(buf => { REC[k] = buf; }).catch(() => {});
 }
 function playRec(k, t, g = 0.6) { const b = REC[k]; if (!b) return false; const s = AC.createBufferSource(); s.buffer = b; const e = AC.createGain(); e.gain.value = g; s.connect(e).connect(OUT); s.start(t); return true; }
 const noiseSrc = () => { const s = AC.createBufferSource(); s.buffer = NB; s.loop = true; s.start(); return s; };

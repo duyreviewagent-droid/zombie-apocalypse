@@ -153,7 +153,7 @@ function setLod() { lodSet = true; const t = tier(); if (t) { const f = t > 1 ? 
 const BODY_R = [['Hips', 0.12], ['Spine1', 0.12], ['Spine2', 0.125], ['Neck', 0.07], ['Head', 0.1], ['LeftArm', 0.06], ['RightArm', 0.06], ['LeftForeArm', 0.045], ['RightForeArm', 0.045], ['LeftHand', 0.03], ['RightHand', 0.03], ['LeftUpLeg', 0.085], ['RightUpLeg', 0.085], ['LeftLeg', 0.055], ['RightLeg', 0.055], ['LeftFoot', 0.045], ['RightFoot', 0.045]];
 const vLift = new THREE.Vector3();
 // [corpse] the bones code turns on top of the captured pose (see update: kept from piling up on a held pose)
-const HELD_BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'];
+const HELD_BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];   // [fix100] (+feet: the foot IK sets them)
 const STEP_H = [[0.02, -1], [0.52, 1]], STEP_Z = [[0.99, -1], [0.64, 1]];
 // what the camera can see (worked out once a frame, shared by everybody)
 const FR = new THREE.Frustum(), PM = new THREE.Matrix4(), SPH = new THREE.Sphere();
@@ -396,7 +396,7 @@ export class Soldier {
     let actSum = 0;
     for (const n in this.acts) actSum += this.stepAct(this.acts[n], n, dt, true);
     const actK = actSum > 1 ? 1 / actSum : 1, actTotal = Math.min(1, actSum);
-    for (const n in this.acts) { const c = this.acts[n]; if (c.w > 0) c.a.setEffectiveWeight(c.w * actK); }
+    for (const n in this.acts) { const c = this.acts[n]; if (c.w > 0) c.a.setEffectiveWeight(c.e * actK); }   // [fix100] eased weight
     const lw = (1 - J.w) * (1 - actTotal);   // all weights must add to 1 or the bind pose leaks in
     const st = 1 - this.crouchW;
     A.idle.setEffectiveWeight(wi * lw * st); A.walk.setEffectiveWeight(ww * lw * st); A.run.setEffectiveWeight(wr * lw * st);
@@ -415,7 +415,8 @@ export class Soldier {
     // far away the pose is only worked out every 3rd frame (nobody can see the difference at that distance)
     const cam = C.camera; if (!lodSet) setLod();
     // (phones and tablets: 'far' starts sooner, and far / off-screen ones are posed even less often)
-    const far = this.animLod && !this.fly && cam && (this.pivot.position.x - cam.position.x) ** 2 + (this.pivot.position.z - cam.position.z) ** 2 > LOD_FAR2;
+    this.camD2 = cam ? (this.pivot.position.x - cam.position.x) ** 2 + (this.pivot.position.z - cam.position.z) ** 2 : 0;   // [fix100]
+    const far = this.animLod && !this.fly && cam && this.camD2 > LOD_FAR2;
     // off-screen ones still move (and their shadows), just every 6th frame
     const off = this.animLod && !this.fly && !this.noLod && cam && !inView(this.pivot.position);
     this.lodN = off ? (this.lodN + 1) % LOD_OFF : far ? (this.lodN + 1) % LOD_FARN : 0;
@@ -492,6 +493,32 @@ export class Soldier {
       const P = this.deadPose ||= { head: (Math.random() - 0.5) * 1.2, spine: (Math.random() - 0.5) * 0.4, armL: (Math.random() - 0.5) * 1.1, armR: (Math.random() - 0.5) * 1.1, foreL: Math.random() * 0.9, foreR: Math.random() * 0.9, legL: (Math.random() - 0.3) * 0.45, legR: (Math.random() - 0.3) * 0.45 };
       const kk = DD.w * smooth(0.25, 0.9, DD.t / DD.dur), B = this.B;
       const ax = (a, b) => { a.getWorldPosition(va); b.getWorldPosition(vb); return vc.copy(vb).sub(va).normalize(); };
+      // [fix100] three ways to go down, picked by where the hit came from: straight back (shot from the front), a twisting
+      // side fall (hit from the side or behind), or the knees giving way first (no push: a head shot, a fever, a bite)
+      if (this.dead && this.act === 'Death_D') {
+        if (this.deathVar == null) {
+          const hv = Math.hypot(this.vel.x, this.vel.z);
+          if (DD.t > DD.dur * 0.3) this.deathVar = 0;
+          else if (hv < 0.3) this.deathVar = this.spasm > 0 || Math.random() < 0.5 ? 3 : 0;
+          else { const rel = wrapPi(Math.atan2(this.vel.x, this.vel.z) - this.yaw); this.deathVar = Math.abs(rel) > 2.3 ? 0 : rel > 0 ? 1 : 2; }
+        }
+        const dv = this.deathVar, f = DD.t / DD.dur, dw = DD.w;
+        if (dv && dw > 0.01) {
+          const yl = this.yaw; vF1.set(Math.cos(yl), 0, -Math.sin(yl)); vF2.set(Math.sin(yl), 0, Math.cos(yl));
+          if (dv === 3) {   // the knees go first, then the body folds back onto the floor
+            const bl = Math.sin(Math.PI * clamp(f / 0.6, 0, 1)) * dw;
+            addTurn(B.LeftUpLeg, vF1, -0.7 * bl); addTurn(B.RightUpLeg, vF1, -0.6 * bl);
+            if (B.LeftLeg) addTurn(B.LeftLeg, vF1, 1.2 * bl); if (B.RightLeg) addTurn(B.RightLeg, vF1, 1.1 * bl);
+            if (B.Spine1) addTurn(B.Spine1, vF1, 0.3 * bl);
+          } else {          // spun round by the hit, the body twists as it drops and lands half on its side
+            const sg = dv === 1 ? 1 : -1, bl = Math.sin(Math.PI * clamp(f / 0.7, 0, 1)) * dw;
+            addTurn(B.Hips, UP, sg * 0.75 * smooth(0.05, 0.6, f) * dw);
+            if (B.Spine2) addTurn(B.Spine2, vF2, -sg * 0.35 * bl);
+            const kn = dv === 1 ? 'Right' : 'Left';
+            addTurn(B[kn + 'UpLeg'], vF1, -0.45 * bl); if (B[kn + 'Leg']) addTurn(B[kn + 'Leg'], vF1, 0.8 * bl);
+          }
+        }
+      }
       if (kk > 0.001) {
         if (B.Spine && B.Spine2) addTurn(B.Spine2, ax(B.Spine, B.Spine2), P.spine * kk);
         if (B.Neck && B.Head) addTurn(B.Head, ax(B.Neck, B.Head), P.head * kk);
@@ -507,7 +534,23 @@ export class Soldier {
         addTurn(B.Spine2, ax(B.Spine, B.Spine2).cross(UP).normalize(), j * 0.22);
         if (B.Head) addTurn(B.Head, UP, j * 0.3);
       }
-    } else if (!lying && !this.dead) this.deadPose = null;
+    } else if (!lying && !this.dead) { this.deadPose = null; this.deathVar = null; }   // [fix100]
+    // [fix100] feet on uneven ground (a kerb, a stair, a ramp): standing near the camera, each foot finds the floor under
+    // it — the hips drop for the lower one and the higher one's knee bends (two-bone leg IK, the foot kept level)
+    {
+      const I = this.ik ||= { l: 0, r: 0, gl: 0, gr: 0, n: (Math.random() * 4) | 0 }, FB = this.B;
+      const on = !lying && !this.dead && J.st === 'ground' && J.w < 0.05 && !this.mant && !this.fly && actTotal < 0.05 && this.speed < 0.6 && (this.camD2 ?? 0) < 225 && !!Soldier.groundY && !!FB.LeftFoot && !!FB.RightFoot;
+      if (on && (I.n = (I.n + 1) & 3) === 0) {
+        FB.LeftFoot.getWorldPosition(pa); I.gl = Soldier.groundY(pa.x, pa.z, this.gy + 0.3, zomb) - this.gy;
+        FB.RightFoot.getWorldPosition(pa); I.gr = Soldier.groundY(pa.x, pa.z, this.gy + 0.3, zomb) - this.gy;
+      }
+      I.l = damp(I.l, on ? clamp(I.gl, -0.25, 0.25) : 0, 10, dt); I.r = damp(I.r, on ? clamp(I.gr, -0.25, 0.25) : 0, 10, dt);
+      if (Math.abs(I.l) > 0.004 || Math.abs(I.r) > 0.004) {
+        const drop = Math.min(0, I.l, I.r);
+        this.root.position.y = drop; this.pivot.updateMatrixWorld(true);
+        this.legIK('Left', I.l - drop); this.legIK('Right', I.r - drop);
+      } else if (this.root.position.y !== 0) this.root.position.y = 0;
+    }
     if (lying) {   // how far would the lowest part of the body be under the floor?  [corpse] (on the finished pose; used next frame)
       const k = this.root.scale.y; let need = 0;
       for (const [n, r] of BODY_R) { const bn = this.B[n]; if (!bn) continue; bn.getWorldPosition(vLift); need = Math.max(need, r * k - (vLift.y - this.pivot.position.y + J.y)); }
@@ -599,9 +642,11 @@ export class Soldier {
       if (o.fadeAt != null && c.t >= o.fadeAt) { c.target = 0; c.fade = o.fadeOut || 0.25; if (full && this.act === n) this.act = null; if (!full && this.up === n) this.up = null; }
     }
     c.w = clamp(c.w + (c.target > 0 ? dt : -dt) / Math.max(0.01, c.fade), 0, 1);
+    // [fix100] eased cross-fade (smoothstep: an outgoing and an incoming fade of the same length still add up to 1)
+    c.e = c.w * c.w * (3 - 2 * c.w);
     const tt = o.reverse ? (end - c.t + (o.from || 0)) : c.t;
     c.a.time = clamp(tt, 0, c.dur - 0.001);
-    return c.w;
+    return c.e;
   }
   setMorph(names, v) {
     for (const m of this.morphs) for (const n of names) { const i = m.morphTargetDictionary[n]; if (i !== undefined) m.morphTargetInfluences[i] = v; }
@@ -641,25 +686,62 @@ export class Soldier {
     this.curlFingers(side, T.curl ?? 1, w, T.trigger);
   }
   // fingers curl into a fist / round a handle (without moving the arm)
+  // [fix100] worked in the hand's own space (no world matrices: the curl axes are fixed in the hand, cached once), and
+  // skipped beyond 25 m, where nobody can see a finger
   curlFingers(side, curl = 1, w = 1, trigger = false) {
-    if (curl <= 0) return;
-    const B = this.B, P = side > 0 ? 'Right' : 'Left';
-    const hand = B[P + 'Hand'], mid = B[P + 'HandMiddle1'], idx = B[P + 'HandIndex1'], pin = B[P + 'HandPinky1'];
-    if (!hand || !mid || !idx || !pin) return;
-    hand.getWorldPosition(pc); mid.getWorldPosition(pb);
-    const fNow = pb.sub(pc).normalize();
-    idx.getWorldPosition(pa); pin.getWorldPosition(pd);
-    const sNow = pa.sub(pd).normalize();
-    const axis = pe.copy(sNow).multiplyScalar(side > 0 ? 1 : -1);
+    if (curl <= 0 || w <= 0 || (this.camD2 ?? 0) > 625) return;
+    const B = this.B, P = side > 0 ? 'Right' : 'Left', hand = B[P + 'Hand'];
+    const FA = this._fax ||= {};
+    if (FA[P] === undefined) {
+      const mid = B[P + 'HandMiddle1'], idx = B[P + 'HandIndex1'], pin = B[P + 'HandPinky1'];
+      const a = hand && mid && idx && pin && toHand(idx, hand, new THREE.Vector3()), b = a && toHand(pin, hand, new THREE.Vector3()), m = b && toHand(mid, hand, new THREE.Vector3());
+      const sg = side > 0 ? 1 : -1;
+      FA[P] = m ? { s: a.sub(b).normalize().multiplyScalar(sg), f: m.normalize().multiplyScalar(sg) } : null;
+    }
+    const X = FA[P]; if (!X) return;
     for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) {
       const trig = side > 0 && f === 'Index' && trigger;
       for (let j = 1; j <= 3; j++) {
         const b = B[P + 'Hand' + f + j];
-        if (b) addTurn(b, axis, (trig ? (j === 1 ? 0.35 : 0.5) : j === 1 ? 0.95 : 0.9) * curl * w);
+        if (b) turnInHand(b, hand, X.s, (trig ? (j === 1 ? 0.35 : 0.5) : j === 1 ? 0.95 : 0.9) * curl * w);
       }
     }
     const th = B[P + 'HandThumb2'];
-    if (th) addTurn(th, pg.copy(fNow).multiplyScalar(side > 0 ? 1 : -1), 0.3 * curl * w);
+    if (th) turnInHand(th, hand, X.f, 0.3 * curl * w);
   }
+  // [fix100] two-bone leg IK: lift this foot by r metres (world up), knee keeps its own bend direction, foot stays level
+  legIK(P, r) {
+    if (r < 0.003) return;
+    const B = this.B, up = B[P + 'UpLeg'], lo = B[P + 'Leg'], ft = B[P + 'Foot'];
+    if (!up || !lo || !ft) return;
+    ft.getWorldQuaternion(qF1);
+    up.getWorldPosition(pa); lo.getWorldPosition(pb); ft.getWorldPosition(pc);
+    const l1 = pa.distanceTo(pb), l2 = pb.distanceTo(pc);
+    const tgt = pf.copy(pc); tgt.y += r;
+    const dn = pd.copy(tgt).sub(pa); let dist = dn.length(); if (dist < 1e-4) return;
+    dn.divideScalar(dist); dist = clamp(dist, Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.999);
+    const cosA = clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+    const pole = pe.copy(pb).sub(pa); pole.addScaledVector(dn, -pole.dot(dn));
+    if (pole.lengthSq() < 1e-6) pole.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); pole.normalize();
+    const knee = pg.copy(pa).addScaledVector(dn, l1 * cosA).addScaledVector(pole, l1 * sinA);
+    aimBone(up, lo, vIK.copy(knee).sub(pa));
+    lo.getWorldPosition(pb);
+    aimBone(lo, ft, vIK.copy(tgt).sub(pb));
+    ft.parent.getWorldQuaternion(qF2).invert(); ft.quaternion.copy(qF2.multiply(qF1));
+  }
+}
+// [fix100] a point / a turn of a bone, in its hand's space (walking the local transforms: no world matrices)
+const qF1 = new THREE.Quaternion(), qF2 = new THREE.Quaternion(), vF1 = new THREE.Vector3(), vF2 = new THREE.Vector3(), vF3 = new THREE.Vector3();
+function toHand(bone, hand, out) {
+  out.set(0, 0, 0);
+  for (let o = bone; o !== hand; o = o.parent) { if (!o) return null; out.multiply(o.scale).applyQuaternion(o.quaternion).add(o.position); }
+  return out;
+}
+function turnInHand(b, hand, axisH, a) {
+  if (Math.abs(a) < 1e-4) return;
+  qF2.identity();
+  for (let o = b.parent; o !== hand; o = o.parent) { if (!o) return; qF2.premultiply(o.quaternion); }
+  vF3.copy(axisH).applyQuaternion(qF2.invert());
+  b.quaternion.premultiply(qF2.setFromAxisAngle(vF3, a));
 }
 const vIK = new THREE.Vector3(), pa = new THREE.Vector3(), pb = new THREE.Vector3(), pc = new THREE.Vector3(), pd = new THREE.Vector3(), pe = new THREE.Vector3(), pf = new THREE.Vector3(), pg = new THREE.Vector3();

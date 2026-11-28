@@ -17,7 +17,8 @@ const sMin = Math.min(screen.width || innerWidth, screen.height || innerHeight);
 const phone = touch && (/iPhone|iPod/.test(ua) || (android && /Mobile/.test(ua)) || sMin < 560);
 const tablet = touch && !phone;
 const mem = nav.deviceMemory || 0;                                 // (Safari doesn't tell)
-const lowMem = (mem && mem <= 4) || (/iPhone/.test(ua) && Math.max(screen.width, screen.height) <= 700);   // SE / mini class
+const lowMem = (mem && mem <= 4) || (/iPhone/.test(ua) && Math.max(screen.width, screen.height) <= 700)   // SE / mini class
+  || ((iPadOS || /iPad/.test(ua)) && Math.max(screen.width, screen.height) <= 1024);   // [fix100] older iPads (768x1024 class: 2-3 GB)
 const lowPower = Q.has('lowpower') || (touch && (phone || lowMem));
 
 export const DEV = { touch, iOS, iPadOS, android, phone, tablet, lowMem, lowPower, mobile: touch || iOS || Q.has('lowpower') };
@@ -26,7 +27,7 @@ export const DEV = { touch, iOS, iPadOS, android, phone, tablet, lowMem, lowPowe
 export const PROFILE = !DEV.mobile ? null : {
   // render resolution (CSS px × this). Phones are 3× screens: 1.5 is plenty under the film grain.
   prStart: 1,
-  prCap: Math.min(devicePixelRatio || 1, 1.25),
+  prCap: Math.min(devicePixelRatio || 1, phone ? 1.5 : 1.25),   // [fix100] phones: 3x screens, 1.5 keeps edges crisp
   prMin: phone ? 0.85 : 1,
   overlayDpr: Math.min(devicePixelRatio || 1, 2),                  // the 2D crosshair / bubbles canvas
   shadow: phone || lowMem ? 1024 : 1024,                            // sun shadow map (desktop: 2048-4096)
@@ -37,10 +38,11 @@ export const PROFILE = !DEV.mobile ? null : {
   ao: false,
   zombieScale: phone ? 0.55 : 0.65,                                 // how many of them are about at once
   poolScale: phone ? 0.6 : 0.7,                                     // ...and how many bodies we build up front
-  farMin: 160, farK: 2.7,                                           // draw distance follows the fog: far = farK / density
+  farMin: 160, farK: phone ? 2.0 : 2.2,   // [fix100]                                           // draw distance follows the fog: far = farK / density
   texMax: phone || lowMem ? 512 : 1024,                             // biggest texture side we upload
   aniso: phone ? 2 : 4,
   texMaxDetail: phone ? 256 : (lowMem ? 512 : 1024),               // normal / roughness / bump maps: fine detail nobody sees on a phone
+  texMaxChar: 512,                                                  // [fix100] characters' skins (skinned meshes) on phones and tablets
   shadowEvery: 2,                                                   // re-render the sun's shadow every Nth frame (governor raises it to 3)
 };
 if (PROFILE) { C.mobile = true; C.lowPower = lowPower; C.profile = PROFILE; }
@@ -48,12 +50,12 @@ C.touch = touch;
 
 // ---- shrink textures before they're uploaded (GPU memory is what gets a tab killed on iOS)
 const capped = new WeakSet();
-function capOne(t, detail = false) {
+function capOne(t, detail = false, char = false) {
   if (!t || capped.has(t) || !t.isTexture) return; capped.add(t);
   if (t.anisotropy > PROFILE.aniso) t.anisotropy = PROFILE.aniso;
   if (t.isRenderTargetTexture || t.isDataTexture || t.isCompressedTexture || t.isCubeTexture || t.isVideoTexture || t.isData3DTexture) return;
   const im = t.image; if (!im || !im.width || !im.height) return;
-  const max = detail ? Math.min(PROFILE.texMax, PROFILE.texMaxDetail) : PROFILE.texMax, w = im.width, h = im.height;
+  const max = Math.min(detail ? Math.min(PROFILE.texMax, PROFILE.texMaxDetail) : PROFILE.texMax, char ? PROFILE.texMaxChar : 1e9), w = im.width, h = im.height;   // [fix100] char
   if (w <= max && h <= max) return;
   const isCanvas = typeof HTMLCanvasElement !== 'undefined' && im instanceof HTMLCanvasElement;
   const isImg = (typeof HTMLImageElement !== 'undefined' && im instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap);
@@ -70,16 +72,16 @@ const TEX_KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', '
 export function capTextures(root) {
   if (!PROFILE || !root) return;
   // a texture that's anyone's colour map keeps the full size, even where it's also used as a bump / roughness map
-  const DETAIL = new Set(['normalMap', 'roughnessMap', 'bumpMap', 'metalnessMap', 'aoMap']), colour = new Set(), list = [];
+  const DETAIL = new Set(['normalMap', 'roughnessMap', 'bumpMap', 'metalnessMap', 'aoMap']), colour = new Set(), list = [], other = new Set();   // [fix100] other: used by a non-character too
   root.traverse(o => {
     const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null; if (!ms) return;
     for (const m of ms) {
       if (!m) continue;
-      for (const k of TEX_KEYS) if (m[k]) { list.push([m[k], DETAIL.has(k)]); if (!DETAIL.has(k)) colour.add(m[k]); }
+      for (const k of TEX_KEYS) if (m[k]) { list.push([m[k], DETAIL.has(k), !!o.isSkinnedMesh]); if (!DETAIL.has(k)) colour.add(m[k]); if (!o.isSkinnedMesh) other.add(m[k]); }
       if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) { list.push([u.value, false]); colour.add(u.value); }
     }
   });
-  for (const [t, d] of list) capOne(t, d && !colour.has(t));
+  for (const [t, d, ch] of list) capOne(t, d && !colour.has(t), ch && !other.has(t));
 }
 
 // ---- the governor: watches the frame rate and trades sharpness / shadows / glow for smoothness.
@@ -97,10 +99,18 @@ export function makeGovernor({ renderer, resize, world, getBloom }) {
     () => { const b = getBloom(); if (b && b.enabled) { b.enabled = false; return 'bloom off'; } return null; },
     () => { const s = sun(); if (s && s.shadow.mapSize.x > P.shadowMin) { setShadow(P.shadowMin); return 'shadow map ' + P.shadowMin; } return null; },
     () => { if (P.shadowEvery < 3) { P.shadowEvery = 3; return 'shadows every 3rd frame'; } return null; },
+    // [fix100] then cut geometry: a shorter draw distance, a tighter sun-shadow box, no shadows from small things, no torch shadow
+    () => { if (P.farK > 1.5) { P.farK = Math.max(1.5, P.farK - 0.3); return 'draw distance ' + P.farK.toFixed(1); } return null; },
+    () => { const s = sun(), c = s && s.shadow.camera; if (c && c.right > 18) { const k = Math.max(18, c.right * 0.75); Object.assign(c, { left: -k, right: k, top: k, bottom: -k }); c.updateProjectionMatrix(); return 'shadow box ' + Math.round(k); } return null; },
+    () => { const s = sun(), root = s && s.parent; if (!root || S.smallOff) return null; S.smallOff = true; let n = 0;
+      root.traverse(o => { if (!o.isMesh || !o.castShadow || o.isSkinnedMesh || o.userData.shadowProxy || !o.geometry) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const r = g.boundingSphere ? g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() : 9;
+        if (r < (o.isInstancedMesh ? 0.6 : 1.2)) { o.castShadow = false; n++; } });
+      return n ? 'small shadows off (' + n + ')' : null; },
+    () => { const s = sun(), root = s && s.parent; if (!root || S.torchOff) return null; S.torchOff = true; let n = 0; root.traverse(o => { if (o.isSpotLight && o.castShadow) { o.castShadow = false; n++; } }); return n ? 'torch shadow off' : null; },
   ];
   function stepDown() {
     // sharpness first while it's still high; then the rest in order; then sharpness again down to the floor
-    const order = renderer.getPixelRatio() > 1.15 ? [0, 1, 2, 3, 4] : [1, 2, 3, 4, 0];
+    const order = renderer.getPixelRatio() > 1.15 ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5, 6, 7, 8, 0];   // [fix100] 5-8: geometry cuts
     for (const i of order) { const r = DOWN[i](); if (r) { S.level++; S.events.push('-' + r); return true; } }
     return false;
   }

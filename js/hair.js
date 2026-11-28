@@ -190,9 +190,9 @@ function cap(P, F, o) {
   grid(P, NP, NR, (j, i) => {
     const t = i / NR, ph = j / NP * TAU, th = t * tm[j % NP], d = dir(th, ph);
     let off = o.vol * (1 - smooth(o.edgeK ?? 0.55, 1, t)) * (1 + 0.12 * Math.sin(ph * 2 + ph0)) + o.edge;
-    off += 0.12 * Math.sin(ph * 70 + Math.sin(ph * 9 + ph0) * 3) * smooth(0.1, 0.4, t);   // strands, a ridge at a time
+    if (!o.flat) off += 0.12 * Math.sin(ph * 70 + Math.sin(ph * 9 + ph0) * 3) * smooth(0.1, 0.4, t);   // strands, a ridge at a time ([fix100] flat: the scalp under it)
     if (lump) { const q = C.clone().addScaledVector(d, 12); off += lump * (noise3(q.x * 0.45, q.y * 0.45, q.z * 0.45 + ph0) - 0.5) * (1 - smooth(0.7, 1, t) * 0.7); }
-    return [C.clone().addScaledVector(d, F.R(d) + off), j / NP * (o.rep || 8), t * 0.86];
+    return [C.clone().addScaledVector(d, F.R(d) + off), j / NP * (o.rep || 8), t * (o.vk || 0.86)];
   }, () => C);
 }
 // hair hanging down from under the cap: columns all round the back from one side of the face to the other, each
@@ -314,6 +314,9 @@ function buildStyle(F, style, { zombie = false, tip = false } = {}) {
       break;
     }
   }
+  // [fix100] a scalp under every head of hair: solid (its uvs stay at the strands' roots, so no alpha cut-outs), just
+  // over the skull, so a gap in the hair (a parting, a torn-out clump, the crown of a matted head) shows hair, not a hole
+  if (!tip) cap(P, F, { rnd: rng(77), vol: 0, edge: 0.12, flat: true, vk: 0.2, line: style === 'curly' ? LINE_CURL : LINE, np: 48, nr: 12, rep: 4 });
   if (zombie) matted(P, F);
   return toGeo(F, P);
 }
@@ -335,7 +338,8 @@ function matted(P, F) {
   for (let k = 0; k < I.length; k += 3) {
     let cx = 0, cy = 0, cz = 0; for (let m = 0; m < 3; m++) { cx += P.pos[I[k + m] * 3]; cy += P.pos[I[k + m] * 3 + 1]; cz += P.pos[I[k + m] * 3 + 2]; }
     cx /= 3; cy /= 3; cz /= 3;
-    if (cy < 4 && noise3(cx * 0.3 + 11, cy * 0.3, cz * 0.3) > 0.78) continue;
+    const tv = (P.uv[I[k] * 2 + 1] + P.uv[I[k + 1] * 2 + 1] + P.uv[I[k + 2] * 2 + 1]) / 3;
+    if (cy < 4 && tv > 0.3 && noise3(cx * 0.3 + 11, cy * 0.3, cz * 0.3) > 0.78) continue;   // [fix100] only the ends: never the roots/crown (a hole to the skull)
     idx.push(I[k], I[k + 1], I[k + 2]);
   }
   P.idx = idx;
@@ -512,16 +516,17 @@ function masks(geo, skel, sz) {
   const sp = new Set(skel.bones.map((b, i) => /Spine\d?$|Shoulder$/.test(b.name) ? i : -1).filter(i => i >= 0)), hi = boneIdx(skel, /Head$/), M = skel.boneInverses[hi], p = V();
   const dom = i => { let best = 0, bw = 0; for (let j = 0; j < 4; j++) { const w = sw.getComponent(i, j); if (w > bw) { bw = w; best = si.getComponent(i, j); } } return best; };
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d'); g.fillStyle = '#fff'; return g; };
-  const T = mk(), Hd = mk(), E = mk();
+  const T = mk(), Hd = mk(), E = mk(), Ft = mk(), ft = new Set(skel.bones.map((b, i) => /Foot$|ToeBase$|Toe_End$/.test(b.name) ? i : -1).filter(i => i >= 0));   // [fix100] Ft: her feet (looks.js dyes her shoes)
   const tri = (g, a, b, c) => { g.beginPath(); g.moveTo(ua.getX(a) * sz, ua.getY(a) * sz); g.lineTo(ua.getX(b) * sz, ua.getY(b) * sz); g.lineTo(ua.getX(c) * sz, ua.getY(c) * sz); g.closePath(); g.fill(); };
   const eye = i => { p.fromBufferAttribute(pa, i).applyMatrix4(M); return p.y > 3.5 && p.y < 13.5 && Math.abs(p.x) < 9.5 && p.z > 3; };
   for (let t = 0; t < ix.count; t += 3) {
     const a = ix.getX(t), b = ix.getX(t + 1), c = ix.getX(t + 2), da = dom(a), db = dom(b), dc = dom(c);
     if (sp.has(da) && sp.has(db) && sp.has(dc)) tri(T, a, b, c);
+    if (ft.has(da) && ft.has(db) && ft.has(dc)) tri(Ft, a, b, c);   // [fix100]
     if (da === hi || db === hi || dc === hi) { tri(Hd, a, b, c); if (eye(a) && eye(b) && eye(c)) tri(E, a, b, c); }
   }
   const Eb = mk(); Eb.filter = 'blur(5px)'; Eb.drawImage(E.canvas, 0, 0);
-  const r = { torso: T.getImageData(0, 0, sz, sz).data, head: Hd.getImageData(0, 0, sz, sz).data, eyes: Eb.getImageData(0, 0, sz, sz).data };
+  const r = { torso: T.getImageData(0, 0, sz, sz).data, head: Hd.getImageData(0, 0, sz, sz).data, eyes: Eb.getImageData(0, 0, sz, sz).data, feet: Ft.getImageData(0, 0, sz, sz).data };   // [fix100] feet
   TORSO.set(geo, r); return r;
 }
 export const masksOf = (geo, skel, sz) => masks(geo, skel, sz);   // (looks.js: the same masks, as a texture)

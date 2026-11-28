@@ -13,7 +13,7 @@ import { tier } from './tex.js';
 import { Soldier, zombieKind, clamp, lerp, wrapPi, damp, dampAngle, aimBone, addTurn } from './soldier.js';
 import { refreshHitShapes } from './combat.js';
 import { hairDead } from './hair.js';
-import { applyLook, lookFor, lkOf, kindName } from './looks.js';
+import { applyLook, lookFor, lkOf, kindName, outfit } from './looks.js';   // [fix100] outfit: Dale's dyed work clothes
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -230,8 +230,12 @@ export function turnAmount(s, k) {
   // a couple of twitches as it takes them
   for (const at of [0.6, 0.85]) if (prev < at && k >= at) s.spasm = 1;
 }
-// the man with the truck keys wears an orange work vest
+// the man with the truck keys: [fix100] his own clothes re-dyed (looks.js) as a hi-vis orange work shirt over dark
+// work trousers — folds, seams and creases kept, no cylinder strapped round him. (The old vest mesh is only for a
+// body that has no look to dye.)
+const DALE_TOP = 0xf2741c, DALE_BOT = 0x2b3140;
 function vest(s) {
+  if (s.lookL && s.lookU) { outfit(s, DALE_TOP, DALE_BOT); s.daleDye = true; return; }   // [fix100]
   const B = s.B, g = new THREE.Group();
   const m = new THREE.MeshStandardMaterial({ color: 0xff6a10, roughness: 0.7, emissive: 0x401800, emissiveIntensity: 0.3 });
   const strip = new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.3, metalness: 0.4 });
@@ -271,6 +275,16 @@ function roomFor(x, z, r) {
   for (let a = 0; a < 8; a++) if (!W.walkable(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r)) return false;
   return W.walkable(x, z);
 }
+// [fix100] The Zombie's stride multiplier: how much longer its legs are than an ordinary one's (hip to knee to ankle,
+// a length that doesn't change with the pose), held where the captured walk still plays at full swing (no idle blend)
+function giantStride(u) {
+  const S = u.s, B = S.B || {}, a = V(), b = V(), c = V();
+  let leg = 0;
+  if (B.LeftUpLeg && B.LeftLeg && B.LeftFoot) { S.root.updateMatrixWorld(true); B.LeftUpLeg.getWorldPosition(a); B.LeftLeg.getWorldPosition(b); B.LeftFoot.getWorldPosition(c); leg = a.distanceTo(b) + b.distanceTo(c); }
+  if (!(leg > 0.5)) leg = 0.85 * S.root.scale.x;
+  const vw = (S.kind && S.kind.vw) || 0.5;
+  return clamp(Math.min(leg / 0.85, u.walkSpeed / (0.6 * vw)), 1, 14);
+}
 // put the type's size, speed, strength and voice on a zombie that wake() has just set up (or take them off again)
 function applyBoss(u, type) {
   const T = BOSS_TYPES[type] || PLAIN, S = u.s;
@@ -287,8 +301,8 @@ function applyBoss(u, type) {
   bulk(S, true);
   u.maxHp = u.hp = rnd(85, 100) * (DIFF.cur.hpK ?? HPK[DIFF.cur.name] ?? 1) * T.hp;
   if (type === 'giant') {   // it never runs: 0.6x what the one it replaced would have done, on long slow strides
-    u.walkSpeed = (u.runner ? u.runSpeed : u.walkSpeed) * T.speed; u.runner = false; u.runSpeed = u.walkSpeed;
-    S.strideK = Math.max(1, u.walkSpeed / 0.22);   // (slow shuffling half-strides: the feet don't skate)
+    u.walkSpeed = rnd(2.2, 2.8); u.runner = false; u.runSpeed = u.walkSpeed;   // [fix100] a steady 2.2-2.8 m/s: slow-looking, but those legs are huge
+    S.strideK = giantStride(u);   // [fix100] the stride from its own leg length (hip to ankle), not a fixed shuffle
   } else {
     u.walkSpeed *= T.speed; u.runSpeed = Math.min(13, u.runSpeed * T.speed);
     S.strideK = sc;   // twice the size and twice the speed: the same stride rate as a normal one, twice as long
@@ -860,6 +874,7 @@ export function zombiePose(u, P, dt) {
 export function zombieHurt(u, dmg, by, info) {
   const Zb = u.z, S = u.s;
   if (by && (by.isPlayer || by.npc) && (Zb.state !== 'chase' || Zb.tgt !== by && by.npc && !(Zb.tgt === C.player))) { if (S.act === 'Fixing_Kneeling') S.stopAct(0.2); Zb.state = 'chase'; Zb.tgt = by; Zb.seen = C.t; Zb.lastSeen.copy(by.s.pos); Zb.path = null; }
+  if (info.fire) return;   // [fix100] burning hurts (combat.js) but it doesn't flinch at every lick of flame: it keeps coming
   const knock = (info.knock || 0) * (u.big ? 0.35 / u.bigK : 1) / (u.bossT ? u.sizeK * u.sizeK : 1);   // the big ones barely stagger ([boss] the special ones less still)
   const dir = info.dir || V(Math.sin(S.yaw + Math.PI), 0, Math.cos(S.yaw + Math.PI));
   Zb.doorHit = null;

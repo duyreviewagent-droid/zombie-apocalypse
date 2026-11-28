@@ -37,6 +37,11 @@ function uniformOn(u, TOP = MED_TOP, BOT = MED_BOT) {
 }
 
 const pend = [];
+// [fix100] women's outfits, [top, bottom]: one colour head to toe reads as a dress or a jumpsuit; the rest a blouse or a
+// knit over jeans, chinos, a skirt-dark bottom. Real high-street colours, never two the same in a row.
+const FEM_OUT = [[0x7a1f2b, 0x7a1f2b], [0xe08a7a, 0x34496e], [0x2a3f6a, 0x2a3f6a], [0xd8b04a, 0x232323], [0x8c7fa8, 0x9a9a98], [0x2e5a48, 0x2e5a48],
+  [0xf0ece2, 0x5a2a2a], [0x2f8a8a, 0xb8a888], [0xc85a8a, 0x1f2a44], [0x1e1e22, 0x1e1e22], [0x6f8a5a, 0xe2dccb], [0xb4602a, 0x2a2f45], [0xa83232, 0x232323], [0x9ab8d8, 0x4a4a4e]];
+let FEM_N = 0;
 // ---------------------------------------------------------------- making them (once, while loading)
 // who's who: Dale, Gary, Raj, Linda, Deb, Tom, Jesse, Morgan, the couple on the lawn, the gardener, then the walkers
 const BODIES = ['coach', 'butler', 'human', 'michelle', 'michelle', 'coach', 'butler', 'michelle', 'michelle', 'butler', 'michelle', 'michelle', 'coach', 'michelle', 'human', 'michelle', 'butler', 'michelle', 'coach'];
@@ -57,12 +62,14 @@ function makeOne(i, body = BODIES[i % BODIES.length]) {
   s.update(1 / 60, {});
   // a look of their own (looks.js): skin, hair, clothes, glasses, hats, beards — nobody in town anybody else's twin
   const L = LOOKS.lookFor('p' + i, body), look = LOOKS.applyLook(s, L);
+  const femOut = body === 'michelle' && (FEM_N++ % 3) !== 2 ? FEM_OUT[(FEM_N * 5) % FEM_OUT.length] : null;   // [fix100] the women: two in three in a real outfit of their own (a dress, a blouse and jeans, a jumpsuit...)
+  if (femOut) LOOKS.outfit(s, femOut[0], femOut[1]);
   s.setVisible(false);
   // nobody is quite the same size: a little taller or shorter, a little broader or slighter
   const hk = L.h, bk = L.w, scl = V(bk, hk, bk * L.d);
   s.root.scale.copy(scl);
   // team 3: not the player's side, so a stray shot or a blast of yours really hurts them (and they react to it)
-  const u = { s, npc: true, team: 3, scl, sizeK: (hk + bk) / 2, id: 9000 + i, i, body, kind0: kind, look, hp: 100, maxHp: 100, alive: false, active: false, hidden: true, kills: 0, deaths: 0, name: '', role: 'walker', st: 'off', doorsOpen: [] };
+  const u = { femOut, s, npc: true, team: 3, scl, sizeK: (hk + bk) / 2, id: 9000 + i, i, body, kind0: kind, look, hp: 100, maxHp: 100, alive: false, active: false, hidden: true, kills: 0, deaths: 0, name: '', role: 'walker', st: 'off', doorsOpen: [] };
   u.pers = persona(i); PPL.list.push(u); sayOn(u); u.pace = pace;
   return u;
 }
@@ -84,7 +91,7 @@ function restore(u) {
     u.s.zTurn = null; u.s.keepLook = false; u.s.spasm = 0;
   }
   if (u.uniform) { if (!u.zu) for (const [o, m, v] of u.look) { o.material = m; o.visible = v; } u.uniform = false; }
-  LOOKS.outfit(u.s);   // their own clothes' colours back (after a paramedic's uniform or Ben's hoodie)
+  LOOKS.outfit(u.s, ...(u.femOut || []));   // [fix100] femOut   // their own clothes' colours back (after a paramedic's uniform or Ben's hoodie)
   if (u.bag) { if (u.bag.parent) u.bag.parent.remove(u.bag); u.bag = null; }
   if (u.carry) { if (u.carry.parent) u.carry.parent.remove(u.carry); u.carry = null; } u.carryK = null; u.sitting = null; u.sitW = 0;   // [npcs] whatever they were carrying, and off the bench
   if (u.mel) { u.mel.hideAll(); }
@@ -98,6 +105,7 @@ const LINES = [['x', -5.1, -98, -9], ['x', -5.1, 9, 34], ['x', 5.1, -98, -9], ['
 const linePos = (L, a) => L[0] === 'x' ? [a, L[1]] : [L[1], a];
 const GREET = ['Morning!', 'Beautiful day, huh?', 'Hey, neighbour.', 'Nice out today.', 'Hi there!', 'You hear the Quick Stop\'s doing burgers today?', 'Lovely weather for November.', 'Morning. Em and the kids away?'];
 const SMALL = [['Raj gets the meat cheap from some new supplier. Two-dollar burgers, can you believe it?', 'Don\'t tell my doctor.'], ['Saw a truck I didn\'t recognise outside the Quick Stop this morning. No markings on it.', 'Probably nothing.'], ['My kid\'s got a game at two. You should come watch.'], ['I\'m off to get a burger before they run out.']];
+const FLEE_O = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0, 2.6, -2.6, Math.PI];   // [fix100] away first, round to straight past it last
 const PANIC = ['RUN!', 'Get inside! GET INSIDE!', 'Oh God, oh God...', 'Somebody help!', 'They\'re eating him!', 'Don\'t let it bite you!', 'Call 911!', 'Where do we go?!'];
 const DALE = ['Morning, Sam! Em and the kids get off to Ridgefield all right?', 'Linda walked down to the Quick Stop — Raj fires up the grill on Saturdays. Two-dollar burgers. I\'m holding out for one.', 'This old girl\'s running on fumes. There\'s a can of gas in the Hendersons\' shed — I\'ll fill her up after lunch.'];
 export const SURVIVOR_LINES = {
@@ -108,7 +116,7 @@ export const SURVIVOR_LINES = {
 function reset(u, role, name, x, z, yaw, st, extra = {}) {
   restore(u);
   if (u.inHouse) { if (u.inHouse.occupied === u) u.inHouse.occupied = null; u.inHouse = null; }
-  Object.assign(u, { role, name, st, alive: true, active: true, hidden: false, gone: false, hp: 100, maxHp: 100, hpSeen: 100, lastHitT: null, hitSeenT: null, downAt: 0, turnAt: 0, doomed: false, bubble: null, greetT: 0, talkI: 0, t: rnd(0.5, 4), path: null, pi: 0, goal: null, home: null, threat: null, safe: null, swingT: 0, weapon: null, found: 0, stuckT: 0, lastP: V(x, 0, z), side: null, lineT: 0, enter: null, exit: null, inHouse: null, doorsOpen: [], visitT: 0, errand: null, group: null, partner: null, trip: null, holdT: 0, held: null, plan: null, prey: false, chased: false, infectAt: 0, sickSaid: false, amb: null, rode: false, called: false, med: null, target: null, hostile: false, revenge: false, distrust: false, hitByMe: 0, angry: 0, left: false, limp: 0, bleed: 0, stag: null, stagT: 0, koUp: false, heli: null, boarded: false, fistsOnly: false }, extra);
+  Object.assign(u, { role, name, st, alive: true, active: true, hidden: false, gone: false, hp: 100, maxHp: 100, hpSeen: 100, lastHitT: null, hitSeenT: null, downAt: 0, turnAt: 0, doomed: false, bubble: null, greetT: 0, talkI: 0, t: rnd(0.5, 4), path: null, pi: 0, goal: null, home: null, threat: null, safe: null, swingT: 0, weapon: null, found: 0, stuckT: 0, lastP: V(x, 0, z), side: null, lineT: 0, enter: null, exit: null, inHouse: null, doorsOpen: [], visitT: 0, errand: null, group: null, partner: null, trip: null, holdT: 0, held: null, plan: null, prey: false, chased: false, infectAt: 0, sickSaid: false, amb: null, rode: false, called: false, med: null, target: null, hostile: false, revenge: false, distrust: false, hitByMe: 0, angry: 0, left: false, limp: 0, bleed: 0, stag: null, stagT: 0, koUp: false, heli: null, boarded: false, fistsOnly: false, cornered: 0, massK: 1, kneelAt: null, lines: null, short: null }, extra);   // [fix100] cornered/massK/kneelAt/lines/short
   u.pers = { ...persona(u.i), ...(CAST_P[name] || {}) }; u.h = null; u.paceK = 0; u.runK = 0; u.flock = null; u.flockF = null; u.bonds = []; u.said = null;
   u.s.place(x, z, yaw); u.s.setVisible(true);
   if (role === 'bro') uniformOn(u, BEN_TOP, BEN_BOT);
@@ -165,7 +173,7 @@ function clearProps() { PPL.camOn = null; for (const k of ['burger', 'spatula', 
 
 // everybody in their place, 10:30 on a Saturday morning
 export function castCalm() {
-  const W = X.world, L = PPL.list;
+  const W = X.world, L = PPL.list; PPL.mapCast = false;   // [fix100]
   for (const u of L) { restore(u); u.active = false; u.alive = false; u.hidden = true; u.gone = true; u.s.setVisible(false); }
   for (const h of W.houses) h.occupied = null;
   for (const D of W.doors) D.locked = false;
@@ -210,7 +218,35 @@ export function castCalm() {
     reset(u, 'walker', '', x, z, Ln[0] === 'x' ? Math.PI / 2 : 0, 'walk', { line: Ln, t: rnd(0, 6) });
     { const r = Math.random(); u.carryK = r < 0.16 ? 'coffee' : r < 0.32 ? 'groceries' : r < 0.42 ? 'paper' : null; }   // [npcs] a coffee from the Quick Stop, the shopping, the morning paper
   }
-  for (const u of L) if (u.active && u.st === 'kneel') u.s.play('Fixing_Kneeling', { loop: true, fade: 0.01, snap: true, rate: rnd(0.8, 1.05) });
+  for (const u of L) if (u.active && u.st === 'kneel') { u.s.play('Fixing_Kneeling', { loop: true, fade: 0.01, snap: true, rate: rnd(0.8, 1.05) }); u.kneelAt = { x: u.s.pos.x, z: u.s.pos.z }; }   // [fix100] kneelAt: soft for the player (see kneelSoft)
+  syncList();
+}
+// [fix100] the other maps' people: the story's cast (STORY.cast: { id, name, role, at: spot key, look, lines }), each
+// at their spot on the calm morning, with their own lines when you talk to them. Missing people, patient zero and the
+// kids are left to the story. spots: { key: { x, z, y?, yaw? } }. When the map's outbreak comes they run like anyone.
+const FEM_NAMES = /^(amira|ines|lucía|lucia|ruth|miriam|dot|anne|jo|elena|priya|marta|sofia|rosa|maria|ana)$/i;
+export function castMap(cast, spots) {
+  const W = X.world, L = PPL.list;
+  for (const u of L) { restore(u); u.active = false; u.alive = false; u.hidden = true; u.gone = true; u.s.setVisible(false); }
+  clearProps(); pend.length = 0;
+  PPL.cast = {}; PPL.phase = 'calm'; PPL.talker = null; PPL.talkT = 0; PPL.flockAt = 0; PPL.marketOn = false; PPL.mapCast = true;
+  const pb = (X.P() && X.P().body) || '', used = new Set();
+  for (const c of cast || []) {
+    if (!c || !c.name || !c.lines || !c.lines.length || /missing|patient zero|kids|twins/i.test((c.role || '') + ' ' + c.name)) continue;
+    const sp = spots && spots[c.at]; if (!sp || sp.x == null) continue;
+    const nick = /"([^"]+)"/.exec(c.name), w = c.name.replace(/"[^"]*"\s*/, '').split(/\s+/).filter(x => !/^(sgt\.?|dr\.?|officer|warden|mr\.?|mrs\.?)$/i.test(x));
+    const short = nick ? nick[1] : /^(father|old|big)$/i.test(w[0]) && w[1] ? w[0] + ' ' + w[1] : w[0];
+    const fem = FEM_NAMES.test(short.normalize('NFD').replace(/[̀-ͯ]/g, '')) || FEM_NAMES.test(short);
+    const ok = v => !used.has(v) && !v.boarded && (v.body === 'michelle') === fem;
+    const u = L.find(v => ok(v) && v.body !== pb) || L.find(ok); if (!u) continue;
+    used.add(u);
+    // a step off the spot itself (that's where the story's marker and notes are), on open ground
+    let x = sp.x, z = sp.z;
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * 6.283 + u.i, tx = sp.x + Math.sin(a) * 1.4, tz = sp.z + Math.cos(a) * 1.4; if (W.walkable(tx, tz)) { x = tx; z = tz; break; } }
+    reset(u, 'cast', short.toUpperCase(), x, z, sp.yaw ?? Math.atan2(sp.x - x, sp.z - z) + Math.PI, 'stand', { lines: c.lines.map(l => String(l).replace(/^"|"$/g, '')), short, castId: c.id });
+    if (sp.y != null) u.s.place(x, z, u.s.yaw, sp.y);
+    PPL.cast[c.id] = u;
+  }
   syncList();
 }
 // who's out there (C.npcs, for the dead to find), and who a bullet can hit (C.units)
@@ -234,7 +270,7 @@ export function outbreakBegins() {
     if (u.s.act) u.s.stopAct(0.4);
     u.s.lookAt = null; u.errand = null; u.holdT = 0; u.path = u.enter ? u.path : null;   // (someone halfway in at a neighbour's stays and goes in)
     // "their" house: the one they were nearest this morning
-    let bd = 1e9; for (const h of W.houses) { if (h.store || h === X.G.home || !h.front) continue; const d = Math.hypot(h.x - u.s.pos.x, h.z - u.s.pos.z); if (d < bd) { bd = d; u.own = h; } }
+    let bd = 1e9; for (const h of W.houses || []) { if (h.store || h === X.G.home || !h.front) continue; const d = Math.hypot(h.x - u.s.pos.x, h.z - u.s.pos.z); if (d < bd) { bd = d; u.own = h; } }
     u.prey = Math.random() < share; u.plans = 0; u.plan = null; u.chased = false; u.pursueT = 0; u.trip = null; u.windT = 0;
     if (u.enter) { u.st = 'home'; u.t = 0; continue; }
     u.st = 'panic'; u.t = rnd(0, 1.2);   // a beat of "what?" first
@@ -862,6 +898,8 @@ function talkLine(u) {
     if (first && u.tag) { const t1 = (u.bubble ? u.bubble.t : 5) + 0.3; u.more = t1 - (u.bubble ? u.bubble.t : 5) + Math.max(2.6, 1.4 + ln.length * 0.07); later2(() => u.alive && !u.gone && u.say(ln, 2.6), t1); } else u.say(ln, 2.6);
     return 'surv';
   }
+  if (u.lines && u.lines.length && PPL.phase === 'calm') { u.say(u.lines[u.talkI++ % u.lines.length], 5); return 'cast'; }   // [fix100] a map's cast: their own lines
+  if (u.lines && PPL.phase !== 'calm') { u.say(PANIC, 2.5); return 'panic'; }   // [fix100] (no Maple small talk on the other maps)
   if (PPL.phase === 'calm' && u.pers && Math.random() < 0.55) { u.say(sayLines(u, 'small'), 4); return 'small'; }
   if (PPL.phase === 'calm') { const L = pickU(u, SMALL.map(l => l[0])), L1 = (SMALL.find(l => l[0] === L) || [])[1]; u.say(L, 4); if (L1) { const t1 = (u.bubble ? u.bubble.t : 4) + 0.3; u.more = 0.3 + Math.max(2.5, 1.4 + L1.length * 0.07); later2(() => u.alive && !u.gone && u.say(L1, 2.5), t1); } return 'small'; }
   u.say(u.pers && Math.random() < 0.6 ? sayLines(u, u.pers.brave > 0.6 ? 'panicB' : 'panicS') : PANIC, 2.5); return 'panic';
@@ -937,7 +975,7 @@ const CAST_P = {
 };
 const FIRST = { f: ['Nora', 'Ellie', 'Beth', 'Joan', 'Tess', 'Hannah', 'Lucy', 'Carol', 'Megan', 'Ruth'], m: ['Mike', 'Paul', 'Hank', 'Rob', 'Ed', 'Walt', 'Joe', 'Carl', 'Phil', 'Doug'] };
 const titleCase = n => n ? n[0] + n.slice(1).toLowerCase() : n;
-export function firstOf(u) { if (u.name && u.name !== 'PARAMEDIC') return titleCase(u.name.replace(/ .*/, '')); const L = u.body === 'michelle' ? FIRST.f : FIRST.m; return L[(u.i * 7 + 3) % L.length]; }
+export function firstOf(u) { if (u.short) return u.short;   /* [fix100] */ if (u.name && u.name !== 'PARAMEDIC') return titleCase(u.name.replace(/ .*/, '')); const L = u.body === 'michelle' ? FIRST.f : FIRST.m; return L[(u.i * 7 + 3) % L.length]; }
 // a line nobody's just heard from them (never the same one twice in a row)
 function pickU(u, a) {
   if (!a || !a.length) return '';
@@ -1707,6 +1745,7 @@ export function peopleStep(dt, focus) {
   const W = X.world, P = X.P(), cam = X.camera;
   cam.getWorldDirection(camF);
   PPL.talkT = (PPL.talkT || 0) - dt;
+  if (PPL.mapCast && PPL.phase === 'calm' && X.G.phase === 'outbreak') outbreakBegins();   // [fix100] the other maps: their outbreak, the cast runs
   if (PPL.flockAt && C.t >= PPL.flockAt) { PPL.flockAt = 0; flockUp(); }
   hearing(); social(dt, P, W);
   let changed = false;
@@ -1995,11 +2034,12 @@ function think(u, dt, P, W) {
   if (u.amb) return boarding(u, dt, cmd);
   if (u.role === 'medic') return medic(u, dt, P, W, cmd, pd);
   if (u.role === 'bro' && (u.called || u.left || PPL.phase !== 'calm')) return brother(u, dt, P, W, cmd, pd);
+  if (u.kneelAt) kneelSoft(u, dt);   // [fix100]
   // ---------------- a normal Saturday ----------------
   if (PPL.phase === 'calm' && ['walk', 'chat', 'eat', 'stand', 'kneel', 'grill', 'queue'].includes(u.st)) {
     // say hello as you go past
     u.greetT -= dt;
-    if (pd < 3.2 && u.greetT <= 0 && u.st !== 'eat' && u.st !== 'grill' && X.G.state === 'play') { u.greetT = 40; if (!u.bubble && u.role !== 'market' && Math.random() < 0.45 + u.pers.chatty * 0.6) { u.say(u.role === 'dale' ? `Hey, ${X.G.pname || 'Sam'}!` : u.role === 'bro' ? pickU(u, BEN.hi).replace('Sam', X.G.pname || 'Sam') : sayLines(u, 'greet'), 2.6); if (armsFree(u) && u.h && Math.random() < 0.5) setPose(u, 'wave', 1.3); } S.lookAt = V(P.s.pos.x, P.s.pos.y + 1.65, P.s.pos.z); u.lookT = 3; }
+    if (pd < 3.2 && u.greetT <= 0 && u.st !== 'eat' && u.st !== 'grill' && X.G.state === 'play') { u.greetT = 40; if (!u.bubble && u.role !== 'market' && Math.random() < 0.45 + u.pers.chatty * 0.6) { u.say(u.role === 'dale' ? `Hey, ${X.G.pname || 'Sam'}!` : u.role === 'bro' ? pickU(u, BEN.hi).replace('Sam', X.G.pname || 'Sam') : u.lines ? pickU(u, ['Hello.', 'Hi there.', 'Morning.', 'Hey.']) : sayLines(u, 'greet'), 2.6); if (armsFree(u) && u.h && Math.random() < 0.5) setPose(u, 'wave', 1.3); } S.lookAt = V(P.s.pos.x, P.s.pos.y + 1.65, P.s.pos.z); u.lookT = 3; }
     if (u.lookT > 0) { u.lookT -= dt; if (u.lookT <= 0) S.lookAt = null; else (S.lookAt ||= V()).set(P.s.pos.x, P.s.pos.y + 1.65, P.s.pos.z); }
     if (u.st === 'walk') return walker(u, dt, P, W, cmd, pd);
     if (u.st === 'chat') { if (u.partner) cmd.face = Math.atan2(u.partner.s.pos.x - S.pos.x, u.partner.s.pos.z - S.pos.z); if (u.partner && !u.bubble && !u.partner.bubble && (!u.h || !u.h.gaze)) (u.h ||= newH(u)) && gazeUnit(u, u.partner, 0.5, 0); chatLife(u, dt); if (u.t <= 0 && !u.bubble) { u.t = rnd(3, 7); S.talkT = rnd(1.5, 3); S.talkK = 0.6; } return cmd; }
@@ -2064,15 +2104,23 @@ function think(u, dt, P, W) {
       u.fleeT = (u.fleeT || 0) - dt;
       const nx = u.path && u.path[0], close = nx && Math.hypot(th.s.pos.x - nx[0], th.s.pos.z - nx[1]) < 3;
       if (!u.path || !u.path.length || u.fleeT <= 0 || close) {
-        u.fleeT = 1.5; let bA = null, bS = -1e9, bL = 0;
-        for (const o of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0]) {
-          const ang = a + o; let L = 0;
-          for (let r = 1; r <= 25; r++) { if (!W.walkable(S.pos.x + Math.sin(ang) * r, S.pos.z + Math.cos(ang) * r)) break; L = r; }
+        u.fleeT = 1.5; let bA = null, bS = -1e9, bL = 0, cA = null, cL = 0;
+        for (const o of FLEE_O) {   // [fix100] the full circle (past it, if that's the only way), each line checked from 2 m out (the first metre is under their own feet / the wall they're backed into)
+          const ang = a + o; let L = 1;
+          for (let r = 2; r <= 25; r++) { if (!W.walkable(S.pos.x + Math.sin(ang) * r, S.pos.z + Math.cos(ang) * r)) break; L = r; }
+          if (!W.walkable(S.pos.x + Math.sin(ang) * 2, S.pos.z + Math.cos(ang) * 2)) L = 0;
           const sc = Math.min(L, 22) - Math.abs(o) * 5; if (L >= 4 && sc > bS) { bS = sc; bA = ang; bL = L; }
+          if (L > cL && Math.abs(o) < 2.6) { cL = L; cA = ang; }
         }
-        if (bA != null) { const r = Math.min(bL, rnd(15, 22)); go(u, S.pos.x + Math.sin(bA) * r, S.pos.z + Math.cos(bA) * r, 9000); }
-        else go(u, S.pos.x + Math.sin(a) * 12, S.pos.z + Math.cos(a) * 12, 9000);
+        if (bA != null) { u.cornered = 0; const r = Math.min(bL, rnd(15, 22)); go(u, S.pos.x + Math.sin(bA) * r, S.pos.z + Math.cos(bA) * r, 9000); }
+        else {   // [fix100] cornered: no open line anywhere — a scream, and a path out round whatever's in the way (or the panic plan)
+          u.fleeT = 0.8;
+          if (!u.cornered) { u.cornered = 1; scream(u, 1); if (!u.bubble) u.say(['No — NO! Get away!', 'I can\'t get out!', 'HELP ME!'], 1.8); }
+          if (cA != null && cL >= 2) go(u, S.pos.x + Math.sin(cA) * cL, S.pos.z + Math.cos(cA) * cL, 9000);
+          else { const fp = farPoint(u, W, 14); if (fp) go(u, fp[0], fp[1], 9000); else u.path = null; }
+        }
       }
+      if (u.cornered && (!u.path || !u.path.length)) { cmd.face = Math.atan2(th.s.pos.x - S.pos.x, th.s.pos.z - S.pos.z); cmd.crouch = true; S.lookAt = (S.lookAt || V()).set(th.s.pos.x, 1.5, th.s.pos.z); return cmd; }   // [fix100] backed against it: down, arms in, eyes on it
       if (u.trip) return tripping(u, cmd, dt);
       if (gasping(u, dt, th)) return cmd;
       if (follow(u, run(u) * winded(u, dt) * stumbling(u, dt), cmd, dt)) u.path = null;
@@ -2113,6 +2161,15 @@ function think(u, dt, P, W) {
     return cmd;
   }
   return cmd;
+}
+// [fix100] someone knelt at their work (Dale at his truck, the gardener) is soft for the player: you brush past and they
+// give (massK: main.js separate() moves them, not you), then ease back to their spot; once they're up, normal again
+function kneelSoft(u, dt) {
+  const S = u.s, K = u.kneelAt;
+  if (u.st !== 'kneel' || !u.alive) { u.massK = 1; u.kneelAt = null; return; }
+  u.massK = 2.6;
+  const dx = K.x - S.pos.x, dz = K.z - S.pos.z, d = Math.hypot(dx, dz);
+  if (d > 0.01) { const k = Math.min(1, dt * 1.6); S.pos.x += dx * k; S.pos.z += dz * k; }
 }
 // ---------------------------------------------------------------- panic
 // Nobody runs the same way. Each one, scared out of their mind, picks something and goes: anywhere far from here, their

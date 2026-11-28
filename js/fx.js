@@ -3,7 +3,7 @@
 // smoke and fire that keep burning on wrecks. Particles are soft round points in two pools: light (additive)
 // and matter (smoke, dust, dirt).
 import * as THREE from 'three';
-import { tier } from './tex.js';
+import { tier, detailTexture } from './tex.js';   // [fix100] detailTexture: debris surface detail
 
 const VS = `
   attribute float size; attribute vec4 col; attribute float rot; varying vec4 vCol; varying float vRot; uniform float pscale;
@@ -206,18 +206,34 @@ export function makeFX(scene, world = null) {
   // along the blow, tumbling, bouncing on the ground and coming to rest flat, then sinking away after a while.
   const DEB = {}, dM = new THREE.Matrix4(), dQ = new THREE.Quaternion(), dE = new THREE.Euler(), dS = new THREE.Vector3(), dCol = new THREE.Color();
   const DEB_KIND = {
-    splinter: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.9 }, n: 220, size: [[0.16, 0.5], [0.012, 0.03], [0.025, 0.07]], col: [[0.55, 0.42, 0.28], [0.42, 0.3, 0.19], [0.62, 0.5, 0.36]], drag: 0.4, bounce: 0.3, life: [9, 14] },
-    picket: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.7 }, n: 120, size: [[0.1, 0.38], [0.012, 0.022], [0.04, 0.08]], col: [[0.87, 0.86, 0.82], [0.8, 0.79, 0.75], [0.62, 0.5, 0.36]], drag: 0.4, bounce: 0.3, life: [9, 14] },
+    splinter: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.9 }, n: 220, size: [[0.16, 0.5], [0.012, 0.03], [0.025, 0.07]], col: [[0.55, 0.42, 0.28], [0.42, 0.3, 0.19], [0.62, 0.5, 0.36]], drag: 0.4, bounce: 0.3, life: [9, 14], dt: ['wood', 3.2, 0.35, true] },
+    picket: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.7 }, n: 120, size: [[0.1, 0.38], [0.012, 0.022], [0.04, 0.08]], col: [[0.87, 0.86, 0.82], [0.8, 0.79, 0.75], [0.62, 0.5, 0.36]], drag: 0.4, bounce: 0.3, life: [9, 14], dt: ['woodOld', 1.6, 0.4, true] },
     leaf: { geo: () => { const g = new THREE.PlaneGeometry(1, 1, 1, 1); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setX(i, x * (1 - Math.abs(y) * 0.9)); p.setZ(i, x * x * 0.3); } g.computeVertexNormals(); return g; }, mat: { roughness: 0.8, side: THREE.DoubleSide }, n: 360, size: [[0.05, 0.09], [0.07, 0.13], [1, 1]], col: [[0.2, 0.33, 0.12], [0.26, 0.38, 0.14], [0.17, 0.27, 0.1], [0.32, 0.36, 0.16]], drag: 2.6, bounce: 0.05, life: [8, 13], flutter: true },
-    twig: { geo: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 4), mat: { roughness: 0.95 }, n: 140, size: [[0.012, 0.022], [0.15, 0.45], [0.012, 0.022]], col: [[0.3, 0.22, 0.14], [0.24, 0.18, 0.12]], drag: 0.6, bounce: 0.25, life: [9, 14] },
-    plastic: { geo: () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.5, 0.5, 0, -0.3, -0.45, 0, -0.4, 0, 0.12, 0, 0.5, 0, -0.3, 0, 0, 0.5, 0, 0.12, 0, -0.45, 0, -0.4, 0.5, 0, -0.3, 0, 0.12, 0, 0, 0, 0.5, -0.45, 0, -0.4], 3)); g.computeVertexNormals(); return g; }, mat: { roughness: 0.4, side: THREE.DoubleSide }, n: 140, size: [[0.05, 0.14], [0.3, 0.6], [0.05, 0.14]], col: [[0.24, 0.4, 0.25], [0.2, 0.34, 0.22]], drag: 0.5, bounce: 0.45, life: [9, 14] },
-    clay: { geo: () => { const g = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true, 0, 1.1); g.translate(0, 0, -1); return g; }, mat: { roughness: 0.85, side: THREE.DoubleSide }, n: 120, size: [[0.05, 0.1], [0.04, 0.1], [0.05, 0.1]], col: [[0.66, 0.34, 0.2], [0.6, 0.3, 0.18], [0.7, 0.4, 0.26]], drag: 0.3, bounce: 0.3, life: [10, 15] },
+    twig: { geo: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 4), mat: { roughness: 0.95 }, n: 140, size: [[0.012, 0.022], [0.15, 0.45], [0.012, 0.022]], col: [[0.3, 0.22, 0.14], [0.24, 0.18, 0.12]], drag: 0.6, bounce: 0.25, life: [9, 14], dt: ['woodOld', 2.0, 0.3, false] },
+    plastic: { geo: () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.5, 0.5, 0, -0.3, -0.45, 0, -0.4, 0, 0.12, 0, 0.5, 0, -0.3, 0, 0, 0.5, 0, 0.12, 0, -0.45, 0, -0.4, 0.5, 0, -0.3, 0, 0.12, 0, 0, 0, 0.5, -0.45, 0, -0.4], 3)); const pa = g.attributes.position.array, uv = []; for (let i = 0; i < pa.length; i += 3) uv.push(pa[i] + 0.5, pa[i + 2] + 0.5 + pa[i + 1]); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g; }, mat: { roughness: 0.4, side: THREE.DoubleSide }, n: 140, size: [[0.05, 0.14], [0.3, 0.6], [0.05, 0.14]], col: [[0.24, 0.4, 0.25], [0.2, 0.34, 0.22]], drag: 0.5, bounce: 0.45, life: [9, 14], dt: ['plastic', 2.2, 0.3, false] },
+    clay: { geo: () => { const g = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true, 0, 1.1); g.translate(0, 0, -1); return g; }, mat: { roughness: 0.85, side: THREE.DoubleSide }, n: 120, size: [[0.05, 0.1], [0.04, 0.1], [0.05, 0.1]], col: [[0.66, 0.34, 0.2], [0.6, 0.3, 0.18], [0.7, 0.4, 0.26]], drag: 0.3, bounce: 0.3, life: [10, 15], dt: ['rough', 1.6, 0.3, false] },
     soil: { geo: () => new THREE.DodecahedronGeometry(0.5, 0), mat: { roughness: 1, flatShading: true }, n: 160, size: [[0.025, 0.06], [0.02, 0.045], [0.025, 0.06]], col: [[0.2, 0.14, 0.09], [0.16, 0.11, 0.07]], drag: 0.3, bounce: 0.1, life: [7, 11] },
-    metal: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.5, metalness: 0.7 }, n: 60, size: [[0.04, 0.12], [0.004, 0.008], [0.04, 0.1]], col: [[0.2, 0.21, 0.22], [0.45, 0.46, 0.47]], drag: 0.2, bounce: 0.35, life: [9, 14] },
+    // [fix100] weathered, grey-silvered old wood (fence boards, barn planks, crates left out for years)
+    woodOld: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.95 }, n: 140, size: [[0.14, 0.45], [0.012, 0.028], [0.03, 0.08]], col: [[0.52, 0.49, 0.44], [0.44, 0.41, 0.37], [0.58, 0.5, 0.4]], drag: 0.4, bounce: 0.3, life: [9, 14], dt: ['woodOld', 2.6, 0.35, true] },
+    metal: { geo: () => new THREE.BoxGeometry(1, 1, 1), mat: { roughness: 0.5, metalness: 0.7 }, n: 60, size: [[0.04, 0.12], [0.004, 0.008], [0.04, 0.1]], col: [[0.2, 0.21, 0.22], [0.45, 0.46, 0.47]], drag: 0.2, bounce: 0.35, life: [9, 14], dt: ['metal', 1.8, 0.25, false] },
   };
+  // [fix100] a debris material gets the shared surface-detail tile (tex.js, cached per kind; one clone per pool for its
+  // repeat/rotation), its contrast raised so a 20 cm splinter still shows grain and a shard of bin shows scuffs
+  function debDetail(m, kind, k, rep, rot) {
+    try {
+      const t = detailTexture(kind).clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep);
+      if (rot) { t.center.set(0.5, 0.5); t.rotation = Math.PI / 2; }
+      t.needsUpdate = true; m.map = t;
+      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+        diffuseColor.rgb *= clamp(1.0 - (1.0 - texture2D(map, vMapUv).rgb) * ${k.toFixed(2)}, 0.25, 1.15);
+      #endif`); };
+      m.customProgramCacheKey = () => 'debDetail' + k;
+    } catch (e) { /* no canvas: plain colour */ }
+  }
   function debPool(kind) {
     if (DEB[kind]) return DEB[kind];
-    const K = DEB_KIND[kind], im = new THREE.InstancedMesh(K.geo(), new THREE.MeshStandardMaterial(K.mat), K.n);
+    const K = DEB_KIND[kind], dmat = new THREE.MeshStandardMaterial(K.mat), im = new THREE.InstancedMesh(K.geo(), dmat, K.n);
+    if (K.dt) debDetail(dmat, ...K.dt);   // [fix100] grain / brushed scratches / moulded scuffs instead of flat colour
     im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false; im.count = K.n;
     const z = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < K.n; i++) { im.setMatrixAt(i, z); im.setColorAt(i, dCol.setRGB(1, 1, 1)); }

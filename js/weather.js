@@ -199,7 +199,8 @@ const CFS = `
     float sheet = 0.55 + 0.45 * sin(ang * 3.0 + time * (0.25 + gustK * 0.5) + sin(ang * 7.0 - time * 0.13) * 0.8);
     float hz = smoothstep(-0.5, 2.5, y - cam.y + 6.0) * (1.0 - smoothstep(14.0, 26.0, y - cam.y + 6.0));
     float mist = mix(0.10, 0.20, far) * sheet;                         // the haze of countless drops too small to see
-    float a = (mist + streak * mix(0.18, 0.10, far) * (0.6 + 0.4 * sheet)) * hz * k;
+    float gh = y - cam.y + 1.6, spray = smoothstep(1.1, 0.0, gh) * step(-0.3, gh) * 0.16 * (1.0 - far * 0.4);   // [fix100] the low white bounce-spray hanging over the street in a downpour
+    float a = (mist + spray * k + streak * mix(0.18, 0.10, far) * (0.6 + 0.4 * sheet)) * hz * k;
     if (a < 0.003) discard;
     gl_FragColor = vec4(col, a);
   }`;
@@ -318,13 +319,14 @@ export function makeRain(scene, N = 9000) {
     boltMat.color.setRGB(1.6, 1.65, 2.0);
     boltT = 0;
   }
+  const amb = ambientLife(scene, LOW);   // [fix100] birds, butterflies, fireflies, dust devils, blowing newspaper
   // ---- heat haze pass (put into the composer once, right after the scene render)
   let haze = null, hazeComposer = null;
   const hv = new THREE.Vector3(), fwd = new THREE.Vector3(), sandCol = new THREE.Color(0xc8a878), tc = new THREE.Color();
   let roofT = 0, fogSet = -1, fogBase = 0;
   const ZA = () => (typeof window !== 'undefined' && window.ZA) || null;
   const R = {
-    mesh, splashes, sand, wetK, gust, curtain, bolt,
+    mesh, splashes, sand, wetK, gust, curtain, bolt, get amb() { return amb; },   // [fix100] amb: ambient life
     strike(close = 0.5, dist = 0) { const za = ZA(); if (za && za.camera) makeBolt(za.camera.position, close, true, dist); },   // test hook (boltHold: keep it on screen)
     gustNow: 0,
     // the desert sandstorm: one a day at a random hour (force: start one now, for tests / the story)
@@ -461,8 +463,252 @@ export function makeRain(scene, N = 9000) {
         }
       }
       R.hazeK = hk;
+      try { amb.update(dt, t, { W, G, cam, k, night, house, gust: gu, sk }); } catch (e) { R.ambErr = String(e); }   // [fix100]
     },
   };
   scene.userData.weather = R;   // (reachable from tests and other modules: ZA.scene.userData.weather)
   return R;
+}
+
+// ================================================================ [fix100] ambient life
+// ambientLife(scene): the world feels alive between the zombies. Flocks of birds wheeling over every map by day
+// (crows, gulls over the stadium, high soaring vultures over the desert); butterflies in the jungle by day and
+// fireflies blinking in it at night; dust devils spinning across the desert flats (the noon heat haze is the haze
+// pass above); sheets of newspaper blown down the street on Maple and round the stadium concourse.
+// One draw call per kind, only the current map's kinds visible; birds / butterflies / paper are a few dozen
+// instance matrices on the CPU, fireflies and the dust devils move entirely on the GPU. Phones get about half.
+const AVS_FF = `
+  attribute vec4 sd; uniform float time, box, base, k; uniform vec3 cam; varying float vA;
+  void main(){
+    vec2 xz = sd.xz * box + vec2(sin(time * 0.31 + sd.w * 17.0), cos(time * 0.27 + sd.w * 11.0)) * 1.4;
+    xz = cam.xz + mod(xz - cam.xz + box * 0.5, box) - box * 0.5;
+    vec3 p = vec3(xz.x, base + 0.35 + sd.y * 2.6 + sin(time * 0.8 + sd.w * 23.0) * 0.35, xz.y);
+    float bl = pow(max(0.0, sin(time * (0.7 + sd.w * 0.9) + sd.w * 40.0)), 5.0);
+    float d = length(p - cam);
+    vA = k * bl * smoothstep(box * 0.5, box * 0.3, d);
+    vec4 mv = viewMatrix * vec4(p, 1.0);
+    gl_PointSize = 0.22 * 700.0 / max(0.5, -mv.z);
+    gl_Position = projectionMatrix * mv;
+  }`;
+const AFS_FF = `
+  varying float vA;
+  void main(){ float d = length(gl_PointCoord - 0.5); float a = exp(-d * d * 60.0) + exp(-d * d * 10.0) * 0.35; if (a * vA < 0.01) discard;
+    gl_FragColor = vec4(vec3(0.75, 1.0, 0.35) * (1.0 + exp(-d * d * 200.0)), a * vA); }`;
+const AVS_DD = `
+  attribute vec4 sd; uniform float time, light; uniform vec4 dv[2]; uniform vec3 cam; varying float vA; varying float vT;
+  void main(){
+    vec4 D = sd.z < 0.5 ? dv[0] : dv[1];          // x, ground y, z, strength
+    float H = 14.0 + 6.0 * D.w;
+    float u = fract(sd.x + time * 0.18 * (0.8 + sd.w * 0.4));   // rising up the column
+    float h = u * H, ring = step(0.82, sd.w);                  // a few grains skirting the base as a dust ring
+    float r = ring > 0.5 ? 2.0 + sd.y * 3.5 : 0.35 + pow(u, 1.4) * 4.2;
+    float ang = sd.y * 6.2832 + time * (ring > 0.5 ? 1.4 : 4.5 - u * 2.5);
+    vec3 p = vec3(D.x + cos(ang) * r + sin(time * 0.7 + u * 3.0) * u * 1.6, D.y + (ring > 0.5 ? sd.x * 0.8 : h), D.z + sin(ang) * r);
+    vec4 mv = viewMatrix * vec4(p, 1.0);
+    float s = ring > 0.5 ? 2.2 : 0.7 + u * 2.6;
+    gl_PointSize = s * 700.0 / max(1.0, -mv.z);
+    vA = D.w * (ring > 0.5 ? 0.16 : 0.22 * smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.6, 1.0, u))) * smoothstep(3.0, 10.0, length(p - cam));
+    vT = sd.w;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const AFS_DD = `
+  uniform float light; varying float vA; varying float vT;
+  void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d); a *= a; if (a * vA < 0.004) discard;
+    gl_FragColor = vec4(mix(vec3(0.78, 0.66, 0.5), vec3(0.66, 0.54, 0.4), vT) * light, a * vA); }`;
+function ambientLife(scene, LOW) {
+  const rnd = (a, b) => a + Math.random() * (b - a), tm = { value: 0 }, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), V = new THREE.Vector3(), col = new THREE.Color();
+  const flap = (m, amp, freq) => {   // wings (|x| beyond the body) beat up and down, out of phase per instance
+    m.onBeforeCompile = sh => {
+      sh.uniforms.time = tm;
+      sh.vertexShader = 'uniform float time;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float ph = float(gl_InstanceID) * 1.913, ax = abs(transformed.x);
+          float glide = ${freq < 12 ? 'smoothstep(-0.3, 0.5, sin(time * 0.33 + ph))' : '1.0'};
+          float w = sin(time * ${freq.toFixed(1)} * (0.9 + fract(ph) * 0.2) + ph) * glide;
+          transformed.y += ax * w * ${amp.toFixed(2)}; transformed.x *= 1.0 - abs(w) * ${(amp * 0.35).toFixed(2)}; }`);
+    };
+    m.customProgramCacheKey = () => 'ambFlap' + amp + freq;
+  };
+  const canvasTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const A = { kinds: {} };
+  // ---- birds: a body, a head, a tail fan and two swept wings with feathered (textured) tips
+  const NB = LOW > 1 ? 14 : 24;
+  {
+    const P = [0, 0, 0.16, 0.05, 0, 0, 0, 0.035, 0, 0, 0, 0.16, 0, 0.035, 0, -0.05, 0, 0, 0, 0, 0.16, -0.05, 0, 0, 0, -0.03, 0, 0, 0, 0.16, 0, -0.03, 0, 0.05, 0, 0,   // body (front)
+      0.05, 0, 0, 0, 0.035, 0, 0, 0, -0.22, 0, 0.035, 0, -0.05, 0, 0, 0, 0, -0.22, -0.05, 0, 0, 0, -0.03, 0, 0, 0, -0.22, 0, -0.03, 0, 0.05, 0, 0, 0, 0, -0.22,   // body (back)
+      0, 0.01, -0.18, -0.07, 0, -0.32, 0.07, 0, -0.32,   // tail
+      0.04, 0.01, 0.06, 0.4, 0.02, -0.04, 0.04, 0.01, -0.07, 0.4, 0.02, -0.04, 0.32, 0.01, -0.14, 0.04, 0.01, -0.07,   // right wing
+      -0.04, 0.01, 0.06, -0.04, 0.01, -0.07, -0.4, 0.02, -0.04, -0.4, 0.02, -0.04, -0.04, 0.01, -0.07, -0.32, 0.01, -0.14];   // left wing
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    const uv = []; for (let i = 0; i < P.length; i += 3) uv.push(Math.min(1, Math.abs(P[i]) / 0.4), 0.5 + P[i + 2] * 2); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+    const tex = canvasTex(64, 64, (c, w, h) => { const gr = c.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#d8d8d8'); gr.addColorStop(0.6, '#bdbdbd'); gr.addColorStop(1, '#6a6a6a'); c.fillStyle = gr; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(30,30,30,0.5)'; for (let x = 30; x < w; x += 5) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x - 6, h); c.stroke(); } });
+    const m = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }); flap(m, 0.9, 9);
+    const im = new THREE.InstancedMesh(g, m, NB); im.frustumCulled = false; im.visible = false; im.castShadow = false; scene.add(im);
+    for (let i = 0; i < NB; i++) im.setColorAt(i, col.setRGB(1, 1, 1));
+    const flocks = Array.from({ length: LOW > 1 ? 2 : 3 }, (_, f) => ({ x: 0, z: 0, y: 30, a: Math.random() * 6.28, r: rnd(10, 22), w: rnd(0.12, 0.22) * (f % 2 ? -1 : 1), vx: 0, vz: 0, set: false }));
+    const birds = Array.from({ length: NB }, (_, i) => ({ f: i % flocks.length, ph: Math.random() * 6.28, dr: rnd(-4, 4), dy: rnd(-2, 2), sp: rnd(0.9, 1.1) }));
+    A.kinds.birds = { im, flocks, birds, kind: '' };
+  }
+  // ---- butterflies: two painted wings on a hinge (white-based pattern tinted per butterfly: morpho blue, monarch, yellow)
+  const NBF = LOW > 1 ? 10 : 20;
+  {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.04, 0.07, 0, 0.05, 0.08, 0, -0.04, 0, 0, 0.04, 0.08, 0, -0.04, 0, 0, -0.04, 0, 0, 0.04, 0, 0, -0.04, -0.08, 0, -0.04, 0, 0, 0.04, -0.08, 0, -0.04, -0.07, 0, 0.05], 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0.5, 1, 1, 1, 1, 0, 0.5, 1, 1, 0, 0.5, 0, 0.5, 1, 0.5, 0, 0, 0, 0.5, 1, 0, 0, 0, 1], 2)); g.computeVertexNormals();
+    const tex = canvasTex(128, 64, (c, w, h) => {
+      for (const s of [-1, 1]) {
+        c.save(); c.translate(w / 2, 0); c.scale(s, 1);
+        c.fillStyle = '#141210'; c.beginPath(); c.moveTo(0, 2); c.bezierCurveTo(40, -6, 66, 10, 60, 30); c.bezierCurveTo(58, 46, 40, 64, 4, 60); c.closePath(); c.fill();   // the black border
+        c.fillStyle = '#fff'; c.beginPath(); c.moveTo(3, 8); c.bezierCurveTo(36, 2, 54, 14, 50, 30); c.bezierCurveTo(48, 42, 34, 54, 6, 52); c.closePath(); c.fill();
+        c.strokeStyle = 'rgba(20,18,16,0.8)'; c.lineWidth = 1.5; for (let k = 0; k < 5; k++) { c.beginPath(); c.moveTo(3, 30); c.lineTo(50 - k * 4, 6 + k * 11); c.stroke(); }   // veins
+        c.fillStyle = '#fffbe8'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(54 - k * 2, 14 + k * 7, 1.6, 0, 7); c.fill(); }   // white spots along the edge
+        c.restore();
+      }
+      c.fillStyle = '#1a1612'; c.fillRect(w / 2 - 2, 6, 4, 48);   // the body
+    });
+    const m = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: 0.5 }); flap(m, 1.6, 17);   // (unpainted canvas is clear: the wing shape)
+    const im = new THREE.InstancedMesh(g, m, NBF); im.frustumCulled = false; im.visible = false; scene.add(im);
+    const COLS = [[0.2, 0.45, 1.0], [1.0, 0.5, 0.08], [1.0, 0.85, 0.2], [0.95, 0.95, 0.9], [0.55, 0.9, 0.35]];
+    for (let i = 0; i < NBF; i++) { const c = COLS[i % COLS.length]; im.setColorAt(i, col.setRGB(c[0], c[1], c[2])); }
+    const bf = Array.from({ length: NBF }, () => ({ x: 0, z: 0, ox: 0, oz: 0, ph: Math.random() * 6.28, f: rnd(0.3, 0.6), set: false }));
+    A.kinds.bfly = { im, bf };
+  }
+  // ---- fireflies (GPU)
+  {
+    const N = LOW > 1 ? 70 : 140, box = 34, sd = new Float32Array(N * 4);
+    for (let i = 0; i < N * 4; i++) sd[i] = Math.random();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 3), 3)); g.setAttribute('sd', new THREE.Float32BufferAttribute(sd, 4));
+    const u = { time: tm, box: { value: box }, base: { value: 0 }, k: { value: 0 }, cam: { value: new THREE.Vector3() } };
+    const pts = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: AVS_FF, fragmentShader: AFS_FF, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 6; scene.add(pts);
+    A.kinds.ff = { pts, u };
+  }
+  // ---- dust devils (GPU, up to two at a time)
+  {
+    const N = LOW > 1 ? 260 : 520, sd = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) { sd[i * 4] = Math.random(); sd[i * 4 + 1] = Math.random(); sd[i * 4 + 2] = i % 2; sd[i * 4 + 3] = Math.random(); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 3), 3)); g.setAttribute('sd', new THREE.Float32BufferAttribute(sd, 4));
+    const u = { time: tm, light: { value: 1 }, cam: { value: new THREE.Vector3() }, dv: { value: [new THREE.Vector4(), new THREE.Vector4()] } };
+    const pts = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: AVS_DD, fragmentShader: AFS_DD, transparent: true, depthWrite: false, fog: false }));
+    pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 6; scene.add(pts);
+    A.kinds.dd = { pts, u, d: [{ t: -1 }, { t: -rnd(10, 30) }] };
+  }
+  // ---- wind-blown newspaper: a printed, slightly curled sheet tumbling down the street on the gusts
+  const NP = LOW > 1 ? 6 : 10;
+  {
+    const g = new THREE.PlaneGeometry(0.38, 0.29, 4, 1); g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.pow(p.getX(i) / 0.19, 2) * 0.025); g.computeVertexNormals();
+    const tex = canvasTex(256, 192, (c, w, h) => {
+      c.fillStyle = '#e4ddcb'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#2a2724'; c.fillRect(10, 8, w - 20, 16);   // headline
+      c.fillStyle = '#7d7468'; c.fillRect(10, 32, 110, 70);     // a photo
+      c.fillStyle = 'rgba(40,36,32,0.55)';
+      for (let col2 = 0; col2 < 4; col2++) for (let y = col2 < 2 ? 110 : 32; y < h - 8; y += 5) { const x0 = 10 + col2 * 60; c.fillRect(x0, y, 52 - (Math.random() < 0.15 ? 20 : 0), 2); }
+      c.fillStyle = 'rgba(120,100,60,0.18)'; c.beginPath(); c.arc(w * 0.7, h * 0.7, 30, 0, 7); c.fill();   // a water stain
+    });
+    const m = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+    const im = new THREE.InstancedMesh(g, m, NP); im.frustumCulled = false; im.visible = false; im.receiveShadow = true; scene.add(im);
+    const sh = Array.from({ length: NP }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), w: new THREE.Vector3(), set: false, air: 0 }));
+    A.kinds.paper = { im, sh };
+  }
+  const hide = () => { for (const k of ['birds', 'bfly', 'paper']) A.kinds[k].im.visible = false; A.kinds.ff.pts.visible = false; A.kinds.dd.pts.visible = false; };
+  // o: { W, G, cam, k (rain), night, house, gust, sk (sandstorm) }
+  A.update = (dt, t, o) => {
+    const { W, G, cam } = o;
+    if (!W || (G && G.state === 'title' && !W.mapId)) { hide(); return; }
+    tm.value = t;
+    const map = W.mapId || 'maple', day = Math.min(1, W.daylight ?? 1), inside = !!o.house || (G && G.insideK > 0.5);
+    let gy = 0; try { gy = W.groundY ? W.groundY(cam.x, cam.z) || 0 : 0; } catch (e) { gy = 0; }
+    const ground = (x, z) => { try { return W.groundY ? W.groundY(x, z) || 0 : 0; } catch (e) { return gy; } };
+    // birds
+    {
+      const B = A.kinds.birds, on = day > 0.3 && o.k < 0.45 && o.sk < 0.2;
+      B.im.visible = on;
+      if (on) {
+        const kind = map === 'stadium' ? 'gull' : map === 'desert' ? 'vulture' : 'crow';
+        if (B.kind !== kind) { B.kind = kind; for (let i = 0; i < NB; i++) B.im.setColorAt(i, kind === 'gull' ? col.setRGB(1, 1, 1) : kind === 'vulture' ? col.setRGB(0.26, 0.2, 0.16) : col.setRGB(0.16, 0.16, 0.18)); B.im.instanceColor.needsUpdate = true; for (const f of B.flocks) f.set = false; }
+        const sc = kind === 'vulture' ? 2.6 : kind === 'gull' ? 1.5 : 1.1;
+        for (const f of B.flocks) {
+          if (!f.set || Math.hypot(f.x - cam.x, f.z - cam.z) > 160) {   // a new flock somewhere you can see it
+            const a = Math.random() * 6.28, d = rnd(30, 90); f.x = cam.x + Math.cos(a) * d; f.z = cam.z + Math.sin(a) * d; f.y = gy + (kind === 'vulture' ? rnd(45, 70) : rnd(18, 40)); f.set = true;
+            const h = Math.random() * 6.28; f.vx = Math.cos(h) * rnd(2, 5); f.vz = Math.sin(h) * rnd(2, 5);
+          }
+          f.a += f.w * dt * (kind === 'vulture' ? 0.6 : 1); f.x += f.vx * dt * 0.4; f.z += f.vz * dt * 0.4;
+        }
+        for (let i = 0; i < NB; i++) {
+          const b = B.birds[i], f = B.flocks[b.f], a = f.a * b.sp + b.ph * (kind === 'vulture' ? 1 : 0.25), r = f.r + b.dr;
+          const x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r, y = f.y + b.dy + Math.sin(t * 0.5 + b.ph) * 1.2;
+          const yaw = Math.atan2(-Math.sin(a) * Math.sign(f.w), Math.cos(a) * Math.sign(f.w));
+          E.set(0, yaw, -Math.sign(f.w) * 0.35, 'YXZ'); Q.setFromEuler(E);
+          B.im.setMatrixAt(i, M.compose(V.set(x, y, z), Q, S.setScalar(sc)));
+        }
+        B.im.instanceMatrix.needsUpdate = true;
+      }
+    }
+    // butterflies (jungle, by day)
+    {
+      const F = A.kinds.bfly, on = map === 'jungle' && day > 0.45 && o.k < 0.3 && !inside;
+      F.im.visible = on;
+      if (on) {
+        for (let i = 0; i < NBF; i++) {
+          const b = F.bf[i];
+          if (!b.set || Math.hypot(b.ox - cam.x, b.oz - cam.z) > 22) { const a = Math.random() * 6.28, d = rnd(3, 16); b.ox = cam.x + Math.cos(a) * d; b.oz = cam.z + Math.sin(a) * d; b.gy = ground(b.ox, b.oz); b.set = true; }
+          const tt = t * b.f + b.ph, x = b.ox + Math.sin(tt) * 2.2 + Math.sin(tt * 2.7) * 0.6, z = b.oz + Math.cos(tt * 0.8) * 2.0, y = b.gy + 0.7 + Math.sin(tt * 1.9) * 0.4 + Math.abs(Math.sin(t * 3.1 + b.ph)) * 0.15;
+          const yaw = Math.atan2(Math.cos(tt) * 2.2, -Math.sin(tt * 0.8) * 1.6);
+          E.set(0.35, yaw, 0, 'YXZ'); Q.setFromEuler(E);
+          F.im.setMatrixAt(i, M.compose(V.set(x, y, z), Q, S.setScalar(1.2)));
+        }
+        F.im.instanceMatrix.needsUpdate = true;
+      }
+    }
+    // fireflies (jungle, at night)
+    {
+      const F = A.kinds.ff, k = map === 'jungle' && !inside ? (1 - Math.min(1, day / 0.35)) * (1 - Math.min(1, o.k * 2)) : 0;
+      F.pts.visible = k > 0.02;
+      if (F.pts.visible) { F.u.k.value = k; F.u.cam.value.copy(cam); F.u.base.value = gy; }
+    }
+    // dust devils (desert, the hot middle of the day, never inside a sandstorm)
+    {
+      const D = A.kinds.dd, on = map === 'desert' && G && G.hour > 9.5 && G.hour < 18 && o.sk < 0.1;
+      let any = false;
+      for (let j = 0; j < 2; j++) {
+        const d = D.d[j], v = D.u.dv.value[j];
+        if (!on) { v.w = 0; continue; }
+        if (d.t < 0) { d.t += dt; if (d.t >= 0) { const a = Math.random() * 6.28, dist = rnd(35, 90); d.x = cam.x + Math.cos(a) * dist; d.z = cam.z + Math.sin(a) * dist; d.life = rnd(22, 45); d.hx = rnd(-1, 1); d.hz = rnd(-1, 1); } else { v.w = 0; continue; } }
+        d.t += dt; d.x += (d.hx * 2.2 + Math.sin(t * 0.3 + j) * 1.5) * dt; d.z += (d.hz * 2.2 + Math.cos(t * 0.23 + j * 2) * 1.5) * dt;
+        const k = smooth(0, 4, d.t) * (1 - smooth(d.life - 5, d.life, d.t));
+        if (d.t > d.life) { d.t = -rnd(8, 40); v.w = 0; continue; }
+        v.set(d.x, ground(d.x, d.z), d.z, k); any = true;
+      }
+      D.pts.visible = any;
+      if (any) { D.u.cam.value.copy(cam); D.u.light.value = 0.35 + 0.75 * day; }
+    }
+    // newspaper (Maple and the stadium)
+    {
+      const P = A.kinds.paper, on = (map === 'maple' || map === 'stadium') && !inside;
+      P.im.visible = on;
+      if (on) {
+        const wa = t * 0.02 + 0.7, gu = o.gust, wx = Math.cos(wa) * (1.2 + gu * 4.5) * (1 - o.k * 0.7), wz = Math.sin(wa) * (1.2 + gu * 4.5) * (1 - o.k * 0.7);
+        for (let i = 0; i < NP; i++) {
+          const s = P.sh[i], dx = s.p.x - cam.x, dz = s.p.z - cam.z;
+          if (!s.set || dx * dx + dz * dz > 30 * 30) {   // a new sheet, upwind of you, so it blows past
+            const a = Math.atan2(-wz, -wx) + rnd(-1.2, 1.2), d = rnd(6, 26); s.p.set(cam.x + Math.cos(a) * d, 0, cam.z + Math.sin(a) * d); s.p.y = ground(s.p.x, s.p.z) + 0.01;
+            s.v.set(0, 0, 0); s.r.set(0, Math.random() * 6.28, 0); s.w.set(0, 0, 0); s.set = true; s.air = 0;
+          }
+          const gyy = ground(s.p.x, s.p.z), onG = s.p.y <= gyy + 0.02;
+          const lift = onG && gu > 0.62 && Math.random() < dt * 1.5 * (1 - o.k);   // a gust picks it up
+          if (lift) { s.v.y = rnd(1.2, 3.2); s.w.set(rnd(-6, 6), rnd(-3, 3), rnd(-6, 6)); s.air = 1; }
+          const drag = onG ? 1.8 : 1.1;
+          s.v.x += (wx * (onG ? 0.5 : 1) - s.v.x) * Math.min(1, drag * dt); s.v.z += (wz * (onG ? 0.5 : 1) - s.v.z) * Math.min(1, drag * dt);
+          if (!onG) { s.v.y -= 2.4 * dt; s.v.y *= 1 - Math.min(1, 1.2 * dt); }   // a sheet falls slowly, fluttering
+          s.p.addScaledVector(s.v, dt);
+          if (s.p.y <= gyy + 0.01) { s.p.y = gyy + 0.01; s.v.y = 0; s.r.x *= 1 - Math.min(1, 6 * dt); s.r.z *= 1 - Math.min(1, 6 * dt); s.w.multiplyScalar(1 - Math.min(1, 4 * dt)); if (onG && Math.hypot(s.v.x, s.v.z) > 0.5) s.r.y += (Math.sin(t * 3 + i) * 0.6) * dt; }   // flat on the ground, skidding along
+          else s.r.addScaledVector(s.w, dt);
+          E.set(s.r.x, s.r.y, s.r.z, 'YXZ'); Q.setFromEuler(E);
+          P.im.setMatrixAt(i, M.compose(V.copy(s.p), Q, S.setScalar(1)));
+        }
+        P.im.instanceMatrix.needsUpdate = true;
+      }
+    }
+  };
+  return A;
 }

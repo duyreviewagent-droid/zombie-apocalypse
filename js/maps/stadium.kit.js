@@ -156,10 +156,13 @@ export function signTex(lines, bg = '#1a2a4a', fg = '#ffffff', w = 512, h = 128)
 }
 
 // all the signs on one canvas (one material, one draw call per chunk): atlas.add(lines, bg, fg, aspect) → uv rect
-export function signAtlas(N = 2048) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
-  g.fillStyle = '#222'; g.fillRect(0, 0, N, N);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+export function signAtlas(px = 2048) {
+  // [fix100] the layout is always 2048 units square (the same capacity); a smaller canvas (phones: 1024) just draws it
+  // scaled down. capOK: never bigger than 2048, never under 512
+  const N = 2048, PX = Math.max(512, Math.min(2048, px | 0 || 2048)), SC = PX / N;
+  const cv = document.createElement('canvas'); cv.width = cv.height = PX; const g = cv.getContext('2d');
+  g.setTransform(SC, 0, 0, SC, 0, 0); g.fillStyle = '#222'; g.fillRect(0, 0, N, N);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = PX < N ? 1 : 8;
   let x = 0, y = 0, rowH = 0, full = false;
   const seen = new Map();   // (the same sign twice — every TOILETS, both trucks' liveries — shares one slot)
   function add(lines, bg = '#1a2a4a', fg = '#ffffff', aspect = 4) {

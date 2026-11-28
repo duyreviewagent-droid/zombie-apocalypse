@@ -14,7 +14,7 @@ const APP_ID = 'zombie-apocalypse-game-v1';
 const NOSTR = ['wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.nostr.net', 'wss://nostr.sathoarder.com', 'wss://relay.snort.social', 'wss://relay.damus.io'];
 const TRACKERS = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev'];
 const MAX = 4, NAME_MAX = 30;   // players in a room; characters in a name
-const JOIN_WAIT = 25000, REJOIN_WAIT = 50000;   // ms to find the host (a rejoin after a reload waits longer)
+const JOIN_WAIT = 12000, REJOIN_WAIT = 30000;   // [fix100] shorter (net.js retries a join once)   // ms to find the host (a rejoin after a reload waits longer)
 // When is somebody really gone? Phones and iPads pause a page that isn't on screen, Wi-Fi hiccups, a slow device
 // freezes for a few seconds loading the map — none of that is "leaving". So:
 //  - a closed connection only counts after AWAY_KEEP with no way back (Trystero reconnects by itself meanwhile, and
@@ -265,7 +265,7 @@ export class P2PSocket {
     if (p.id === R.hostId && R.joined) {   // the host is gone: the lowest id left takes over (everyone works it out the same)
       const ids = [this.id, ...[...R.peers.values()].filter(q => q.ok).map(q => q.id)];
       this._setHost(Math.min(...ids));
-      if (R.hostId === this.id) this._emit({ t: 'chat', from: 0, name: '', text: 'The host left — you are the host now.', ts: now() });
+      // [fix100] one host notice: net.js toasts the 'host' change
     }
   }
   _heartbeat() {

@@ -167,6 +167,45 @@ function cctvTex() {   // a wall of CCTV monitors: grainy grey camera views with
   }, null);
 }
 // stencilled signs: block letters on painted steel / concrete
+// [fix100] a 2 m run of book spines standing on a shelf (0.36 m tall): varied widths and heights, title bands, a gap
+// or a lying stack now and then, the dark back of the bookcase behind
+function booksTex() {
+  const r = rng(77), pal = [[120, 30, 28], [30, 50, 90], [40, 70, 48], [150, 120, 70], [70, 40, 60], [180, 170, 150], [30, 30, 32], [130, 80, 40], [90, 100, 110]];
+  return cv(1024, 192, (g, w, h) => {
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#0c0907'); bg.addColorStop(1, '#2a2018'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    let x = 2;
+    while (x < w - 6) {
+      if (r() < 0.05) { x += 14 + r() * 30; continue; }
+      if (r() < 0.04) { const sw = 70 + r() * 30; for (let k = 0; k < 4; k++) { const c = pal[(r() * pal.length) | 0]; g.fillStyle = rgba(c, 0.8 + r() * 0.4); g.fillRect(x, h - (k + 1) * 14, sw - k * 4, 13); } x += sw + 3; continue; }
+      const bw = 9 + r() * 16, bh = h * (0.6 + r() * 0.34), c = pal[(r() * pal.length) | 0], k = 0.75 + r() * 0.45;
+      g.fillStyle = rgba(c, k); g.fillRect(x, h - bh, bw, bh);
+      g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x + 1, h - bh, 2, bh); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + bw - 2, h - bh, 2, bh);
+      g.fillStyle = r() < 0.5 ? 'rgba(220,190,110,0.85)' : 'rgba(240,236,220,0.7)'; g.fillRect(x + 2, h - bh + bh * 0.12, bw - 4, 3); g.fillRect(x + 2, h - bh * 0.22, bw - 4, 3);
+      for (let q = 0; q < 4; q++) g.fillRect(x + bw * 0.35, h - bh + bh * (0.25 + q * 0.09), bw * 0.3, 2);
+      x += bw + 1;
+    }
+  }, null);
+}
+// [fix100] a snapshot taped to a cell wall: white border, sky, a horizon, a couple of people, faded
+function photoTex(seed) {
+  const r = rng(seed);
+  return cv(128, 160, (g, w, h) => {
+    g.fillStyle = '#efece2'; g.fillRect(0, 0, w, h);
+    const sky = g.createLinearGradient(0, 8, 0, 110); sky.addColorStop(0, r() < 0.5 ? '#6a9ad0' : '#d89a70'); sky.addColorStop(1, '#d8e0e0'); g.fillStyle = sky; g.fillRect(8, 8, w - 16, 104);
+    g.fillStyle = r() < 0.5 ? '#5a7a48' : '#b8a888'; g.fillRect(8, 78, w - 16, 34);
+    const n = 1 + ((r() * 3) | 0);
+    for (let i = 0; i < n; i++) { const px = 30 + i * 30 + r() * 10, c = ['#c84a3a', '#3a5a9a', '#e8c050', '#4a4a4a'][(r() * 4) | 0];
+      g.fillStyle = c; g.beginPath(); g.ellipse(px, 92, 10, 22, 0, 0, 7); g.fill(); g.fillStyle = '#c89a78'; g.beginPath(); g.arc(px, 62, 8, 0, 7); g.fill(); g.fillStyle = '#3a2a1a'; g.fillRect(px - 8, 52, 16, 6); }
+    g.fillStyle = 'rgba(200,170,90,0.18)'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#2a2a2a'; g.font = 'italic 13px Georgia, serif'; g.textAlign = 'center'; g.fillText(['love you', 'summer 09', 'come home', 'Mom & Dee'][(r() * 4) | 0], w / 2, 136);
+    g.fillStyle = 'rgba(240,240,220,0.55)'; g.fillRect(w / 2 - 20, 0, 40, 10);
+  }, null);
+}
+// [fix100] wired glass: a fine steel mesh (alpha-tested, no blending) laid over a window
+function wireTex() {
+  const t = cv(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#ffffff'; for (let i = 0; i < 8; i++) { g.fillRect(i * 16, 0, 2, h); g.fillRect(0, i * 16, w, 2); } });
+  t.repeat.set(8, 6.5); return t;
+}
 export function stencil(lines, bg, fg, w = 512, h = 192, size = 84) {
   const r = rng(lines.join('').length * 7 + 3);
   return cv(w, h, (g) => {
@@ -297,6 +336,15 @@ export function prisonMats(K) {
   add('pBlood', std({ map: bloodSmearTex(), transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 1);
   add('pTile', std({ map: (() => { const t = cv(256, 256, (g, w, h) => { g.fillStyle = '#d8dcd8'; g.fillRect(0, 0, w, h); g.fillStyle = '#a8aca8'; for (let i = 0; i <= 8; i++) { g.fillRect(i * 32 - 1, 0, 2, h); g.fillRect(0, i * 32 - 1, w, 2); } const r = rng(4); speck(g, w, h, 800, ['rgba(0,0,0,0.08)'], r, 2); }); return t; })(), roughness: 0.3 }), 1.6);   // shower / kitchen wall tile
   add('pWoodDesk', M.darkWood || std({ color: 0x6a4a30, roughness: 0.5 }), 1);
+  // [fix100] designed bits: book spines on a shelf, canvas laundry baskets, snapshots taped up, wired glass, the
+  // ceiling fill pool (indoors at night), the transport bus livery, the safe's maker plate
+  add('pBooks', std({ map: booksTex(), roughness: 0.8 }), 1);
+  add('pCanvas', std({ map: woolTex([170, 162, 140], 31), roughness: 1 }), 1);
+  add('pPhoto0', std({ map: photoTex(41), roughness: 0.4 }), 1); add('pPhoto1', std({ map: photoTex(57), roughness: 0.4 }), 1);
+  add('pWire', std({ map: wireTex(), color: 0x9a9ea2, alphaTest: 0.5, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.45 }), 1);
+  add('pPoolC', poolMat(0xe4ecff, false), 1);
+  add('sBus', std({ map: stencil(['DEPT. OF CORRECTIONS'], '#f2f2ee', '#1a3a8a', 1024, 96, 72), roughness: 0.5 }), 1);
+  add('sSafe', std({ map: stencil(['HALLORAN', 'SAFE & VAULT CO.'], '#1a1a1a', '#d8b860', 256, 128, 54), roughness: 0.4, metalness: 0.5 }), 1);
   add('pFelt', std({ color: 0x2a4a3a, roughness: 1 }), 1);
   add('pCopper', std({ color: 0x7a7c78, roughness: 0.6, metalness: 0.5 }), 1);
   add('pWater', std({ color: 0x23302c, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.88 }), 1);
@@ -336,7 +384,7 @@ export function geos() {
   G = {};
   // razor wire: a concertina coil, 2 m long, 0.9 m across, ~14 loops (a thin tube round a helix)
   {
-    const pts = [], L = 2, R = 0.42, n = 14, N = 240;
+    const pts = [], L = 2, R = 0.42, n = 14, N = 120;   // [fix100] 120 segments (was 240)
     for (let i = 0; i <= N; i++) { const t = i / N, a = t * n * Math.PI * 2; pts.push(new THREE.Vector3(-L / 2 + t * L + Math.sin(a) * 0.05, R + Math.sin(a) * R, Math.cos(a) * R)); }
     const curve = new THREE.CatmullRomCurve3(pts), tube = new THREE.TubeGeometry(curve, N, 0.012, 3, false).toNonIndexed();
     // [prison-real] the razor blades: a flat, pointed barb clipped to the ribbon every ~30 cm, alternating sides,
@@ -366,6 +414,7 @@ export function geos() {
   G.ring = new THREE.TorusGeometry(0.23, 0.012, 6, 20).rotateX(Math.PI / 2);
   G.oct = new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0).rotateY(Math.PI / 8);
   G.ball = new THREE.SphereGeometry(1, 12, 8);
+  G.pillow = new THREE.SphereGeometry(1, 10, 6);   // [fix100] a plump pillow (instanced, scaled flat)
   G.cone = new THREE.ConeGeometry(1, 1, 12).translate(0, 0.5, 0);
   G.plane = new THREE.PlaneGeometry(1, 1);   // uv 0..1 (signs, decals: K.box tiles its uvs by world position)
   return G;
@@ -387,8 +436,11 @@ export function bunk(K, x, y, z, yaw, two = true, mess = 0) {
     K.box(cx, y + by + 0.05, cz, L / 2 - 0.04, y + by + 0.15, Wd / 2 - 0.04, yaw, 'pMat');    // mattress
     const fold = mess ? 0.2 + (mess % 3) * 0.2 : 0.55;
     const [bx, bz] = P(-L / 2 + fold * L / 2 + 0.06, 0);
-    K.box(bx, y + by + 0.15, bz, fold * L / 2, y + by + 0.19, Wd / 2 - 0.02, yaw, 'pWool');   // blanket (folded back)
-    const [qx, qz] = P(L / 2 - 0.25, 0); K.box(qx, y + by + 0.15, qz, 0.18, y + by + 0.25, 0.26, yaw, 'white');   // pillow
+    K.box(bx, y + by + 0.15, bz, fold * L / 2, y + by + 0.175, Wd / 2 - 0.02, yaw, 'pWool');   // blanket (folded back)
+    { const fe = -L / 2 + 0.06 + fold * L, g = geos(), [tx, tz] = P(fe - fold * L / 4, 0), [rx, rz] = P(fe, -(Wd / 2 - 0.03));   // [fix100] its folded-over layer and the soft rolled edge
+      K.box(tx, y + by + 0.175, tz, fold * L / 4, y + by + 0.2, Wd / 2 - 0.03, yaw, 'pWool');
+      K.inst(g.pipe, K.MAT.pWool, K.mat4(rx, y + by + 0.1875, rz, yaw, 0.026, Wd - 0.06, 0.026, Math.PI / 2, 0), false); }
+    { const [qx, qz] = P(L / 2 - 0.25, 0); K.inst(geos().pillow, K.MAT.pSheet, K.mat4(qx, y + by + 0.2, qz, yaw, 0.17, 0.055, 0.27), false); }   // [fix100] a rounded pillow
   }
   return P;
 }
@@ -523,7 +575,7 @@ export function hospitalBed(K, x, z, yaw, mess = false) {
   for (const lz of [-0.47, 0.47]) { const [rx, rz] = P(0.2, lz); K.box(rx, 0.78, rz, 0.55, 0.82, 0.012, yaw, 'chrome'); for (const lx of [-0.3, 0.2, 0.7]) { const [qx, qz] = P(lx, lz); K.box(qx, 0.72, qz, 0.01, 0.8, 0.01, yaw, 'chrome'); } }
   const [ix, iz] = P(0.8, 0.6); K.xadd(g.pipe, K.MAT.chrome, K.mat4(ix, 0, iz, 0, 0.012, 1.9, 0.012)); K.box(ix, 1.75, iz, 0.06, 1.93, 0.02, yaw, 'frosted');
   K.xadd(g.pipe, K.MAT.darkMetal || K.MAT.black, K.mat4(ix, 0.02, iz, 0, 0.2, 0.03, 0.2));
-  const [qx, qz] = P(0.72, 0); K.box(qx, 0.72, qz, 0.2, 0.84, 0.3, yaw, 'white');
+  { const [qx, qz] = P(0.72, 0); K.inst(g.pillow, K.MAT.pSheet, K.mat4(qx, 0.78, qz, yaw, 0.2, 0.065, 0.32), false); }   // [fix100] a rounded pillow
   K.solid(x, z, 1.0, 0.47, yaw, 0.82, 'metal', 0, { vault: true });
 }
 // a front-loading industrial washer / dryer: a designed front, a chrome porthole ring, the door glass
@@ -574,11 +626,24 @@ export function desk(K, x, z, yaw, mat = 'pWoodDesk') {
   { const [qx, qz] = P(0.3, 0.1); K.box(qx, 0.76, qz, 0.03, 0.785, 0.05, yaw, 'black'); }
   const [ax, az] = P(0.5, 0.05); K.box(ax, 0.76, az, 0.12, 0.8, 0.16, yaw, 'white');
   { const [cx2, cz2] = P(-0.5, 0.1); K.xadd(g.pipe, K.MAT.white, K.mat4(cx2, 0.76, cz2, 0, 0.04, 0.1, 0.04), false); }   // a mug
-  const [cx, cz] = P(0, 0.75); K.box(cx, 0.42, cz, 0.24, 0.5, 0.24, yaw, 'black'); K.box(cx, 0, cz, 0.03, 0.42, 0.03, yaw, 'chrome');
-  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; K.box(cx + Math.cos(a) * 0.15, 0.02, cz + Math.sin(a) * 0.15, 0.13, 0.05, 0.02, -a, 'black'); }   // the five-star base
-  const [bx, bz] = P(0, 0.98); K.box(bx, 0.5, bz, 0.22, 1.05, 0.03, yaw, 'black');
+  { const [cx, cz] = P(0, 0.75); officeChair(K, cx, cz, yaw); }   // [fix100] a real office chair
   K.solid(x, z, 0.8, 0.4, yaw, 0.76, 'wood', 0, { vault: true });
   { const [sx, sz] = P(0, 0.76); K.solid(sx, sz, 0.25, 0.25, yaw, 1.05, 'wood', 0); }   // the chair (you don't walk through it)
+}
+// [fix100] an office chair facing local −z: a five-star base on casters, a gas lift, a padded seat and back, armrests
+// (big: the warden's high-backed leather chair with a headrest)
+export function officeChair(K, x, z, yaw, y = 0, big = false) {
+  const P = frame(x, z, yaw), g = geos(), M = K.MAT, k = big ? 1.15 : 1, up = M.black;
+  for (let i = 0; i < 5; i++) { const a = yaw + i / 5 * Math.PI * 2, ex = x + Math.sin(a) * 0.28 * k, ez = z + Math.cos(a) * 0.28 * k;
+    K.box((x + ex) / 2, y + 0.05, (z + ez) / 2, 0.02, y + 0.09, 0.14 * k, a, 'darkMetal'); K.inst(g.ball, up, K.mat4(ex, y + 0.03, ez, 0, 0.032, 0.03, 0.032), false); }
+  K.xadd(g.pipe, M.darkMetal, K.mat4(x, y + 0.08, z, 0, 0.045, 0.12, 0.045)); K.xadd(g.pipe, M.chrome, K.mat4(x, y + 0.2, z, 0, 0.022, 0.22, 0.022));
+  K.box(x, y + 0.41, z, 0.16 * k, y + 0.44, 0.16 * k, yaw, 'darkMetal');
+  K.xadd(g.pillow, up, K.mat4(x, y + 0.47, z, yaw, 0.25 * k, 0.055, 0.24 * k));   // the seat cushion
+  { const [sx, sz] = P(0, 0.2 * k); K.box(sx, y + 0.42, sz, 0.03, y + 0.62, 0.02, yaw, 'darkMetal'); }   // the back's spine
+  const bh = big ? 0.36 : 0.24, by = y + 0.52 + bh;
+  { const [bx, bz] = P(0, 0.23 * k); K.xadd(g.pillow, up, K.mat4(bx, by, bz, yaw, 0.22 * k, bh, 0.05, 0.12, 0)); }
+  if (big) { const [hx, hz] = P(0, 0.3); K.xadd(g.pillow, up, K.mat4(hx, by + bh + 0.08, hz, yaw, 0.14, 0.09, 0.045, 0.12, 0)); }
+  for (const sd of [-1, 1]) { const [ax, az] = P(sd * 0.24 * k, 0.02); K.box(ax, y + 0.44, az, 0.015, y + 0.64, 0.02, yaw, 'darkMetal'); K.box(ax, y + 0.64, az, 0.03, y + 0.67, 0.13, yaw, 'black'); }
 }
 // a row of grey steel lockers along local x (n doors: louvres, number plates, latches)
 export function lockers(K, x, z, yaw, n = 6) {

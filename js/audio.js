@@ -46,6 +46,8 @@ export function init() {
   if (ctx.state === 'suspended') ctx.resume();
   const wake = () => { if (ctx.state !== 'running') ctx.resume(); };
   addEventListener('keydown', wake); addEventListener('pointerdown', wake);
+  addEventListener('touchend', wake); addEventListener('click', wake);   // [fix100] iOS only unlocks audio on touchend/click
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* [fix100] older Safari */ }   // [fix100] play with the iPhone's silent switch on
   master = ctx.createGain(); master.gain.value = 0.95;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.3;
   const makeup = ctx.createGain(); makeup.gain.value = 1.7;
@@ -392,11 +394,11 @@ function loadReal() {
     // load in order of need: the dead and the guns, then hits/bodies/doors/fire, then voices; the long beds only used by
     // the TV bulletin, the stadium and the market crowd (v_news/v_murmur/v_crowd/v_radio, the biggest files) come last,
     // so the fight sounds are decoded first. (Every map plays the TV/market scenes, so nothing is skipped per map.)
-    const tier = c => /^(z_|gun_)/.test(c) ? 0 : /^(v_news|v_murmur|v_crowd|v_radio)$/.test(c) ? 3 : /^v_/.test(c) ? 2 : 1;
-    all.sort((a, b) => tier(a[0]) - tier(b[0]));
-    let i = 0;
-    const next = () => { if (i >= all.length) { realReady = true; return; } const [cat, n] = all[i++]; fetchRetry(`sounds/r/${n}.mp3`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)).then(buf => { if (/^(v_|z_)/.test(cat)) buf.env = envOf(buf); (R[cat] ||= []).push(buf); }).catch(() => { }).finally(next); };
-    for (let k = 0; k < 6; k++) next();
+    const tier = c => /^(z_|gun_)/.test(c) ? 0 : /^(v_news|v_murmur|v_crowd|v_radio|mus_)/.test(c) ? 3 : /^v_/.test(c) ? 2 : 1;   // [fix100] mus_ stems last
+    all.sort((a, b) => tier(a[0]) - tier(b[0]) || (a[0][0] === 'z' ? 0 : 1) - (b[0][0] === 'z' ? 0 : 1));   // [fix100] the dead before the guns
+    let i = 0; const n0 = all.filter(a => tier(a[0]) === 0).length;   // [fix100] tier 0 all at once, the rest 6 at a time
+    const next = () => { if (i >= all.length) { realReady = true; musicStems(); return; } const [cat, n] = all[i++]; fetchRetry(`sounds/r/${n}.mp3`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)).then(buf => { if (/^(v_|z_)/.test(cat)) buf.env = envOf(buf); (R[cat] ||= []).push(buf); }).catch(() => { }).finally(next); };
+    for (let k = 0; k < Math.max(6, Math.min(12, n0)); k++) next();   // [fix100]
   }).catch(e => console.log('no recorded sounds', e));
 }
 const lastPick = {}; let rsLastBuf = null, rsLastRate = 1;
@@ -596,15 +598,25 @@ export function zombie(kind, pos, pitch = 1, rate = 1.075) {   // rate: the Deat
   const REAL = { groan: ['z_moan', 0.9, 0.95], moan: ['z_moan', 0.8, 0.88], growl: ['z_growl', 1.0, 1], alert: ['z_yell', 1.0, 0.95], scream: ['z_yell', 1.15, 1.12], hurt: ['z_growl', 0.9, 1.12], die: ['z_death', 1.0, 0.95], bite: ['z_growl', 1.2, 1] };
   if (REAL[kind] && hasReal(REAL[kind][0])) {
     const [cat, g, prate] = REAL[kind];
-    const dd = rs(cat, { pos, gain: g * (pitch < 1 ? 1.25 : 1), rate: prate * pitch, vary: 0.1, delay, ref: 2.5, roll: 1.1, room });
+    const dd = rs(cat, { pos, gain: g * (pitch < 1 ? 1.25 : 1), rate: prate * pitch, vary: kind === 'die' ? 0.16 : 0.1, delay, ref: 2.5, roll: 1.1, room });   // [fix100] die: wider pitch spread
     voices.push(nw + delay + dd); lastDelay = delay; lastEnv = rsLastBuf && rsLastBuf.env ? envSlice(rsLastBuf.env, 0, rsLastRate) : null;
     if (kind === 'bite') { rs('hit_bone', { pos, gain: 0.9, delay: delay + 0.12 }); rs('squish', { pos, gain: 0.8, delay: delay + 0.1 }); }
     // [realism] no two the same: a moan sometimes trails off into a wet rattle in the throat (a growl, slowed and quiet)
     if ((kind === 'groan' || kind === 'moan') && d < 30 && Math.random() < 0.35) rs('z_growl', { pos, gain: 0.45, rate: 0.72 * pitch, vary: 0.06, delay: delay + dd * 0.82, ref: 2.5, roll: 1.1, room, lp: 2200 });
-    if (kind === 'die') rs('bodyfall', { pos, gain: 0.7, delay: delay + DEATH_HIT / rate, ref: 3 });   // the body hits the floor when the hips do (rate = its Death_D rate)
+    if (kind === 'die') {   // [fix100] more death variation: a choke before, a wet rattle after, or a last gasp of a yell
+      const v = Math.random();
+      if (v < 0.3) rs('z_growl', { pos, gain: 0.5, rate: 0.82 * pitch, vary: 0.08, delay, dur: 0.35, ref: 2.5, room, lp: 3000 });
+      else if (v < 0.6) rs('z_moan', { pos, gain: 0.4, rate: 0.66 * pitch, vary: 0.06, delay: delay + dd * 0.75, dur: 1.1, offset: 0.3, ref: 2.5, room, lp: 1800 });
+      else if (v < 0.8 && hasReal('z_yell')) rs('z_yell', { pos, gain: 0.45, rate: 0.7 * pitch, vary: 0.08, delay: delay + 0.05, dur: 0.5, offset: 0.2, ref: 2.5, room, lp: 2400 });
+      if (d < 20 && Math.random() < 0.4) gurgle(nw + delay + dd * 0.6, pos, 0.35);
+      rs('bodyfall', { pos, gain: 0.7, delay: delay + DEATH_HIT / rate, ref: 3 });
+    }   // the body hits the floor when the hips do (rate = its Death_D rate)
     return dd + delay;
   }
-  let D = 0; const dur = (a, b) => (D = r(a, b));
+  // [fix100] no synth zombie voice (it sounded fake): until the recordings load, a dying one still hits the floor, nothing else
+  if (kind === 'die') bodyFall(pos, 0.8, DEATH_HIT / rate);
+  lastDelay = delay; lastEnv = null; return 0;
+  let D = 0; const dur = (a, b) => (D = r(a, b));   // eslint-disable-line no-unreachable
   switch (kind) {
     case 'groan': zthroat(t, pos, { f0: r(85, 125), f1: r(60, 80), dur: dur(1.1, 2.4), vowel: Math.random() < 0.5 ? 'uh' : 'oo', vowel2: 'aa', gain: 0.38, rasp: 0.7 }); break;
     case 'moan': zthroat(t, pos, { f0: r(110, 150), f1: r(70, 95), dur: dur(1.8, 3.2), vowel: 'oo', vowel2: 'uh', gain: 0.32, rasp: 0.5, jitter: 0.05 }); break;
@@ -1149,26 +1161,30 @@ function loopBed(cat, pos, ref = 30) {   // a real recording looped (with its ow
   const g = ctx.createGain(); g.gain.value = 0; s.connect(g).connect(out(pos, sfxBus, 0, ref, 0.7)); s.start(ctx.currentTime + 0.05, Math.random() * s.buffer.duration);
   return { s, g };
 }
+// [fix100] fallbacks for sound sets with no recording yet: a far chapel bell strike, a fluorescent/mains hum
+function chapelBell(t, p, g) { const b = callBus(p, g, 80); for (const [f, a, dd] of [[392, 0.5, 4.5], [784, 0.3, 3.2], [933, 0.22, 2.6], [1175, 0.12, 1.8], [1568, 0.06, 1.1]]) tone(t, f, dd, a, 'sine', b, null, 0.002); const vs = ctx.createGain(); vs.gain.value = 0.6; b.connect(vs).connect(farVerb); }
+function fluoHum(t, dur) { const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012, t + 1); g.gain.setValueAtTime(0.012, t + dur - 1); g.gain.linearRampToValueAtTime(0, t + dur); g.connect(sfxBus); for (const [f, ty] of [[60, 'sine'], [120, 'triangle'], [180, 'sine']]) { const o = ctx.createOscillator(); o.type = ty; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + dur + 0.05); } }
 function mapAmb(set, t) {
   const calm = peace > 0.5, open = 1 - indoor * 0.75;
   if (set === 'desert') {   // dry wind (stronger, higher), a far dog, cicadas by day, a chapel bell at noon
     windG.gain.setTargetAtTime((0.2 + Math.sin(t * 0.17) * 0.08) * (1 - indoor * 0.7), t, 1.5);
     windF.frequency.setTargetAtTime(520 + Math.sin(t * 0.11) * 200, t, 1.5);
-    if (hasReal('cicada') && nightK < 0.4 && Math.random() < 0.15) rs('cicada', { pos: outPos(60, 140), gain: 0.25 * open, ref: 30, lp: 6000 });
-    const day = Math.floor(Date.now() / 3.6e6);
-    if (hasReal('bell') && hour >= 12 && hour < 12.1 && bellDay !== day) { bellDay = day; for (let i = 0; i < 12; i++) rs('bell', { pos: outPos(180, 260), gain: 0.45, delay: i * 2.6, ref: 80, vary: 0 }); }
+    if (hasReal('cicada') && nightK < 0.4 && Math.random() < 0.15) rs('cicada', { pos: outPos(60, 140), gain: 0.25 * open, ref: 30, lp: 6000 });   // (no recording: the synth cicada bed in living() covers it) [fix100]
+    const G = typeof window !== 'undefined' && window.ZA && window.ZA.G, gh = G && typeof G.hour === 'number' ? G.hour % 24 : hour, day = G && typeof G.day === 'number' ? G.day : Math.floor(Date.now() / 8.64e7);   // [fix100] the game clock
+    if (gh >= 12 && gh < 12.25 && bellDay !== day) { bellDay = day; const bp = outPos(180, 260); for (let i = 0; i < 12; i++) { if (hasReal('bell')) rs('bell', { pos: bp, gain: 0.45, delay: i * 2.6, ref: 80, vary: 0 }); else chapelBell(t + 0.05 + i * 2.6, bp, 0.5 * open); } }   // [fix100] synth bell fallback
   }
+  if (set === 'jungle' && !hasReal('insects') && Math.random() < 0.15) chirp(t + Math.random() * 0.3, { x: L.x + (Math.random() - 0.5) * 30, y: 3, z: L.z + (Math.random() - 0.5) * 30 }, 5200 + Math.random() * 1800, 6 + Math.floor(Math.random() * 6), 0.012 * open);   // [fix100] insect fallback
   if (set === 'jungle' && hasReal('insects') && Math.random() < 0.3) rs('insects', { pos: { x: L.x + (Math.random() - 0.5) * 40, y: 2, z: L.z + (Math.random() - 0.5) * 40 }, gain: 0.3 * open, ref: 15 });
   ambMapT -= 0.5; if (ambMapT > 0) return; ambMapT = 6 + Math.random() * 12;
   const k = Math.random();
-  if (set === 'desert') { if (k < 0.35 && hasReal('dog')) rs('dog', { pos: outPos(160, 280), gain: 0.4, lp: 1600, ref: 50 }); }
+  if (set === 'desert') { if (k < 0.35) { if (hasReal('dog')) rs('dog', { pos: outPos(160, 280), gain: 0.4, lp: 1600, ref: 50 }); else bark(t, outPos(160, 280), 0.3, Math.random() < 0.5); } }   // [fix100] synth bark fallback
   else if (set === 'jungle') { if (k < 0.6) for (let i = 0; i < 3; i++) chirp(t + i * 0.7 + Math.random() * 0.4, { x: L.x + (Math.random() - 0.5) * 60, y: 10, z: L.z + (Math.random() - 0.5) * 60 }, 1800 + Math.random() * 2600, 3 + Math.floor(Math.random() * 4), 0.025 * open); }
   else if (set === 'prison') {   // steel doors slamming somewhere in the blocks, echoing; a PA crackle; the river outside
     const p = { x: L.x + (Math.random() - 0.5) * 80, y: 2, z: L.z + (Math.random() - 0.5) * 80 };
     if (k < 0.45 && hasReal('door_bang')) rs('door_bang', { pos: p, gain: 0.55, lp: 2400, ref: 12, rate: 0.85, room: 0.6 });
     else if (k < 0.7 && hasReal('metal_hit')) rs('metal_hit', { pos: p, gain: 0.35, lp: 2000, ref: 12, rate: 0.8, room: 0.5 });
     else if (k < 0.85 && hasReal('v_radio')) paClip('v_radio', null, p);
-    if (hasReal('hum') && indoor > 0.5 && Math.random() < 0.5) rs('hum', { gain: 0.15, dur: 8 });
+    if (indoor > 0.5 && Math.random() < 0.5) { if (hasReal('hum')) rs('hum', { gain: 0.15, dur: 8 }); else fluoHum(t, 8); }   // [fix100] synth mains-hum fallback
   } else if (set === 'city') {   // the stadium: crowd beds while the match is on (see stadiumCrowd), traffic hiss far off otherwise
     if (!calm && k < 0.3 && hasReal('v_crowd')) rs('v_crowd', { pos: outPos(160, 260), gain: 0.35, lp: 1400, ref: 50 });
   }
@@ -1213,17 +1229,28 @@ let droneG, tenseG, chaseG, tenseOn = false, chaseOn = false, intensity = 0, int
 const PROG = [[38, [50, 53, 57]], [34, [46, 50, 53]], [36, [48, 51, 55]], [37, [49, 52, 56]]];   // Dm, Bb, Cm(!), C#dim-ish: never settles
 export function setIntensity(x) { intTarget = Math.max(0, Math.min(1, x)); }
 export function musicPlaying(on) { musicOn = on; }
+// [fix100] recorded music stems: when sounds/r/index.json lists mus_drone / mus_tense / mus_chase, each loops (in sync) into its
+// layer and that layer's synth goes quiet; with none listed nothing is fetched and the synth score plays as before
+let stems = null;
+function musicStems() {
+  if (stems || !droneG || !['mus_drone', 'mus_tense', 'mus_chase'].some(hasReal)) return;
+  stems = {}; const t0 = ctx.currentTime + 0.1;
+  for (const [cat, dest] of [['mus_drone', droneG], ['mus_tense', tenseG], ['mus_chase', chaseG]]) if (hasReal(cat)) { const s = ctx.createBufferSource(); s.buffer = R[cat][0]; s.loop = true; s.connect(dest); s.start(t0); stems[cat] = s; }
+  if (stems.mus_drone && synthDrone) synthDrone.gain.setTargetAtTime(0, ctx.currentTime, 1);
+}
+let synthDrone = null;
 function music() {
   droneG = ctx.createGain(); droneG.gain.value = 0; droneG.connect(musicBus);
   tenseG = ctx.createGain(); tenseG.gain.value = 0; tenseG.connect(musicBus);
   chaseG = ctx.createGain(); chaseG.gain.value = 0; chaseG.connect(musicBus);
+  synthDrone = ctx.createGain(); synthDrone.connect(droneG);   // [fix100] so a recorded drone stem can replace it
   // the drone never stops: two detuned saws through a slowly breathing filter
   for (const [m, det] of [[26, -7], [26, 6], [33, 3], [38, -4]]) {
     const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = det;
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220; f.Q.value = 2;
     const l = ctx.createOscillator(); l.frequency.value = 0.04 + Math.random() * 0.05; const lg = ctx.createGain(); lg.gain.value = 120; l.connect(lg).connect(f.frequency);
     const g = ctx.createGain(); g.gain.value = 0.03;
-    o.connect(f).connect(g).connect(droneG); o.start(); l.start();
+    o.connect(f).connect(g).connect(synthDrone); o.start(); l.start();   // [fix100]
   }
   // the tension tremolo: a high cluster, trembling
   for (const m of [74, 75, 81]) {
@@ -1246,6 +1273,7 @@ function music() {
     chaseG.gain.setTargetAtTime(cg, now, 0.35);
     while (nextT < now + 0.35) { sched(nextT, step16); nextT += SIX; step16++; }
   }, 90);
+  musicStems();   // [fix100] the recordings may have loaded before the music started
 }
 function sched(t, s) {
   const bar = Math.floor(s / 16), pos = s % 16, [root, ch] = PROG[Math.floor(bar / 2) % 4];
@@ -1332,8 +1360,8 @@ function peaceAmb(t) {
   peaceT -= 0.5; if (peaceT > 0) return; peaceT = 4 + Math.random() * 8;
   const k = Math.random();
   // (no dog or kids: those were built from the zombie throat and sounded like the dead; recorded ones can come back as 'dog'/'kids')
-  if (k < 0.15 && hasReal('dog')) rs('dog', { pos: outPos(150, 260), gain: 0.5, lp: 1500, ref: 40 });
-  else if (k < 0.3 && hasReal('kids')) rs('kids', { pos: outPos(150, 260), gain: 0.4, lp: 1500, ref: 40 });
+  if (k < 0.15) { if (hasReal('dog')) rs('dog', { pos: outPos(150, 260), gain: 0.5, lp: 1500, ref: 40 }); else bark(t, outPos(150, 260), 0.35, Math.random() < 0.4); }   // [fix100] synth bark fallback (the bark() model, not the zombie throat)
+  else if (k < 0.3) { if (hasReal('kids')) rs('kids', { pos: outPos(150, 260), gain: 0.4, lp: 1500, ref: 40 }); else voice('laugh', outPos(60, 110), { female: Math.random() < 0.5, pitch: 1.3, gain: 0.35, max: 120 }); }   // [fix100] kids fallback: a real laugh, far off and higher
   else if (k < 0.5) { const p = outPos(150, 300); if (hasReal('door_close')) rs('door_close', { pos: p, gain: 0.5, lp: 1200, ref: 40, dest: occ || sfxBus }); }   // a car door in the next subdivision over
   else if (k < 0.7) { const p = outPos(150, 300), s = ctx.createBufferSource(); s.buffer = brownBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500; const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.12, t + 2.5); e.gain.linearRampToValueAtTime(0, t + 6); s.connect(f).connect(e).connect(at(p, occ || sfxBus, 60)); s.start(t); s.stop(t + 6.2); }   // a car going by on the county road past the fence
 }

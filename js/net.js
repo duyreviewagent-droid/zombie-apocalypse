@@ -28,10 +28,12 @@ const DELAYW = 220;         // ms: the host's world (zombies, townspeople) comes
 const MAXP = 4;
 export const NAME_MAX = 30;
 // no name typed: one of these, with 7 random digits (prefilled in the name box, and remembered like a typed one)
-export function defaultName() { const k = ['ZombieHunter', 'Trustpasser', 'ZombieSlayer'][Math.floor(Math.random() * 3)]; return k + '_' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0'); }   // player names: up to 30 characters (p2p.js clips at the same length)
+const NM_A = ['Brave', 'Quiet', 'Lucky', 'Swift', 'Rusty', 'Silver', 'Stormy', 'Clever', 'Bold', 'Night'], NM_B = ['Fox', 'Raven', 'Wolf', 'Ranger', 'Scout', 'Hunter', 'Falcon', 'Badger', 'Medic', 'Survivor'];   // [fix100] real-word names
+export function defaultName() { const r = a => a[Math.floor(Math.random() * a.length)]; return r(NM_A) + r(NM_B) + (10 + Math.floor(Math.random() * 90)); }   // player names: up to 30 characters (p2p.js clips at the same length)
 const DIFF_LIST = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard'], ['extreme', 'Extreme'], ['apocalypse', 'Apocalypse'], ['zombiex', 'ZombieX']];
 const HOLD = new Set(['Death_D', 'Hit_Knockback']), LOOP = new Set(['Fixing_Kneeling']);
-const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
+const NOSAVE = /[?&]nosave=1/.test(location.search);   // [fix100] nosave: never store the name
+const store = { get(k) { try { return NOSAVE ? null : localStorage.getItem(k); } catch { return null; } }, set(k, v) { if (NOSAVE) return; try { localStorage.setItem(k, v); } catch { } } };
 
 let X = null;                                   // the ctx main.js gave init()
 let ws = null;
@@ -219,6 +221,7 @@ function handle(m) {
     case 'error': {
       if (m.code === 'rate' && S.inGame) break;
       if ((m.code === 'noroom' || m.code === 'full' || m.code === 'closed') && S.inGame) { toast('Could not get back into the room — playing on alone', 'bad'); goSolo(); break; }
+      if (m.code === 'noroom' && S.view === 'wait' && S.joinCode && !S.joinTry && !S.inGame) { S.joinTry = 1; S.waitText = `Still looking for room ${S.joinCode}…`; render(); send({ t: 'join', code: S.joinCode }); break; }   // [fix100] one retry
       S.err = m.msg || m.code; if (S.view === 'wait') S.view = m.code === 'noroom' || m.code === 'full' ? 'join' : 'home'; render(); break;
     }
   }
@@ -237,7 +240,7 @@ function addPlayer(id, name, quiet) {
   let p = PL.get(id);
   if (!p) { p = { id, name, ready: false, body: 'human', R: null }; PL.set(id, p); }
   p.name = name || p.name;
-  if (p.R) { p.R.u.name = p.name; p.R.tagName.textContent = p.name; p.R.tag.classList.toggle('long', p.name.length > 16); }
+  if (p.R) { p.R.u.name = p.name; p.R.tagName.textContent = p.name; p.R.tag.classList.toggle('long', p.name.length > 16); p.R.tagW = 0; }
   return p;
 }
 function dropPlayer(id, why, quiet) {
@@ -518,7 +521,9 @@ function playersStep(dt) {
     R.tag.style.display = on ? '' : 'none';
     if (on) {
       const sc = clamp(9 / dist, 0.5, 1.15);
-      R.tag.style.transform = `translate(${(projV.x * 0.5 + 0.5) * innerWidth}px, ${(-projV.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
+      if (!R.tagW) { R.tagW = R.tag.offsetWidth || 120; R.tagH = R.tag.offsetHeight || 40; }   // (measured once per name)
+      const tw = R.tagW * sc / 2 + 6, th = R.tagH * sc + 6;   // [fix100] keep the whole tag on screen
+      R.tag.style.transform = `translate(${clamp((projV.x * 0.5 + 0.5) * innerWidth, tw, Math.max(tw, innerWidth - tw)).toFixed(1)}px, ${clamp((-projV.y * 0.5 + 0.5) * innerHeight, th, innerHeight - 6).toFixed(1)}px) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
       R.tag.style.opacity = clamp((80 - dist) / 20, 0, 1).toFixed(2);
       R.tagHp.style.width = clamp(u.hp, 0, 100) + '%';
       R.tag.classList.toggle('down', !u.alive);
@@ -773,6 +778,7 @@ function act(a, el) {
     case 'joinview': if (!nameOk()) break; S.err = ''; S.view = 'join'; render(); setTimeout(() => root.querySelector('#mpCode')?.focus(), 40); break;
     case 'join': {
       const code = val('#mpCode').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+      S.joinCode = code; S.joinTry = 0;   // [fix100] kept for a retry / after a failed join
       if (code.length !== 5) { S.err = 'Room codes are 5 letters.'; render(); break; }
       S.err = ''; S.view = 'wait'; S.waitText = `Looking for room ${code}…`;
       if (S.connected) send({ t: 'join', code }); else { S.intent = { join: code }; connect(); }
@@ -838,7 +844,7 @@ function render() {
     b = `<button class="m" data-a="close">Back</button>`;
   } else if (S.view === 'join') {
     h = `<div class="eyebrow">multiplayer</div><h2>JOIN A ROOM</h2><div class="sub mptext">Type the 5-letter room code.</div>
-      <input id="mpCode" class="mpcode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" data-enter="join">${err}`;
+      <input id="mpCode" class="mpcode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" data-enter="join" value="${esc(S.joinCode || '')}">${err}`;
     b = `<button class="m" data-a="back">Back</button><button class="m go" data-a="join">Join</button>`;
   } else if (S.view === 'wait') {
     h = `<div class="eyebrow">multiplayer</div><h2>CONNECTING</h2><div class="sub mpwait"><i></i><span>${esc(S.waitText || 'Connecting…')}</span></div>
@@ -886,7 +892,7 @@ function micUI() {
   if (!micBtn) return;
   const v = X.voice, on = v && v.on(), muted = v && v.muted();
   micBtn.classList.toggle('on', !!on && !muted);
-  micBtn.querySelector('span').textContent = !on ? 'Turn on mic' : muted ? 'Mic muted' : 'Mic on';
+  micBtn.querySelector('span').textContent = !on ? 'Turn on mic' : muted ? 'Mic off' : 'Mic on';   // [fix100]
 }
 let talkT = 0;
 function lobbyTick(dt) {   // who's talking (a green dot by their name)
@@ -1016,6 +1022,7 @@ function css() {
   #netTags .ntag b { display: inline-flex; align-items: center; justify-content: center; gap: 4px; line-height: 1; overflow-wrap: break-word; font: 400 22px 'Bebas Neue', 'Oswald', sans-serif; letter-spacing: .1em; color: #ece6d8; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
   #netTags .ntag b svg { width: 16px; height: 16px; display: none; color: #7fe08a; filter: drop-shadow(0 0 2px #000); }
   #netTags .ntag.talk b svg { display: inline-block; }
+  #netTags .ntag b { max-width: min(210px, 60vw); flex-wrap: wrap; } #netTags .ntag b span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }   /* [fix100] wrap, never cut */
   #netTags .ntag.long b { font-size: 16px; letter-spacing: .06em; }   /* long names (up to 30): smaller, never cut */
   #netTags .ntag i { display: block; width: 56px; height: 4px; margin: 2px auto 0; background: rgba(0,0,0,.55); border: 1px solid rgba(0,0,0,.6); }
   #netTags .ntag s { display: block; height: 100%; background: #c62a1e; text-decoration: none; transition: width .2s; }
@@ -1025,7 +1032,8 @@ function css() {
   #netToast .nt { max-width: min(560px, 92vw); text-align: center; overflow-wrap: break-word; padding: 7px 16px; background: rgba(14,13,12,.86); border-left: 2px solid #6e685e; color: #ece6d8; font: 13px 'Oswald', sans-serif; letter-spacing: .08em; opacity: 0; transform: translateY(-6px); transition: all .3s; }
   #netToast .nt.on { opacity: 1; transform: none; } #netToast .nt.good { border-left-color: #6f9a5c; } #netToast .nt.bad { border-left-color: #c62a1e; }
   #netPill { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); z-index: 9; display: none; padding: 3px 12px; background: rgba(14,13,12,.6); border: 1px solid rgba(255,255,255,.08); font: 11px 'Oswald', sans-serif; letter-spacing: .25em; color: #9b9486; pointer-events: none; }
-  body.playing #netPill.show { display: block; } #netPill b { color: #ece6d8; font-weight: 500; }
+  body.playing #netPill.show { display: block; } body.bigOn #netPill { display: none !important; }   /* [fix100] not over the big title */
+  #netPill b { color: #ece6d8; font-weight: 500; }
   `;
   document.head.appendChild(st);
 }
