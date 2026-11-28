@@ -101,7 +101,12 @@ export const count = () => (A ? LIST.filter(a => A.u[a.id]).length : 0);
 export function unlock(id) {
   const a = BY[id]; if (!a || !A || A.u[id]) return false;
   A.u[id] = { at: Date.now(), diff: curDiff(), map: X.mapId ? X.mapId() : '' };
-  write(true); toast(a);
+  write(true);
+  { // [perm] notifications: on → pop-up (+ a system notification when the game's in the background); said no → ask once, at the first one
+    const PM = window.ZA_PERM || {};
+    if (PM.notif === 'no') { if (!window.__zaNotifAsked) { window.__zaNotifAsked = true; import('./perm.js').then(m => m.askNotif(() => toast(a))); } }
+    else { toast(a); window.ZA_NOTIFY && window.ZA_NOTIFY('Achievement unlocked: ' + a.name, a.how || ''); }
+  }
   if (id !== 'legend' && LIST.every(b => b.id === 'legend' || A.u[b.id])) unlock('legend');
   if (scr && scr.classList.contains('show')) render();
   return true;

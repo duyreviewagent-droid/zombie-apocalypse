@@ -67,7 +67,7 @@ export function init(ctx) {
     canKey: () => !CHAT.isTyping() && !NET.lobbyOpen() && NET.isOnline() && ['play', 'dead', 'bag', 'result', 'escaping'].includes(X.G.state),
     onUI: open => { if (open) { X.keys.clear(); } },
     toast: t => X.toast(t, ''),
-    askMic: (yes, no) => X.ask('Use your microphone?', 'Your friends in this room will hear you when you hold B (on a touch screen: tap the mic button). People near you in the game hear you louder. Your browser will ask for permission too.', 'Turn it on', yes, 'Not now', no),
+    askMic: (yes, no) => (window.ZA_PERM && window.ZA_PERM.mic === 'yes') ? yes() : X.ask('Use your microphone?', 'Your friends in this room will hear you when you hold B (on a touch screen: tap the mic button). People near you in the game hear you louder. Your browser will ask for permission too.', 'Turn it on', yes, 'Not now', no),
     touch: !!X.touch,
     bottom: X.touch ? 'calc(100dvh - 150px)' : '178px',   // touch: up under the top-right buttons, clear of the thumb buttons
   });
