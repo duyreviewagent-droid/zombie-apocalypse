@@ -8,9 +8,9 @@
 // if the page closes mid-run, folded in as 'abandoned' next launch (nothing you did is lost).
 import { icon } from './icons.js';
 
-export const WEAPONS = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe', 'pistol', 'shotgun', 'sniper', 'molotov', 'car', 'other'];
-const W_NAME = { fists: 'Fists', knife: 'Knife', bat: 'Bat', crowbar: 'Crowbar', machete: 'Machete', axe: 'Axe', pistol: 'Pistol', shotgun: 'Shotgun', sniper: 'Rifle', molotov: 'Molotov', car: 'Vehicle', other: 'Other' };
-const W_ICON = { fists: 'fist', knife: 'knife', bat: 'bat', crowbar: 'crowbar', machete: 'machete', axe: 'axe', pistol: 'pistol', shotgun: 'shotgun', sniper: 'rifle', molotov: 'flame', car: 'keys', other: 'dmg' };
+export const WEAPONS = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe', 'pistol', 'shotgun', 'sniper', 'rpg', 'molotov', 'car', 'other'];   // [fix100] +rpg
+const W_NAME = { fists: 'Fists', knife: 'Knife', bat: 'Bat', crowbar: 'Crowbar', machete: 'Machete', axe: 'Axe', pistol: 'Pistol', shotgun: 'Shotgun', sniper: 'Rifle', rpg: 'RPG', molotov: 'Molotov', car: 'Vehicle', other: 'Other' };
+const W_ICON = { fists: 'fist', knife: 'knife', bat: 'bat', crowbar: 'crowbar', machete: 'machete', axe: 'axe', pistol: 'pistol', shotgun: 'shotgun', sniper: 'rifle', rpg: 'dmg', molotov: 'flame', car: 'keys', other: 'dmg' };
 export const CAUSES = ['eaten', 'turned', 'bled', 'starved', 'thirst', 'burned', 'fall', 'crash', 'other'];
 const C_NAME = { eaten: 'Eaten', turned: 'Turned', bled: 'Bled out', starved: 'Starved', thirst: 'Thirst', burned: 'Burned', fall: 'Fell', crash: 'Crashed', other: 'Other' };
 const C_ICON = { eaten: 'zombie', turned: 'bio', bled: 'blood', starved: 'food', thirst: 'water', burned: 'flame', fall: 'speed', crash: 'keys', other: 'skull' };
@@ -63,6 +63,7 @@ export function weaponOf(info = {}) {
   if (info.vehicle || info.car || info.crash) return 'car';
   if (info.fire || info.weapon === 'molotov') return 'molotov';
   const w = info.weapon; if (w === 'rifle') return 'sniper';
+  if (info.thrown || w === 'bottle') return 'other';   // [fix100] a thrown bottle isn't a punch
   return WEAPONS.includes(w) ? w : info.melee ? 'fists' : w ? 'other' : 'fists';
 }
 // how you died, from the combat info object (or G.deathCause)
@@ -196,6 +197,9 @@ export function commitRun(o = {}) {
 // [ach] listeners: fn(name, data, run) for every event(), and fn('end', { how, win, died, empty }, run) when a run is committed
 const subs = [];
 export function onEvent(fn) { if (typeof fn === 'function') subs.push(fn); }
+// [fix100] extra blocks on the results screen (achieve.js: this run's unlocks): fn(run) -> html
+const resExtra = [];
+export function onResults(fn) { if (typeof fn === 'function') resExtra.push(fn); }
 // forget everything (a 'reset stats' button; tests)
 export function wipe() { life = blankLife(); run = blankRun({ diff: run && run.diff }); store(KEY, life); store(KEY + '.live', null); }
 
@@ -334,6 +338,7 @@ export function resultsHTML(res = {}) {
     <div class="zst-rtiles">${t('clock', r.hours, 'survived', 'hours', 'hours')}${t('skull', c.kills, 'put down', '', 'kills')}${t('target', c.heads, 'headshots', '', 'heads')}${t('stamina', runDist(r), 'travelled', 'dist', 'dist')}${t('box', c.items, 'things found', '', 'items')}${t('heart', c.saved, 'survivors saved', '', 'saved')}</div>
     ${wk.length ? `<div class="zst-chips">${wk.map(w => `<span>${icon(W_ICON[w])}${W_NAME[w]}<b>${r.kills[w]}</b></span>`).join('')}</div>` : ''}
     <div class="zst-rmore">${[['bag', c.searched, 'searched'], ['food', c.food, 'eaten'], ['water', c.water, 'drunk'], ['cross', c.bandages, 'bandages'], ['bio', c.bitten, 'bitten'], ['fist', c.grabbed, 'grabbed'], ['dmg', c.doorsBroken, 'doors broken'], ['keys', c.carsDriven + c.bikesRidden, 'vehicles'], ['phone', c.texts, 'texts'], ['medkit', c.ambulances, 'ambulances']].filter(x => x[1]).map(([ic, v, l]) => `<span>${icon(ic)}<b>${fmtN(v)}</b> ${l}</span>`).join('') || '<span>a quiet run</span>'}${acc != null ? `<span>${icon('target')}<b>${acc}%</b> headshot kills</span>` : ''}</div>
+    ${resExtra.map(f => { try { return f(r) || ''; } catch { return ''; } }).join('')}
     ${nr.size ? `<div class="zst-nrec">${icon('check')} ${nr.size} new personal record${nr.size === 1 ? '' : 's'}${nr.has('fastest') ? ' · fastest escape ever' : ''}</div>` : ''}
   </div>`;
 }
@@ -497,5 +502,5 @@ function injectCSS() {
   document.head.appendChild(s);
 }
 
-const api = { init, event, onEvent, tick, run: run_, lifetime, resetRun, commitRun, wipe, open, close, isOpen, addTitleButton, pauseHTML, showInPause, resultsHTML, animate, weaponOf, causeOf, fmtHours, fmtSec, fmtDist };
+const api = { init, event, onEvent, onResults, tick, run: run_, lifetime, resetRun, commitRun, wipe, open, close, isOpen, addTitleButton, pauseHTML, showInPause, resultsHTML, animate, weaponOf, causeOf, fmtHours, fmtSec, fmtDist };
 export default api;

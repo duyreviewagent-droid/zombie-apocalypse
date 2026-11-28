@@ -411,7 +411,7 @@ export function buildMap(K) {
     const sd = Math.floor(R() * 4), t = R();
     const x = sd < 2 ? lerp(x0 + 1, x1 - 1, t) : sd === 2 ? x0 + 1.4 : x1 - 1.4, z = sd >= 2 ? lerp(z0 + 1, z1 - 1, t) : sd === 0 ? z0 + 1.4 : z1 - 1.4;
     if (C.id === 'hall' && Math.abs(x - 45) < 4 && z > -120) continue;
-    K.inst(G.crystal, M.jCrystal, mat4(x, rr(0, 0.6), z, R() * 6, rr(0.7, 1.6), rr(0.7, 1.8), rr(0.7, 1.6)), false);
+    { const cy = rr(0, 0.6), sc = rr(0.7, 1.6), sy = rr(0.7, 1.8); K.inst(G.crystal, M.jCrystal, mat4(x, cy, z, R() * 6, sc, sy, rr(0.7, 1.6)), false); K.solid(x, z, 0.35 * sc, 0.35 * sc, 0, cy + 0.5 * sy, 'glass', 0, { vault: true }); }   // [fix100] crystals collide
   }
   // the crystals' own glow: a few dim green lights (pulsing slowly) so the rock round them catches it
   {
@@ -687,7 +687,9 @@ export function buildMap(K) {
     const x = 40, zA = 105, zB = 146.5, Y = 0.55;
     K.deck(x, (zA + zB) / 2, 1.6, (zB - zA) / 2, 0, Y, { mat: 'plank', th: 0.18 });
     K.region(x - 1.6, zA, x + 1.6, zB, 'paved', 'wood');
-    for (let z = zA + 1; z < zB; z += 3) for (const sd of [-1, 1]) { const y = T(x + sd * 1.5, z); K.inst(G.pole, M.jPole, mat4(x + sd * 1.5, y - 0.5, z, 0, 2.6, Y + 1.6 - y, 2.6)); }
+    for (let z = zA + 1; z < zB; z += 3) for (const sd of [-1, 1]) { const y = T(x + sd * 1.5, z); K.inst(G.pole, M.jPalmBark, mat4(x + sd * 1.5, y - 0.5, z, 0, 3.6, Y + 1.6 - y, 3.6)); K.solid(x + sd * 1.5, z, 0.12, 0.12, 0, Y, 'wood', -3, { navSkip: true }); }   // [fix100] log piles (x1.4), solid
+    K.solid(40, 131.5, 1.6, 15, 0, 0.45, 'water', -3, { navSkip: true });   // [fix100] the sea under the pier is a barrier too
+    K.solid(41.5, 138.5, 0.08, 4.5, 0, Y + 1.05, 'wood', Y - 0.6, { navSkip: true });   // [fix100] nobody steps off into the boat gap (boarding is by E)
     // rails both sides (the boat side has a gap where you step aboard), solid
     for (const sd of [-1, 1]) {
       const segs = sd > 0 ? [[zA + 4, 134], [143, zB]] : [[zA + 4, zB]];
@@ -724,6 +726,7 @@ export function buildMap(K) {
   function stiltHut(x, z, yaw, w, d, Y, name, fill) {
     const Q = P(x, z, yaw);
     K.deck(x, z, w / 2 + 1.0, d / 2 + 0.2, yaw, Y, { mat: 'plank', th: 0.22 });
+    K.solid(x, z, w / 2 + 0.9, d / 2 + 0.1, yaw, Y - 0.3, 'wood', 0, { zOnly: true, navSkip: true });   // [fix100] zombies don't wander under the floor
     for (const lx of [-w / 2 - 0.8, 0, w / 2 + 0.8]) for (const lz of [-d / 2, d / 2]) { const [a, b] = Q(lx, lz); K.inst(G.pole, M.jPole, mat4(a, 0, b, 0, 2.4, Y + (Math.abs(lx) > w / 2 ? 1.1 : 0), 2.4)); K.solid(a, b, 0.2, 0.2, yaw, Y - 0.25, 'wood'); }
     // walls (y0 = Y) — the porch on the +x end, the door in that wall
     const t = 0.14, c = Math.cos(yaw), s = Math.sin(yaw), wl = (ax, az, bx, bz, o) => { const [a0, a1] = Q(ax, az), [b0, b1] = Q(bx, bz); return K.wall(a0, a1, b0, b1, { h: 2.4, t, y0: Y, mat: 'plank', inMat: 'plank', surf: 'wood', ...o }); };
@@ -766,7 +769,7 @@ export function buildMap(K) {
     { const [a, b] = Q(-1.2, -2.5); labBench(a, b, 0.1, 4.0); K.container('medicine', a, b, 0.92, 'Lab bench', 0.1); notes.push({ x: a, z: b, y: 0.95, id: 'campLog' }); }
     { const [a, b] = Q(-4.0, 0.6); propBox(a, 0, b, 0.5, 1.7, 0.35, 0.1 + Math.PI / 2, M.jFridge, 'metal', [0.0, 0.05, 0.08, 0.3]); K.container('fridge', a, b, 1.0, 'Sample fridge', 0.1 + Math.PI / 2); }
     { const [a, b] = Q(3.6, -1.4); D.abox(JA, { nx: 'reagents', side: 'olive', top: 'olive' }, a, 0, b, 0.45, 1.8, 0.9, 0.1); K.solid(a, b, 0.45, 0.9, 0.1, 1.8, 'metal'); K.container('pharmacy', a, b, 1.0, 'Chemical shelves', 0.1 - Math.PI / 2); }
-    { const [a, b] = Q(1.2, 1.9); D.abox(D.A, { nz: 'drawers3', side: 'white', top: 'white' }, a, 0, b, 0.7, 0.71, 0.4, 0.1); K.box(a, 0.71, b, 0.72, 0.75, 0.42, 0.1, 'dzWoodDark'); K.solid(a, b, 0.7, 0.4, 0.1, 0.75, 'wood'); K.container('cabinet', a, b, 0.75, 'Desk', 0.1);
+    { const [a, b] = Q(1.2, 1.9); D.abox(D.A, { nz: 'drawers3', side: 'white', top: 'white' }, a, 0, b, 0.7, 0.71, 0.4, 0.1); K.box(a, 0.71, b, 0.72, 0.75, 0.42, 0.1, 'dzWoodDark'); K.solid(a, b, 0.7, 0.4, 0.1, 0.75, 'wood'); K.container('cabinet', a, b, 0.75, 'Desk', 0.1, null, { fixed: [['flashlight', 1], ['battery', 1]] });   // [fix100]
       const [c, e] = Q(0.6, 2.84); D.face(JA, 'map', c, 1.6, e, 0.1 + Math.PI, 1.0, 0.75); D.microwave(...Q(0.9, 1.95).flatMap((v, i) => i ? [v] : [v, 0.75]), 0.1 + Math.PI); }   // a field laptop-ish monitor on the desk, the route map over it
   }
   // the supply hut (ground level, padlocked door was forced)
@@ -794,7 +797,7 @@ export function buildMap(K) {
     // a string of bulbs over the camp (glowing at night), one real light by the generator
     const bulbG = new THREE.SphereGeometry(0.07, 8, 6);
     const pts = [[gx, gz], [-66, -30], [-62, -36], [-70, -46], [-80, -40], [gx, gz]];
-    for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = [pts[i], pts[i + 1]]; K.wbeam([a[0], 2.9, a[1]], [b[0], 2.9, b[1]], 0.01, 0.01, K.MAT.black || K.MAT.metal, false); for (let k = 1; k < 6; k++) { const t = k / 6; K.inst(bulbG, M.jBulbs, mat4(lerp(a[0], b[0], t), 2.86 - Math.sin(t * Math.PI) * 0.25, lerp(a[1], b[1], t)), false); } K.inst(G.pole, M.jPole, mat4(b[0], 0, b[1], 0, 0.5, 3.0, 0.5)); }
+    for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = [pts[i], pts[i + 1]]; K.wbeam([a[0], 2.9, a[1]], [b[0], 2.9, b[1]], 0.01, 0.01, K.MAT.black || K.MAT.metal, false); for (let k = 1; k < 6; k++) { const t = k / 6; K.inst(bulbG, M.jBulbs, mat4(lerp(a[0], b[0], t), 2.86 - Math.sin(t * Math.PI) * 0.25, lerp(a[1], b[1], t)), false); } K.inst(G.pole, M.jPole, mat4(b[0], 0, b[1], 0, 0.5, 3.0, 0.5)); if (i + 2 < pts.length) K.solid(b[0], b[1], 0.06, 0.06, 0, 3.0, 'wood'); }   // [fix100] string-light poles collide
     // (dark until somebody gets the generator going: the story's beats set W.jungle.genOn at the generator; before
     // that the bulbs are only a dim battery trickle, and a hurricane lantern burns on the first hut's porch)
     const [lnx, lnz] = P(-86, -46, 0.25)(2.45, -1.05), cl = K.light(-70, 3.2, -36, 0xffd8a0, 0, 20), pl = K.light(lnx, 4.1, lnz, 0xffb860, 0, 11);
@@ -821,7 +824,7 @@ export function buildMap(K) {
     // fire pit, log benches, a folding table and chairs, crates, the camp jeep
     for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28; K.rock(-68 + Math.cos(a) * 0.75, -36 + Math.sin(a) * 0.75, 0.3, { solid: false }); }
     K.paint(-68, -36, 1.4, 'dark', 0.8); campfire(-68, -36, false);
-    for (const [x, z, yaw] of [[-70.4, -36, 0], [-65.6, -36.3, 0.2]]) { K.xadd(G.log, M.jPalmBark, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45)); K.xadd(G.logEnds, M.jEndGrain, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45), false); K.solid(x, z, 0.24, 0.9, yaw, 0.44, 'wood', 0, { vault: true }); }
+    for (const [x, z, yaw] of [[-70.4, -36, 0], [-68, -33.6, Math.PI / 2 + 0.1]])   // [fix100] 2nd log bench moved off the lab hut's north door (it poked into the doorway) { K.xadd(G.log, M.jPalmBark, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45)); K.xadd(G.logEnds, M.jEndGrain, mat4(x, 0.22, z, yaw + Math.PI / 2, 1.8, 0.45, 0.45), false); K.solid(x, z, 0.24, 0.9, yaw, 0.44, 'wood', 0, { vault: true }); }
     K.gardenTable(-63, -30); K.gardenChair(-62, -29, 2.5); K.gardenChair(-64.2, -31, -0.6);
     K.crateStack(-84, -32, 0.2, 3); K.crateStack(-86, -33.5, -0.5, 1); K.crateStack(-56, -27, 0.9, 2);
     K.car(-50, -32, 1.3, 6, 'pickup');
@@ -875,7 +878,7 @@ export function buildMap(K) {
       for (const sd of [-1, 1]) { const x0 = cx + sd * SW, x1 = cx + sd * half; K.solid((x0 + x1) / 2, (zn + zf) / 2, Math.abs(x1 - x0) / 2, 0.6, 0, y, 'concrete'); }
     }
     K.stairs(cx, cz + 4.4 + 3.6, Math.PI, 2.8, 7.2, 0, 4.8, 'jStone2', { rails: false });
-    for (const sd of [-1, 1]) K.block(cx + sd * 1.65, 0, cz + 8.0, 0.25, 2.6, 3.6, 0, 'jStone', 'concrete', false);
+    for (const sd of [-1, 1]) K.block(cx + sd * 1.65, 0, cz + 8.0, 0.25, 2.6, 3.6, 0, 'jStone', 'concrete');   // [fix100] the stair's cheek walls are solid
     // the shrine: four stone walls (doorway south), a lintel, a flat stone roof; the altar and the old chest inside
     const Y = 4.8, sw = 3.0, wt = 0.45;
     const sw2 = (ax, az, bx, bz, o = {}) => K.wall(cx + ax, cz + az, cx + bx, cz + bz, { h: 2.8, t: wt, y0: Y, mat: 'jStone', inMat: 'jStone2', surf: 'concrete', ...o });

@@ -1,5 +1,6 @@
 // Zombie_Apocalypse — what you can find, and where. Kitchens have food, bathrooms have medicine, sheds have tools,
 // the police car has a shotgun if you're lucky. Most places have been picked over already: plenty come up empty.
+import { DEV } from './mobile.js';   // [fix100]
 export const ITEMS = {
   beans: { name: 'Canned beans', icon: '🥫', cat: 'food', food: 34, water: -2, use: 'Eat' },
   soup: { name: 'Canned soup', icon: '🥣', cat: 'food', food: 28, water: 10, use: 'Eat' },
@@ -34,6 +35,7 @@ export const ITEMS = {
   keycardGreen: { name: 'Green keycard (Workshop)', icon: '🟩', cat: 'quest', w: 0.02 },
   keycardGold: { name: 'Gold keycard (Warden)', icon: '🟨', cat: 'quest', w: 0.02 },
   sewerKey: { name: 'Sewer grate key', icon: '🗝️', cat: 'quest', w: 0.05 },
+  floodKey: { name: 'Floodlight key', icon: '🔑', cat: 'quest', w: 0.05 },   // [fix100] the stadium's red-cabinet key
   // weapons (found once, then they're yours)
   knife: { name: 'Kitchen knife', icon: '🔪', cat: 'melee' },
   bat: { name: 'Baseball bat', icon: '🏏', cat: 'melee' },
@@ -44,6 +46,8 @@ export const ITEMS = {
   shotgun: { name: 'Pump shotgun', icon: '🔫', cat: 'gun' },
   sniper: { name: 'Hunting rifle', icon: '🔭', cat: 'gun' },
 };
+// [fix100] on touch there's no keyboard: drop ' (F)'-style key hints from the use labels
+if (DEV.touch) for (const k in ITEMS) if (ITEMS[k].use) ITEMS[k].use = ITEMS[k].use.replace(/\s*\([A-Z0-9]{1,5}\)/g, '');
 // [item, weight, min, max]
 const T = {
   kitchen: { empty: 0.3, rolls: [1, 3], items: [['beans', 5, 1, 2], ['soup', 4, 1, 2], ['cereal', 3, 1, 1], ['chips', 2, 1, 1], ['knife', 3, 1, 1], ['bottle', 4, 1, 2], ['water', 2, 1, 1], ['battery', 1, 1, 1]] },
@@ -77,7 +81,9 @@ const T = {
   // market stalls: fresh produce, bread, dates, bottled water (the desert town's market square)
   market: { empty: 0.25, rolls: [1, 3], items: [['dates', 5, 1, 2], ['bread', 5, 1, 2], ['apple', 4, 1, 3], ['water', 5, 1, 2], ['juice', 2, 1, 1], ['bar', 1, 1, 1], ['bottle', 1, 1, 1]] },
   escape: { empty: 1, rolls: [0, 0], items: [] },
+  panel: { empty: 1, rolls: [0, 0], items: [] },   // [fix100] the stadium's floodlight switch panel (nothing inside)
 };
+export const LOOT_KINDS = T;   // [fix100] (stadium.js checks LOOT_KINDS.panel)
 // difficulty supply multiplier (main.js newGame sets LOOT.mul from save.diff): >1 = fuller containers, <1 = scarcer
 export const LOOT = { mul: 1 };
 const pickW = (list, r) => { let tot = 0; for (const x of list) tot += x[1]; let k = r() * tot; for (const x of list) { k -= x[1]; if (k <= 0) return x; } return list[list.length - 1]; };

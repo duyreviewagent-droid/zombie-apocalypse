@@ -68,6 +68,7 @@ export function configure(e) {
   if (MODE === 'plane' && !PL) { PL = buildPlane(); C.scene.add(PL.group); }
   if (MODE === 'boat' && !BT) { BT = buildBoat(); C.scene.add(BT.group); }
   if (UI) { UI.top.textContent = topName(); }
+  livery(e && e.livery);   // [fix100]
   reset();
 }
 export const mode = () => MODE;
@@ -96,6 +97,7 @@ export function reset() {
 // once a frame from the game loop: dt (real seconds), the game's hour (0-24) and day (1, 2, ...)
 export function update(dt, hour, day) {
   if (!C || !S) return;
+  if (GAME.G && GAME.G.phase !== 'outbreak') { if (UI && S.st === 'waiting') showUI(null); return; }   // [fix100] nothing flies before the outbreak (or on the title)
   // how fast the game's clock runs (game hours per real second), so a flight can set off early enough to land on the hour
   const nowH = (day - 1) * 24 + hour;
   if (S.lastH != null && dt > 0) { const dh = nowH - S.lastH; if (dh > 0 && dh < 0.05) S.hRate = S.hRate ? lerp(S.hRate, dh / dt, Math.min(1, dt * 2)) : dh / dt; }
@@ -103,7 +105,7 @@ export function update(dt, hour, day) {
   dt = Math.min(dt, 0.1);
   S.T += dt;
   if (!H.lampPooled) routeLamp();
-  if (S.st === 'waiting') checkSchedule(hour, day);
+  if (S.st === 'waiting' && !C.follow) checkSchedule(hour, day);   // [fix100] MP: a client's flight follows the host's (applyNet)
   if (S.st !== 'waiting' && S.st !== 'over') (MODE === 'plane' ? flyPlane : MODE === 'boat' ? flyBoat : fly)(dt);
   animate(dt);
   sound(dt);
@@ -226,6 +228,43 @@ export function callNow({ land = false, from } = {}) {
 export function leaveNow() { if (S && S.st === 'landed') S.boardT = 0; }
 // you're aboard: it goes in s seconds (or sooner if it was going anyway) — the countdown shows the real time left
 export function leaveIn(s) { if (S && S.st === 'landed') S.boardT = Math.min(S.boardT, Math.max(0, s)); }
+// [fix100] MP: the host owns the flight (state, which slot, the board timer); clients follow what it publishes
+export function setFollow(f) { if (C) C.follow = !!f; }
+export const netState = () => S ? { st: S.st, bt: Math.round(Math.max(0, S.boardT) * 10) / 10, slot: S.slot, from: Math.round((S.from || 0) * 1000) / 1000, done: S.done.map(b => b ? 1 : 0) } : null;
+export function applyNet(n) {
+  if (!S || !n || !n.st) return;
+  const idle = S.st === 'waiting' || S.st === 'over';
+  if (n.st === 'inbound' || n.st === 'descend' || n.st === 'landed') {
+    if (idle) { S.slot = Math.max(0, n.slot | 0); startInbound(n.from); }
+    if (n.st === 'landed' && S.st !== 'landed' && (S.st === 'inbound' || S.st === 'descend')) callNow({ land: true, from: n.from });
+    if (S.st === 'landed') S.boardT = Math.max(0.05, n.bt);   // never runs out before the host's does
+  } else if ((n.st === 'liftoff' || n.st === 'outbound') && S.st === 'landed') S.boardT = 0;
+  if (Array.isArray(n.done) && (idle || S.st === 'landed')) n.done.forEach((v, i) => { if (i < S.done.length && v) S.done[i] = true; });
+}
+// [fix100] ending.livery 'ambulance': a white air ambulance with a yellow check band and AIR AMBULANCE 29 (the stadium)
+function livery(name) {
+  if (!H || !H.M) return;
+  const amb = name === 'ambulance', M = H.M;
+  if (amb && !H.amb) {
+    const skin = canvasTex(512, 512, (g, w, h) => {
+      g.fillStyle = '#ecebe6'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '60,58,50' : '255,255,255'},${Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 12, 2 + Math.random() * 5); }
+      for (const u0 of [0.2, 0.7]) {   // both sides (u around the lathe: 0.25 left, 0.75 right): a two-row yellow / white check band
+        const bw = w * 0.1, cs = bw / 2;
+        for (let y = 0, r = 0; y < h; y += cs, r++) for (let c = 0; c < 2; c++) { g.fillStyle = (r + c) % 2 ? '#f3d21a' : '#fbfaf3'; g.fillRect(u0 * w + c * cs, y, cs, cs); }
+        g.fillStyle = '#1d6b3a'; g.fillRect(u0 * w - 3, 0, 3, h); g.fillRect(u0 * w + bw, 0, 3, h);
+      }
+      g.strokeStyle = 'rgba(40,40,36,0.35)'; g.lineWidth = 1.5;
+      for (const v of [0.12, 0.3, 0.46, 0.62, 0.78, 0.9]) { g.beginPath(); g.moveTo(0, v * h); g.lineTo(w, v * h); g.stroke(); }
+      const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(60,54,44,0.25)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(60,54,44,0.25)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    H.amb = { skin, trim: paintedMetalTexture([232, 232, 226]) };
+    H.armyMaps = { skin: M.body.map, trim: M.olive.map };
+  }
+  if (!H.amb) return;
+  M.body.map = amb ? H.amb.skin : H.armyMaps.skin; M.olive.map = amb ? H.amb.trim : H.armyMaps.trim; M.body.needsUpdate = M.olive.needsUpdate = true;
+  (H.army || []).forEach(m => { m.visible = !amb; }); (H.ambDecals || []).forEach(m => { m.visible = amb; });
+}
 export function setMuted(m) { muted = !!m; }
 export function setUIVisible(v) { uiOn = !!v; if (!v) showUI(null); }
 // for save games: which flights have already come
@@ -241,14 +280,20 @@ export function dispose() {
   if (UI) { UI.root.remove(); UI.mark.remove(); UI.style.remove(); document.body.classList.remove('heliOn'); }
   C = H = S = UI = null;
 }
-const api = { init, configure, mode, leaveIn, reset, update, canBoard, board, passengers, state, timeLeft, position, group, nextFlight, doorPos, seatPos, lzPos, blocks, pushOut, cameraTarget, cinematicDone, callNow, leaveNow, setMuted, setUIVisible, snapshot, restore, dispose };
+const api = { setFollow, netState, applyNet, init, configure, mode, leaveIn, reset, update, canBoard, board, passengers, state, timeLeft, position, group, nextFlight, doorPos, seatPos, lzPos, blocks, pushOut, cameraTarget, cinematicDone, callNow, leaveNow, setMuted, setUIVisible, snapshot, restore, dispose };
 export default api;
 
 // ================================================================== schedule + flight
 const ground = (x, z) => (C.groundY ? C.groundY(x, z) : 0) || 0;
 // real seconds from setting off to touching down (measured): the helicopter, the plane (glide + roll-out), the boat
 const FLIGHT = { heli: 45, plane: 53, boat: 29 };
-const lead = () => Math.min(0.9, FLIGHT[MODE] * clamp(S.hRate || 1 / 40, 1 / 400, 1 / 20));
+// [fix100] the real time from setting off to touchdown (the boat: from its actual river path), capped at 1.5 game hours
+function flightS() {
+  if (MODE !== 'boat') return FLIGHT[MODE];
+  if (S.boatS == null) { const pS = S.path; S.path = boatPath(); const L = S.path.L; S.path = pS; S.boatS = Math.max(0, L - 50.6) / 9 + 11.5 + 1; }   // 9 m/s, then the ~50 m glide in to the dock
+  return S.boatS;
+}
+const lead = () => Math.min(1.5, flightS() * clamp(S.hRate || 1 / 40, 1 / 400, 1 / 20));
 function checkSchedule(hour, day) {
   const now = (day - 1) * 24 + hour;
   for (let i = 0; i < C.schedule.length; i++) {
@@ -487,14 +532,17 @@ function build() {
   for (const z of [dZ0 - 0.15, dZ1 + 0.1]) add(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 8), M.metal, sideX(z) + 0.08, 1.75, z);   // grab handles
   // right side: the closed door with a window and the big red cross; small windows; both sides: number, ARMY
   const textTex = (txt, w = 512, h = 128, col = '#111408', font = 'bold 86px Arial') => canvasTex(w, h, (g) => { g.clearRect(0, 0, w, h); g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; fitFill(g, txt, w / 2, h / 2 + 4, font, w * 0.94); });
+  const army = [], ambDecals = [], ambTex = [textTex('AIR AMBULANCE', 640, 128, '#1d5f34', 'bold 80px Arial'), textTex('29', 256, 160, '#c4141a', 'bold 130px Arial')];   // [fix100]
   const decal = (tex, w, h, x, y, z, ry, parent = group) => { const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }), x, y, z, parent, 0, ry, 0); m.castShadow = false; return m; };
   add(new THREE.PlaneGeometry(dzl, dY1 - dY0), M.olive, -sideX(dzc) - 0.03, (dY0 + dY1) / 2, dzc, group, 0, -Math.PI / 2, 0);
   add(new THREE.PlaneGeometry(1.15, 1.15), crossM, -sideX(dzc) - 0.045, 1.75, dzc + 0.15, group, 0, -Math.PI / 2, 0);
   for (const sx of [-1, 1]) {
     for (const z of [-1.5, -2.15]) add(new THREE.PlaneGeometry(0.45, 0.4), M.glass, sx * (sideX(z) + 0.025), 2.15, z, group, 0, sx * Math.PI / 2, 0);
-    decal(textTex('U.S. ARMY'), 1.6, 0.4, sx * 0.43, 2.45, -4.6, sx * Math.PI / 2);
-    decal(textTex('7-26113', 512, 128, '#15180c', 'bold 70px Arial'), 1.0, 0.25, sx * 0.4, 2.15, -5.6, sx * Math.PI / 2);
+    army.push(decal(textTex('U.S. ARMY'), 1.6, 0.4, sx * 0.43, 2.45, -4.6, sx * Math.PI / 2));
+    army.push(decal(textTex('7-26113', 512, 128, '#15180c', 'bold 70px Arial'), 1.0, 0.25, sx * 0.4, 2.15, -5.6, sx * Math.PI / 2));
+    ambDecals.push(decal(ambTex[0], 1.9, 0.36, sx * 0.43, 2.45, -4.6, sx * Math.PI / 2), decal(ambTex[1], 0.7, 0.42, sx * 0.39, 2.14, -5.75, sx * Math.PI / 2));   // [fix100] the air-ambulance livery's words (hidden unless ending.livery)
   }
+  ambDecals.forEach(m => { m.visible = false; });
   // red crosses on the nose and the belly, and one on the roof for the people above
   add(new THREE.PlaneGeometry(0.7, 0.7), crossM, 0, FY - 0.42, 4.02, group, -0.65, 0, 0);
   add(new THREE.PlaneGeometry(1.0, 1.0), crossM, 0, 3.36, 0.65, group, -Math.PI / 2, 0, 0);
@@ -570,7 +618,7 @@ function build() {
     fragmentShader: 'uniform float uK; varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5); float a = uK * pow(1. - vZ, 1.6) * edge; gl_FragColor = vec4(vec3(1.,0.95,0.85) * a, a); }' });
   const beam = new THREE.Mesh(beamGeo, beamM); beam.frustumCulled = false;
   const dust = makeDust(), wash = makeWash();
-  return { wash, group, M, rotor, blades, arms, disc, discM, tailBlades, tdiscM, tailHub, slid, nav, beacons, spotGlow, spot, lamp, beam, dust, crew, pilots: people.pilots, seated: people.seated, crewWave: 0, rotA: 0, tailA: 0, slidZ0: slid.position.z };
+  return { army, ambDecals, wash, group, M, rotor, blades, arms, disc, discM, tailBlades, tdiscM, tailHub, slid, nav, beacons, spotGlow, spot, lamp, beam, dust, crew, pilots: people.pilots, seated: people.seated, crewWave: 0, rotA: 0, tailA: 0, slidZ0: slid.position.z };
 }
 
 // ---- simple figures: an army crewman (flight helmet, visor, olive flight suit, vest) and two pilots' heads and shoulders

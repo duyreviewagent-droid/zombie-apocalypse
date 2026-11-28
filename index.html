@@ -996,6 +996,45 @@ body.bagopen #caption, body.bagopen #help, body.bagopen #clock, body:has(#bag.sh
 .papp, .phint { font-size: 12px !important; }
 .pbar { font-size: 13px !important; }
 .perr small { font-size: 13px; }
+/* =============================== [fix100] layout & cut-off text =============================== */
+/* tutorial card: one zoom on desktop, never over a menu or the backpack, skip button never wraps */
+html:not(.touch) #tut { zoom: var(--uis, 1); }
+body:has(.screen.show) #tut, body:has(#bag.show) #tut { display: none !important; }
+#tut button { white-space: nowrap; }
+@media (max-width: 700px), (max-height: 560px) { #tutSkip { font-size: 0 !important; } #tutSkip::after { content: 'Skip \203A'; font-size: 12px; letter-spacing: .14em; } }
+/* the big chapter card on phones / short screens: narrower, wraps, lower down; the weapon slots step aside */
+@media (max-width: 900px), (max-height: 560px) {
+  #big { top: 30% !important; max-width: 70vw !important; width: auto !important; }
+  #big .t { white-space: normal !important; letter-spacing: .08em !important; line-height: 1.05; overflow-wrap: break-word; }
+  #big .s { letter-spacing: .08em !important; }
+  body:has(#big:not(:empty)) #slots { visibility: hidden !important; }
+}
+/* captions on touch: top centre, on a dark band */
+html body.touch #caption, html.touch body #caption { top: calc(env(safe-area-inset-top, 0px) + 100px) !important; bottom: auto !important; left: 50% !important; transform: translateX(-50%) !important;
+  max-width: min(70vw, 640px) !important; background: rgba(0,0,0,.72) !important; border-radius: 4px; padding: 6px 16px !important; }
+#caption:empty { background: none !important; padding: 0 !important; }
+/* difficulty grid: columns may shrink, small screens get smaller skulls */
+#diffList .dbtn { min-width: 0 !important; }
+html.touch #diffList { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+#diffList .dbtn .top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@media (max-width: 700px), (max-height: 560px) { #diffList .dbtn .sk { font-size: 11px !important; gap: 1px; } }
+/* run set-up: solid panel, the loading screen never shows through */
+#who .center-panel { background: #0c0b0a !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body:has(#who.show) #load { visibility: hidden; }
+/* pause 'This run … played': lower case time (no '0M') */
+.zst-runh span { text-transform: none !important; letter-spacing: .06em !important; }
+/* loading tip readable */
+#loadtip { color: #c9c2b4 !important; text-shadow: 0 1px 3px #000; }
+/* map blurbs on touch: one line, ellipsised */
+html.touch #mapList .dbtn small { display: block !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 0 !important; min-height: 0 !important; font-size: 11px !important; }
+html.touch #mapList .dbtn { min-width: 0; max-width: 100%; }
+/* tablet compass letters and ticks */
+html body.touch.tablet #compass { background: repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 1px, transparent 1px 30px) bottom / 100% 6px no-repeat !important; border-bottom-color: rgba(255,255,255,.4) !important; }
+html body.touch.tablet #compass span { color: #f2ede2 !important; font-size: 13px !important; text-shadow: 0 1px 3px #000; }
+html body.touch.tablet #compass span.m { color: #ffd27a !important; }
+/* interaction prompt: key + text column */
+#prompt .tx { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; text-align: left; }
+#prompt .tx .sm { margin-top: 0 !important; }
 </style>
 </head>
 <body>
@@ -1056,16 +1095,19 @@ body.bagopen #caption, body.bagopen #help, body.bagopen #clock, body:has(#bag.sh
   <div class="sub">the dead are slow. there are a lot of them.</div>
   <div class="cols">
     <div>
+      <div class="kbOnly"><!-- [fix100] keyboard-only: touch.js adds its own touch guide -->
       <h3>Moving</h3>
       <kbd>W A S D</kbd> move · <kbd>Shift</kbd> sprint (stamina)<br><kbd>C</kbd> crouch — quiet, harder to see<br><kbd>Space</kbd> jump · vault low fences and hedges<br>Your mouse is the crosshair · hold <kbd>Right-click</kbd> and drag to look around (or arrow keys) · hold it still to zoom in<br><kbd>V</kbd> first / third person · the camera swings behind you as you run
       <h3>Fighting</h3>
       <kbd>Click</kbd> swing / shoot at the cursor · quick <kbd>Right-click</kbd> shove · hold it with a gun to aim<br><kbd>1</kbd> fists · <kbd>2</kbd> melee weapon (press again to switch) · <kbd>3 4 5</kbd> pistol, shotgun, rifle<br><kbd>R</kbd> reload · <kbd>G</kbd> throw a bottle (distraction) · <kbd>H</kbd> Molotov<br>Only the head kills for sure. Weapons wear out.
       <h3>Grabbed?</h3>
       Mash <kbd>Space</kbd> (or <kbd>E</kbd>) to break free before it bites.
+      </div>
     </div>
     <div>
+      <div class="kbOnly"><!-- [fix100] -->
       <h3>Scavenging</h3>
-      <kbd>E</kbd> search cupboards, fridges, cars, bodies · open and close doors<br><kbd>Tab</kbd> backpack — eat, drink, patch yourself up<br><kbd>Q</kbd> quick bandage · <kbd>F</kbd> flashlight
+      <kbd>E</kbd> search cupboards, fridges, cars, bodies · open and close doors<br><kbd>Tab</kbd> backpack — eat, drink, patch yourself up<br><kbd>Q</kbd> quick bandage · <kbd>F</kbd> flashlight</div>
       <h3>Staying alive</h3>
       Hunger and thirst drop all the time. Cuts bleed until you bandage them. A bite infects you — antibiotics slow it.
       <h3>The way out</h3>
@@ -1121,7 +1163,7 @@ body.bagopen #caption, body.bagopen #help, body.bagopen #clock, body:has(#bag.sh
 </div></div>
 
 <div class="screen" id="pause"><div class="center-panel">
-  <div class="eyebrow">maple hollow</div><h2>PAUSED</h2><div class="sub" id="pauseSub"></div>
+  <div class="eyebrow" id="pauseMap">maple hollow</div><h2>PAUSED</h2><div class="sub" id="pauseSub"></div>
   <button class="m" id="resume">Resume</button>
   <div class="pset">
   <label>Music <input id="vmusic" type="range" min="0" max="1" step="0.05"></label>

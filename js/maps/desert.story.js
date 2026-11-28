@@ -25,7 +25,7 @@ export const start = 'home';         // SPOTS.home in desert.js
 export const cast = [
   { id: 'amira', name: 'Amira Haddad', role: 'runs the spice stall; your neighbour', at: 'market', look: 'indigo headscarf, apron dusted with paprika', lines: ['"Third week. If it does not rain soon I will be selling dust."', '"The well water? It tastes like an old coin. My husband says it is good for the blood."'] },
   { id: 'tomas', name: 'Father Tomás', role: 'keeps the chapel and its bell tower', at: 'chapel', look: 'black cassock, straw hat, sandals', lines: ['"I ring the bell at noon. Today I may ring it for rain."', '"The tower stairs are steep. The view is worth it."'] },
-  { id: 'rafi', name: 'Rafi', role: 'mechanic at the old gas station', at: 'gas', look: 'oil-black overalls, cap on backwards', lines: ['"No gas since the tanker skipped us. I sell cold soda. Cold-ish."', '"The mail plane? Ines lands it on the strip at dawn. They say she is coming tomorrow, extra run."'] },
+  { id: 'rafi', name: 'Rafi', role: 'mechanic at the old gas station', at: 'gas', look: 'oil-black overalls, cap on backwards', lines: ['"No gas since the tanker skipped us. I sell cold soda. Cold-ish."', '"The mail plane? Ines lands it on the strip at dawn. They say she is coming Monday, extra run, half past five."'] },
   { id: 'ines', name: 'Ines Varga', role: 'bush pilot, flies the mail Cessna from Las Piedras', at: 'cafe', look: 'flight jacket despite the heat, aviators', lines: [] },
   { id: 'omar', name: 'Old Omar', role: 'well-keeper, drinks first every morning', at: 'well', look: 'white beard, long robe, walking stick', lines: ['"I have drunk from this well for seventy years."', '"The bubbles? The earth is breathing. It is a blessing."'] },
   { id: 'lucia', name: 'Lucía', role: 'nurse at the little clinic', at: 'clinic', look: 'pale blue scrubs, sun hat', lines: ['"Six people with fevers since Thursday. All of them say their teeth hurt."', '"Drink the bottled water if you have it. Humour me."'] },
@@ -38,7 +38,7 @@ export const notes = {
   survey: { title: 'A survey report, in the jeep at the wadi', text: 'MESA ROJA — tailings field, site 4\n\nDrums from the old radium mine (1950s) are corroding. Seepage confirmed into the wadi gravels. CO2 venting from the fault line under the mesa: ground water is carbonated and HOT with radium salts.\n\nDownstream wells MUST be closed.\n\nReport filed: 6 weeks ago.\nAction taken: none.' },
   rafi: { title: 'Chalked on the gas station roller door', text: 'NO GAS\nNO WATER\nNO DIESEL\n\nGONE TO THE STRIP\nPLANE AT DAWN\n— R.' },
   chapel: { title: 'The chapel register, last page', text: 'Saturday. Baptism of the Ortiz baby postponed.\n\nNoon: rang the bell. They came — but not for prayer. They came for the sound.\n\nI have barred the chapel. I am in the tower. The stairs are narrow; one at a time, they cannot rush me.\n\nIf they hear the bell, they come. Remember that. Ring it and run the other way.\n\n— T.' },
-  ines: { title: 'Radio log, the airstrip shack', text: 'MAIL RUN — Las Piedras → Arroyo Seco\n\nSun 05:30 local, strip 09. Engine running. 90 seconds on the ground, then I go. Nobody bitten comes aboard.\n\nLight the barrels along the strip if you can — I\'ll see them from the ridge.\n\n— I.V.' },
+  ines: { title: 'Radio log, the airstrip shack', text: 'MAIL RUN — Las Piedras → Arroyo Seco\n\nMon 05:30 local (day 3), strip 09. Engine running. 90 seconds on the ground, then I go. Nobody bitten comes aboard.\n\nLight the barrels along the strip if you can — I\'ll see them from the ridge.\n\n— I.V.' },
   market: { title: 'Price list on Amira\'s stall', text: 'Saffron ........ 40\nCumin ........... 6\nPaprika ........ 5\nDates (kg) .... 9\nWater (bottle) 3  ← 8 ← 15 ← SOLD OUT' },
   kid: { title: 'A drawing in crayon, under a bed', text: '[A house, a well, a sun. Stick people with big round eyes standing round the well. One is lying down.]\n\nMY FAMILY. GRANDPA IS SLEEPING.\nHE WILL WAKE UP.' },
   tower: { title: 'Scratched into the water tower railing', text: 'ARROYO SECO 1962\n\nUnder it, fresh:\nCAN SEE THE STRIP FROM UP HERE\nTHEY CANT CLIMB\nWAIT FOR THE PLANE' },
@@ -71,13 +71,13 @@ export const news = {
 };
 
 export const chapters = [
-  { id: 'begin', title: 'IT BEGINS', goal: 'Something is wrong at the <b>well</b>. Get away from the market square — find somewhere with a <b>door</b>.', done: 'time:13.3' },
+  { id: 'begin', title: 'IT BEGINS', goal: 'Something is wrong at the <b>well</b>. Get away from the market square — find somewhere with a <b>door</b>.', done: 'time:13.3' },   // [fix100] beats() ends it early on reach:home; time:13.3 is the fallback
   // (you start with one bottle, so "have water" would tick at once: the chapter ends when you've been to Amira's
   //  stall and read what water costs now — the price list in the market)
-  { id: 'water', title: 'CLEAN WATER', goal: 'Don\'t drink from the well. Find <b>bottled water</b> and supplies — start at <b>Amira\'s stall</b> in the <b>market</b>, then the <b>clinic</b> and the <b>gas station</b>.', done: 'note:market' },
+  { id: 'water', title: 'CLEAN WATER', goal: 'Don\'t drink from the well. Find <b>bottled water</b> and supplies — start at <b>Amira\'s stall</b> in the <b>market</b>, then the <b>clinic</b> and the <b>gas station</b>.', done: 'note:market' },   // [fix100] beats() also ends it when you carry more water than you started with
   { id: 'radio', title: 'THE RADIO', goal: 'Find a working <b>radio</b> — the <b>café</b> on the square, or the <b>airstrip shack</b>.', done: 'radio' },
   { id: 'night', title: 'THE NIGHT', goal: 'Survive the night. Get high: <b>roofs</b>, the <b>chapel tower</b>, the <b>water tower</b>. Be at the <b>airstrip</b> by <b>05:30</b>.', done: 'time:5.4' },
-  { id: 'plane', title: 'THE PLANE', goal: 'The <b>mail plane</b> is on the strip. Ines waits <b>ninety seconds</b>. Get aboard — <b>E</b>.', done: 'board' },
+  { id: 'plane', title: 'THE PLANE', goal: 'Engine noise over the ridge — the <b>mail plane</b> is coming in to the strip… then it\'s down. Ines waits <b>ninety seconds</b>. Get aboard — <b>E</b>.', done: 'board' },
 ];
 
 export const tips = {
@@ -88,7 +88,7 @@ export const tips = {
 };
 
 // objective markers per chapter (spot keys in desert.js SPOTS)
-export const objectives = { begin: 'home', water: 'market', radio: 'cafe', night: 'strip', plane: 'plane' };
+export const objectives = { begin: 'home', water: 'market', radio: 'cafe', night: 'stripEdge', plane: 'plane' }   // [fix100] stripEdge: off the runway, by the turning pad;
 // where each note lies (spot keys in desert.js SPOTS; the map puts a container at each)
 export const noteSpots = { bulletin: 'clinic', omar: 'well', survey: 'jeep', rafi: 'gas', chapel: 'tower', ines: 'shack', market: 'market', kid: 'kidHouse', tower: 'waterTower' };
 
@@ -114,13 +114,21 @@ export function beats(G, api) {
   const pp = api.playerPos ? api.playerPos() : api.player ? (api.player.s ? api.player.s.pos : api.player) : null;
   if (!pp) return;
   const hour = G.hour ?? 12;
+  // [fix100] chapter shortcuts the core done-keys can't express (OR conditions): ch1 reach:home, ch2 more water than at the start
+  const inv = G.inv || {};
+  if (S.water0 == null) S.water0 = inv.water || 0;
+  if (G.phase === 'outbreak' && api.setStage && G.state === 'play') {
+    const H = { x: -34, z: 2.4 };   // SPOTS.home
+    if (G.stage === 0 && (G.day > 1 || hour >= 12.05) && Math.hypot(pp.x - H.x, pp.z - H.z) < 7) api.setStage(1, 0.8);
+    else if (G.stage === 1 && (inv.water || 0) > S.water0) api.setStage(2, 0.8);
+  }
   if (!S.wellWarned && Math.hypot(pp.x - (-4), pp.z - (-4)) < 3.2) {
     S.wellWarned = true;
     if (api.think) api.think(hour >= 12 || hour < 6 ? 'The well. That smell — like hot metal. I\'m not drinking that.' : 'The old well. The water\'s fizzing in the bucket. Weird.');
   }
   if (!S.stripSeen && Math.abs(pp.x - 92) < 9 && pp.z > -96 && pp.z < 36) {
     S.stripSeen = true;
-    if (api.think) api.think(hour >= 5.5 && hour < 12 ? 'The strip. Come on, Ines...' : 'The airstrip. The plane comes at half past five. I need to be here — alive.');
+    if (api.think) api.think((G.day || 1) >= 3 && hour >= 5.5 && hour < 12 ? 'The strip. Come on, Ines...' : 'The airstrip. The plane comes Monday at half past five. I need to be here — alive.');
   }
 }
 

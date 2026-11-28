@@ -5252,7 +5252,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     if ((houseT -= dt) <= 0) { houseT = 0.4; for (const H of W.houses) { const d = Math.hypot(H.x - focus.x, H.z - focus.z); if (H.HG) { const v = H === inside || d < HOUSE_D; if (H.HG.visible !== v) H.HG.visible = v; } if (H.atticG) { const v = H === inside || d < 14; if (H.atticG.visible !== v) H.atticG.visible = v; } if (H.ladderG) { const v = H === inside || d < 26; if (H.ladderG.visible !== v) H.ladderG.visible = v; } } }
     // up in an attic (or on a roof): what's downstairs can't be searched from there, and the attic's own things can
     const fy = focus.gy || 0, up = fy > 2.2;
-    if (W._up !== up) { W._up = up; for (const c of W.containers) if (c.house) c.hidden = up ? !c.attic : !!c.attic; }
+    // [fix100] each house container shows on its own floor only (attic, warden's office, stadium upper decks), by floor height
+    { const rf = Math.round(fy); if (W._upF !== rf) { W._upF = rf; for (const c of W.containers) if (c.house) c.hidden = Math.abs((c.floorY || 0) - fy) > 1.6; } }
     // in an attic the bare bulb is on (one light, moved to whichever attic you're in)
     { const H = up && inside && inside.bulb && fy < inside.yTop(0) - 0.6 ? inside : null;
       if (H) { atticLight.position.set(H.bulb[0], H.bulb[2] - 0.05, H.bulb[1]); atticLight.intensity = 3.2; } else atticLight.intensity = 0;

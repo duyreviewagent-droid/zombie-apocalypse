@@ -19,6 +19,9 @@ const EX = {
   brake: '<rect x="5" y="9" width="14" height="10" rx="1.5"/><path d="M8 9V6h8v3"/>',
   exit: '<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>',
   hbrake: '<circle cx="12" cy="12" r="8"/><path d="M12 7v6"/><circle cx="12" cy="16.2" r=".6"/>',
+  horn: '<path d="M4 10v4h3l6 4V6l-6 4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>',   // [fix100]
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',   // [fix100]
+  radio: '<rect x="5" y="8" width="14" height="13" rx="2"/><path d="M8 8l8-5"/><circle cx="12" cy="14.5" r="2.6"/>',   // [fix100]
 };
 export const ic = n => EX[n] ? `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EX[n]}</svg>` : icon(n);
 
@@ -41,7 +44,7 @@ export const TOUCH_TIPS = {
   zombie: { keys: ['Attack'], text: 'Put the dot on the <b>head</b> — only that puts them down for good. Or don\'t fight: run, and close doors behind you.' },
   grab: { keys: ['MASH'], text: 'Tap <b>MASH</b> as fast as you can to break free before it bites.' },
   night: { keys: ['Light'], text: 'Tap the <b>flashlight</b> button. It helps you see — and helps them see you.' },
-  bleed: { keys: ['Heal'], text: 'You\'re bleeding. Tap the <b>bandage</b> button — or open the backpack and use one.' },
+  bleed: { keys: ['Heal'], text: 'You\'re bleeding. Tap the <b>HEAL</b> button — or open the backpack and use one.' },
   hungry: { keys: ['Bag'], text: 'Open your <b>backpack</b> (top right) and eat something before you get weak.' },
   weapon: { keys: ['Slots'], text: 'It\'s in your hand. Tap the <b>weapon slots</b> at the top right to switch — the rest ride on your backpack.' },
 };
@@ -51,7 +54,7 @@ export function touchStep(S, tips = false) {
   return T ? { ...S, ...T } : S;
 }
 // in-game text that names keys, said for thumbs
-const TW = { F: 'LIGHT', Q: 'HEAL', Tab: 'BAG', T: 'phone', C: 'DUCK', V: 'view', L: 'LAMP', G: 'THROW', H: 'FIRE', R: 'RELOAD' };
+const TW = { F: 'LIGHT', Q: 'HEAL', Tab: 'BAG', T: 'phone', C: 'CROUCH', V: 'view', L: 'LAMP', G: 'THROW', H: 'FIRE', R: 'RELOAD' };
 export function touchWords(s) {
   if (!DEV.touch || !s || typeof s !== 'string') return s;
   return s
@@ -59,6 +62,7 @@ export function touchWords(s) {
     .replace(/W pedal · S brake · A \/ D steer · Shift sprint · Space jump · E get off/g, 'GAS pedals · stick steers · EXIT gets off')
     .replace(/press L to light it, E to set it down/g, 'the LAMP button lights it, USE sets it down')
     .replace(/\b([Pp])ress (<b>|<kbd>)?E(<\/b>|<\/kbd>)?(?![a-zA-Z])/g, (m, p, a = '', b = '') => (p === 'P' ? 'Tap ' : 'tap ') + a + 'USE' + b)
+    .replace(/\bE( again)?:/g, 'USE$1:')   // [fix100]
     .replace(/<b>E<\/b>/g, '<b>USE</b>').replace(/— E\b/g, '— USE')
     .replace(/\bMash (<b>|<kbd>)?Space(<\/b>|<\/kbd>)?/gi, 'Tap MASH')
     .replace(/\b([Pp])ress (<b>|<kbd>)?(F|Q|Tab|T|C|V|L|G|H|R)(<\/b>|<\/kbd>)?(?![a-zA-Z0-9])/g, (m, p, a = '', k, b = '') => (p === 'P' ? 'Tap' : 'tap') + ' the ' + a + TW[k] + b + ' button');
@@ -132,7 +136,12 @@ body.touch.phone #prompt .sm { flex-basis: 100%; margin-top: 2px; }
 body.touch.phone { --ui: .66 !important; }
 body.touch.phone #compass { top: calc((env(safe-area-inset-top, 0px) + 54px) / var(--ui)) !important; width: 260px !important; }
 body.touch.phone #tut { width: min(420px, 50vw) !important; }
-body.touch.tablet #tut { top: calc((env(safe-area-inset-top, 0px) + 98px) / var(--ui)) !important; }
+body.touch.tablet #tut { top: calc((env(safe-area-inset-top, 0px) + 136px) / var(--ui)) !important; }   /* [fix100] below #zCount */
+body.touch.tcBag #tut, body.touch.tablet.tcBag #tut { display: none !important; }   /* [fix100] the open backpack wins over the tutorial card */
+body.touch.phone #toasts .toast:nth-last-child(n+3) { display: none; }   /* [fix100] phones: two toasts at most, clear of the stick */
+body.touch.phone.tcBig #slots { visibility: hidden !important; }   /* [fix100] */
+#tc .tb.opening { transform: scale(.88); background: rgba(236,230,218,.4); }   /* [fix100] */
+body.touch #tcT #mpChatBtn { position: relative !important; left: auto !important; bottom: auto !important; top: auto !important; pointer-events: auto; height: 48px; padding: 0 12px !important; }   /* [fix100] CHAT in the top-right row */
 body.touch.phone #vitals { width: 230px !important; padding: 8px 10px !important; }
 body.touch.phone #obj { width: min(300px, 40vw) !important; min-width: 150px !important; box-sizing: border-box; }
 body.touch.phone #obj .ch { letter-spacing: .18em !important; flex-wrap: wrap; }
@@ -167,6 +176,7 @@ export function initTouch(A) {
     const was = s.size > 0; if (on) s.add(src); else s.delete(src);
     if (!was && s.size) fire('keydown', code); else if (was && !s.size) fire('keyup', code);
   }
+  const buzz = ms => { try { if (save.haptics !== false && navigator.vibrate) navigator.vibrate(ms); } catch { } };   // [fix100] haptics (Android; iOS ignores it)
   function releaseAll() { for (const [code, s] of held) if (s.size) { s.clear(); fire('keyup', code); } G.mouse.left = G.mouse.right = false; if (A.rdrag) A.rdrag.on = false; stickEnd(); lookId = null; for (const b of Object.values(B)) b.el.classList.remove('dn'); }
 
   // ---- DOM
@@ -191,11 +201,11 @@ export function initTouch(A) {
   // on foot
   btn('attack', R, { big: true, icon: 'fist', em: '', s: 98, at: [0, 0], down: () => { if (G.grabbedBy) { press('Space'); return; } try { A.assist && A.assist(); } catch { } G.mouse.left = true; G.clickReq = true; }, up: () => { G.mouse.left = false; }, label: 'Attack' });
   btn('aim', R, { icon: 'eye', em: 'aim', s: 64, at: [132, 184], down: () => { G.mouse.right = true; if (A.rdrag) { A.rdrag.on = true; A.rdrag.d = 0; A.rdrag.t = performance.now(); } }, up: () => { G.mouse.right = false; if (A.rdrag) A.rdrag.on = false; }, label: 'Aim / zoom (hold)' });
-  btn('bag', R, { icon: 'backpack', em: 'bag', s: 64, at: [132, 88], tap: () => press('Tab'), label: 'Backpack' });
+  btn('bag', R, { icon: 'backpack', em: 'bag', s: 64, at: [134, 84], tap: () => { const n = performance.now(); if (n - (B.bag.tT || 0) < 650) return; B.bag.tT = n; B.bag.el.classList.add('opening'); setTimeout(() => B.bag.el.classList.remove('opening'), 650); press('Tab'); }, label: 'Backpack' });   // [fix100] instant feedback; a second tap mid-animation is ignored
   btn('use', R, { icon: 'hand', em: 'use', s: 64, at: [136, 153], tap: () => press('KeyE'), label: 'Use' });
   btn('jump', R, { icon: 'jump', em: 'jump', s: 64, at: [136, 118], down: () => hold('Space', 'jump', true), up: () => hold('Space', 'jump', false), label: 'Jump / climb' });
   btn('shove', R, { icon: 'shove', em: 'shove', s: 56, at: [212, 182], tap: () => { G.shoveReq = true; }, label: 'Shove' });
-  btn('crouch', R, { icon: 'crouch', em: 'duck', s: 56, at: [212, 160], tap: () => press('KeyC'), label: 'Crouch' });
+  btn('crouch', R, { icon: 'crouch', em: 'crouch', s: 56, at: [212, 160], tap: () => press('KeyC'), label: 'Crouch' });
   btn('reload', R, { icon: 'reload', em: 'reload', s: 56, at: [212, 138], tap: () => press('KeyR'), label: 'Reload' });
   btn('heal', R, { icon: 'cross', em: 'heal', s: 56, at: [212, 116], tap: () => press('KeyQ'), label: 'Bandage' });
   btn('bottle', R, { icon: 'bottle', em: 'throw', s: 52, at: [286, 177], tap: () => press('KeyG'), label: 'Throw a bottle' });
@@ -207,6 +217,11 @@ export function initTouch(A) {
   btn('brake', R, { icon: 'brake', em: 'brake', s: 64, at: [104, 180], down: () => hold('KeyS', 'brake', true), up: () => hold('KeyS', 'brake', false), label: 'Brake / reverse' });
   btn('hbrake', R, { icon: 'hbrake', em: 'drift', s: 52, at: [100, 112], down: () => hold('Space', 'hb', true), up: () => hold('Space', 'hb', false), label: 'Handbrake' });
   btn('exit', R, { icon: 'exit', em: 'exit', s: 52, at: [178, 150], tap: () => press('KeyE'), label: 'Get out' });
+  btn('horn', R, { icon: 'horn', em: 'horn', s: 52, at: [178, 118], down: () => hold('KeyH', 'horn', true), up: () => hold('KeyH', 'horn', false), label: 'Horn (hold)' });   // [fix100]
+  // [fix100] multiplayer voice: hold to talk / to use the radio (presses the voice keys set in voice settings)
+  const vKey = k => { try { return JSON.parse(localStorage.getItem('zapoc.voice') || '{}')[k]; } catch { return null; } };
+  btn('talk', R, { icon: 'mic', em: 'talk', s: 52, at: [212, 94], down: () => hold(vKey('pttKey') || 'KeyB', 'talk', true), up: () => hold(vKey('pttKey') || 'KeyB', 'talk', false), label: 'Talk (hold)' });
+  btn('radio', R, { icon: 'radio', em: 'radio', s: 52, at: [212, 202], down: () => hold(vKey('radioKey') || 'KeyN', 'radio', true), up: () => hold(vKey('radioKey') || 'KeyN', 'radio', false), label: 'Radio (hold)' });
   // the top row
   btn('view', T, { icon: 'view', tap: () => press('KeyV'), label: 'First / third person' });
   btn('phone', T, { icon: 'phone', tap: () => press('KeyT'), label: 'Phone' });
@@ -224,7 +239,7 @@ export function initTouch(A) {
       e.preventDefault(); e.stopPropagation();
       for (const t of e.changedTouches) { owner.set(t.identifier, id); if (id === 'attack' || id === 'aim') bLook.set(t.identifier, [t.clientX, t.clientY]); }
       if (el.classList.contains('dn')) return;
-      el.classList.add('dn'); b.t0 = performance.now();
+      el.classList.add('dn'); b.t0 = performance.now(); buzz(12);   // [fix100] haptics
       try { if (b.down) b.down(); else if (b.tap) b.tap(); } catch (err) { console.error(err); }
       A.tapSound && A.tapSound();
     }, { passive: false });
@@ -243,7 +258,7 @@ export function initTouch(A) {
     // a mouse / pencil without touch events (and the tests): plain clicks still work
     el.addEventListener('mousedown', e => { if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; e.preventDefault(); el.classList.add('dn'); if (b.down) b.down(); else if (b.tap) b.tap(); const up = () => { el.classList.remove('dn'); b.up && b.up(); removeEventListener('mouseup', up); }; addEventListener('mouseup', up); });
   }
-  mash.addEventListener('touchstart', e => { e.preventDefault(); mash.classList.add('dn'); press('Space'); }, { passive: false });
+  mash.addEventListener('touchstart', e => { e.preventDefault(); mash.classList.add('dn'); buzz(20); press('Space'); }, { passive: false });
   mash.addEventListener('touchend', e => { e.preventDefault(); mash.classList.remove('dn'); }, { passive: false });
   mash.addEventListener('mousedown', e => { e.preventDefault(); press('Space'); });
 
@@ -265,7 +280,7 @@ export function initTouch(A) {
     if (ST.id == null) return;
     const dur = performance.now() - ST.t0;
     ST.lastTap = dur < 230 && ST.m < 0.3; ST.lastEnd = performance.now();
-    ST.id = null; ST.m = 0; G.stick = null; stickKeys(0, 0, 0);
+    ST.id = null; ST.m = 0; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100]
     stickEl.classList.add('idle'); knob.style.transform = '';
   }
   function stickKeys(x, y, m) {
@@ -284,6 +299,7 @@ export function initTouch(A) {
     const nx = L2 ? dx / L2 : 0, ny = L2 ? -dy / L2 : 0, mm = m < dead ? 0 : (m - dead) / (1 - dead);
     ST.x = nx * mm; ST.y = ny * mm; ST.m = Math.min(1, L2 / RAD);
     G.stick = mm > 0 ? { x: ST.x, y: ST.y, m: mm } : null;
+    G.input = G.input || {}; G.input.steerX = A.driving && A.driving() ? ST.x : 0;   // [fix100] analog steering for drive.js
     const kx = Math.min(L2, RAD) * nx, ky = -Math.min(L2, RAD) * ny; knob.style.transform = `translate(${kx}px, ${ky}px)`;
     stickKeys(ST.x, ST.y, ST.m);
   }
@@ -370,9 +386,12 @@ export function initTouch(A) {
     show('heal', foot && band > 0 && (G.bleed > 0 || A.hp() < 100));
     show('bottle', foot && (inv.bottle || 0) > 0); show('molotov', foot && (inv.molotov || 0) > 0);
     show('light', foot && (inv.flashlight || 0) > 0); show('lantern', foot && (inv.lantern || 0) > 0);
-    for (const id of ['gas', 'brake', 'hbrake', 'exit']) show(id, mode === 'drive');
-    show('view', foot || mode === 'drive'); show('bag', foot); show('phone', foot || mode === 'phone'); show('pause', mode !== 'phone');
-    for (const id of ['attack', 'aim', 'use', 'jump', 'shove', 'crouch', 'reload', 'heal', 'bottle', 'molotov', 'light', 'lantern']) if (mode === 'grab') show(id, false);
+    for (const id of ['gas', 'brake', 'hbrake', 'exit', 'horn']) show(id, mode === 'drive');
+    show('view', foot || mode === 'drive'); show('bag', foot); show('phone', (foot || mode === 'phone') && G.role !== 'inmate'); show('pause', mode !== 'phone');   // [fix100] no phone for an inmate
+    { const cb = $('mpChatBtn'), mp = !!cb && cb.style.display !== 'none'; if (cb && cb.parentNode !== T) T.insertBefore(cb, T.firstChild); show('talk', mp && foot); show('radio', mp && foot); }   // [fix100] MP: CHAT in the top row, TALK / RADIO
+    if (mode === 'grab' && !tick.grab) buzz([40, 30, 40]); tick.grab = mode === 'grab';   // [fix100] haptics on a grab
+    { const hp = A.hp(); if (hp < (tick.hp ?? hp) - 3) buzz(30); if (hp < (tick.hp ?? hp) - 3 || hp > (tick.hp ?? 0)) tick.hp = hp; }   // [fix100] ...and on a hit
+    for (const id of ['attack', 'aim', 'use', 'jump', 'shove', 'crouch', 'reload', 'heal', 'bottle', 'molotov', 'light', 'lantern', 'talk', 'radio']) if (mode === 'grab') show(id, false);
     // state on the buttons
     B.crouch.el.classList.toggle('on', !!G.crouch);
     B.light.el.classList.toggle('on', !!G.flashlight);
@@ -396,6 +415,9 @@ export function initTouch(A) {
     // ...and the toasts (and the tips while driving) under the objective box
     { const ob = $('obj').getBoundingClientRect(), b = ob.height ? Math.round(ob.bottom) : 0; if (b && Math.abs((tick.ob || 0) - b) > 2) { tick.ob = b; document.body.style.setProperty('--objB', b + 'px'); } }
     fitRing();
+    // [fix100] phones: the "Use" prompt never sits under the tutorial card
+    if (DEV.phone) { const pe = $('prompt'), tu = $('tut'), tr = tu && getComputedStyle(tu).display !== 'none' ? tu.getBoundingClientRect() : null; pe.style.removeProperty('top'); const pr = pe.getBoundingClientRect();
+      if (tr && tr.width && pr.width && pr.left < tr.right && pr.right > tr.left && pr.top < tr.bottom && pr.bottom > tr.top) { const z = parseFloat(getComputedStyle(pe).zoom) || 1; pe.style.setProperty('top', ((tr.bottom + 8 + pr.height / 2) / z) + 'px', 'important'); } }
   }
   // keep the ring's buttons clear of the weapon slots (short screens): any button that would sit under them slides down
   let ringKey = '';
@@ -403,11 +425,30 @@ export function initTouch(A) {
     const sr = $('slots').getBoundingClientRect(), vis = Object.keys(B).filter(id => B[id].at && !B[id].el.classList.contains('off'));
     const key = innerWidth + 'x' + innerHeight + ':' + Math.round(sr.bottom) + ':' + Math.round(sr.left) + ':' + vis.join(',');
     if (key === ringKey) return; ringKey = key;
-    for (const id of vis) {
-      const b = B[id], el = b.el; el.style.marginTop = '';
-      if (!sr.width) continue;
-      const r = el.getBoundingClientRect();
-      if (r.right > sr.left && r.left < sr.right && r.top < sr.bottom + 4 && r.bottom > sr.top) el.style.marginTop = `calc(var(--s, 56px) / -2 + ${Math.ceil(sr.bottom + 4 - r.top)}px)`;
+    // [fix100] every visible ring button keeps a 6 px gap from the slots and from each other; the extras (bottle, molotov,
+    // light, lantern, talk, radio) take the nearest free spot in a grid above the ring (never past r 212 on the side)
+    const EXTRA = ['light', 'lantern', 'bottle', 'molotov', 'talk', 'radio'], GAP = 6, placed = [];
+    const hit = (r, q) => r.left < q.right + GAP && r.right > q.left - GAP && r.top < q.bottom + GAP && r.bottom > q.top - GAP;
+    const rr = R.getBoundingClientRect(), topMin = 6;
+    for (const id of vis.filter(i => !EXTRA.includes(i))) {
+      const el = B[id].el; el.style.marginTop = ''; el.style.marginLeft = '';
+      let r = el.getBoundingClientRect();
+      el.dataset.sy = 0; if (sr.width && hit(r, sr)) { el.dataset.sy = Math.ceil(sr.bottom + GAP - r.top); el.style.marginTop = `calc(var(--s, 56px) / -2 + ${el.dataset.sy}px)`; r = el.getBoundingClientRect(); }
+      let mx = 0, my = 0; for (let k = 0; k < 6; k++) { const q = placed.find(p => hit(r, p)); if (!q) break;   // the smallest nudge that clears it
+        const d = [[-(r.right - q.left + GAP), 0], [q.right + GAP - r.left, 0], [0, -(r.bottom - q.top + GAP)], [0, q.bottom + GAP - r.top]].filter(([x, y]) => r.right + x < innerWidth - 2 && r.bottom + y < innerHeight - 2 && r.top + y > 2).sort((a, b) => Math.abs(a[0] + a[1]) - Math.abs(b[0] + b[1]))[0]; if (!d) break;
+        mx += Math.ceil(d[0]); my += Math.ceil(d[1]); el.style.marginLeft = `calc(var(--s, 56px) / -2 + ${mx}px)`; if (my) el.style.marginTop = `calc(var(--s, 56px) / -2 + ${my + (parseFloat(el.dataset.sy) || 0)}px)`; r = el.getBoundingClientRect(); }
+      placed.push(r);
+    }
+    const cand = []; for (const x of [4, -58, -120, -182]) for (const y of [-200, -258, -316, -374]) cand.push([x * K, y * K]);
+    for (const y of [-30, -90, -150, -210, -270]) cand.push([-262 * K, y * K]);   // short screens: a column left of the ring
+    cand.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
+    for (const id of vis.filter(i => EXTRA.includes(i))) {
+      const el = B[id].el, sz = (B[id].s || 52) * K; el.style.marginTop = ''; el.style.marginLeft = '';
+      for (const [x, y] of cand) {
+        const r = { left: rr.left + x - sz / 2, right: rr.left + x + sz / 2, top: rr.top + y - sz / 2, bottom: rr.top + y + sz / 2 };
+        if (r.top < topMin || r.bottom > innerHeight - 4 || r.right > innerWidth - 4 || r.left < innerWidth * 0.52 || (sr.width && hit(r, sr)) || placed.some(p => hit(r, p))) continue;
+        el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px'; placed.push(r); break;
+      }
     }
     // phones: the "Use" prompt sits just left of whichever ring buttons are showing at its height (it's CSS-zoomed: divide by it)
     if (DEV.phone) {
@@ -418,7 +459,7 @@ export function initTouch(A) {
     }
   }
   // test hooks
-  window.ZA_TOUCH = { B, stick: (x, y) => { G.stick = x || y ? { x, y, m: Math.min(1, Math.hypot(x, y)) } : null; stickKeys(x, y, Math.hypot(x, y)); }, look: (dx, dy) => A.look(dx, dy), tap: id => { const b = B[id]; if (b.down) { b.down(); setTimeout(() => b.up && b.up(), 80); } else b.tap(); }, hold: (id, on) => { const b = B[id]; on ? b.down() : b.up(); }, held, releaseAll };
+  window.ZA_TOUCH = { B, fitRing: () => { ringKey = ''; fitRing(); }, stick: (x, y) => { G.stick = x || y ? { x, y, m: Math.min(1, Math.hypot(x, y)) } : null; stickKeys(x, y, Math.hypot(x, y)); }, look: (dx, dy) => A.look(dx, dy), tap: id => { const b = B[id]; if (b.down) { b.down(); setTimeout(() => b.up && b.up(), 80); } else b.tap(); }, hold: (id, on) => { const b = B[id]; on ? b.down() : b.up(); }, held, releaseAll };
   return { tick, releaseAll };
 }
 
@@ -432,6 +473,7 @@ export function initTouch(A) {
 ;(() => {   // phones: fit the tutorial box into the free gap between the objective (left), the clock (top) and the buttons (right)
   const fit = () => {
     const tut = document.getElementById('tut'); if (!tut || !document.body.classList.contains('phone') || !document.body.classList.contains('touch')) return;
+    if (document.body.classList.contains('tcBag')) { document.body.classList.remove('tutCover'); return; }   // [fix100] hidden by CSS while the backpack is open
     if (!tut.getBoundingClientRect().width || getComputedStyle(tut).display === 'none' || +getComputedStyle(tut).opacity === 0) { document.body.classList.remove('tutCover'); return; }
     const R = id => { const e = document.getElementById(id); const r = e && e.getBoundingClientRect(); return r && r.width && getComputedStyle(e).display !== 'none' ? r : null; };
     document.body.classList.remove('tutCover');
@@ -442,9 +484,12 @@ export function initTouch(A) {
     if (right - left < 240) {   // small phone: no room beside the objective — the tutorial takes the objective's place while it's up
       document.body.classList.add('tutCover'); left = 8; if (vit) top = Math.max(top, vit.bottom + 6);
     } else { const clk = R('clock'); if (clk && clk.right > left && clk.left < right) top = Math.max(top, clk.bottom + 4); }
-    const w = Math.min(340, right - left);
+    const w = Math.min(300, right - left);   // [fix100] about 300 wide, clear of the zombie counter
+    { const zc = R('zCount'); if (zc && zc.right > left && zc.left < left + w) top = Math.max(top, zc.bottom + 6); }
     let maxH = innerHeight - top - 12;
     for (const b of document.querySelectorAll('#tc .tb')) { if (getComputedStyle(b).display === 'none') continue; const r = b.getBoundingClientRect(); if (r.width && r.left < left + w && r.right > left) maxH = Math.min(maxH, r.top - top - 8); }
+    { const sk = R('tcStick'); if (sk && sk.left < left + w && sk.right > left) maxH = Math.min(maxH, sk.top - top - 8); }   // [fix100] never over the stick
+    maxH = Math.min(maxH, 170);
     for (const [k, v] of Object.entries({ left: left + 'px', width: w + 'px', top: top + 'px', 'max-height': Math.max(90, maxH) + 'px', right: 'auto', transform: 'none', bottom: 'auto', zoom: '1' })) tut.style.setProperty(k, v, 'important');
   };
   setInterval(fit, 400); addEventListener('resize', fit);

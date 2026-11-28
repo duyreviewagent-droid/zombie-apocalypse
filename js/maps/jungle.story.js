@@ -2,7 +2,7 @@
 // You came up the coast with a small expedition (Dr. Elena Ruiz, the boat's skipper Tomas, the guide Kofi) to find
 // the Halvorsen research team: five scientists who stopped answering the radio nine days ago. They were sampling a
 // glowing mineral in the old cave under the mountain. The samples were what started it. The boat — the RIO LENTO —
-// waits at the dock. Tomas says he leaves at 06:00, at first light, with or without you.
+// waits at the dock. Tomas says he leaves at 06:00 on Day 3, at first light, with or without you.
 // Chapters move on as you do things; notes in tents, the lab and on the bodies tell the rest.
 // (Same shape as js/story.js: NOTES, RADIO, CHAPTERS, TIPS; plus INTRO, CAST, ENDING and the map-specific bits.)
 
@@ -16,7 +16,7 @@ export const INTRO = {
     'Nine days ago the Halvorsen research team stopped answering the radio.',
     'Five scientists. A camp up the valley. A cave nobody local will go into.',
     'Dr. Ruiz hired the RIO LENTO and the three of you to bring them home.',
-    'Tomas will keep the boat at the dock until first light tomorrow. Not a minute more.',
+    'Tomas will keep the boat at the dock until first light on Day 3 (06:00). Not a minute more.',   // [fix100]
   ],
   start: 'beach',   // spawn key in the layout (jungle.js SPOTS.start)
 };
@@ -31,7 +31,7 @@ export const CAST = [
 ];
 
 export const NOTES = {
-  manifest: { title: 'RIO LENTO — passenger list', text: 'RIO LENTO, charter, Rio Verde north coast.\n\n1. Dr. E. Ruiz\n2. K. Mensah (guide)\n3. — (you)\n\nReturn: departs dock 06:00, Day 2.\nFuel: one trip. Skipper will NOT wait.\n\n— T.' },
+  manifest: { title: 'RIO LENTO — passenger list', text: 'RIO LENTO, charter, Rio Verde north coast.\n\n1. Dr. E. Ruiz\n2. K. Mensah (guide)\n3. — (you)\n\nReturn: departs dock 06:00, Day 3.\nFuel: one trip. Skipper will NOT wait.\n\n— T.' },
   campLog: { title: 'Halvorsen camp — field log', text: 'Day 3. Priya\'s samples from Chamber 2 fluoresce green without UV. Never seen anything like it. Geiger clicks, but low.\n\nDay 5. The mineral is giving off gas in water. CO2 and something else. Marco got a lungful at the underground lake. Headache, fever.\n\nDay 6. Marco bit Dr. Lind. He doesn\'t remember doing it.\n\nDay 7. Marco is dead.\n\nDay 7, evening. Marco is walking around.' },
   priya: { title: 'Priya\'s notebook, in her tent', text: 'Sample V-12: radium-bearing, embedded in a calcite crust. When it gets wet it fizzes. The gas makes people\'s blood glow under the lamp.\n\nI told Nils to stop. He moved the whole lab into the cave so "nothing leaves the mountain."\n\nIt already left. The bats drink from that lake.' },
   generator: { title: 'Taped to the generator', text: 'GENNY RULES\n- Diesel only (the red cans in the supply hut)\n- Run it 2 hrs max at night\n- Do NOT run it in the cave tunnel, Nils, I am serious\n\n— P.' },
@@ -70,11 +70,11 @@ export const CHAPTERS = [
   { id: 'trail', title: 'THE EXPEDITION', goal: 'Follow the river trail north. Find the <b>Halvorsen research camp</b>.', done: 'reach:camp' },
   { id: 'camp', title: 'THE CAMP', goal: 'Search the camp: <b>tents</b>, the <b>huts on stilts</b>, the <b>generator</b>. Find a <b>flashlight</b> and the <b>field log</b>.', done: 'note:campLog' },
   { id: 'throat', title: 'THE THROAT', goal: 'Into the cave under the mountain. Find the <b>cave lab</b> and the <b>radio</b>. Press <b>F</b> for light.', done: 'radio' },
-  { id: 'night', title: 'THE NIGHT', goal: 'Get out of the mountain and back down the valley to the beach. Survive until <b>06:00</b>. Be at the <b>north dock</b>.', done: 'time:5.9' },
+  { id: 'night', title: 'THE NIGHT', goal: 'Get out of the mountain and back down the valley to the beach. Survive until <b>06:00 on Day 3</b>. Be at the <b>north dock</b>.', done: 'time:5.9' },
   { id: 'boat', title: 'THE BOAT', goal: 'When the <b>RIO LENTO</b> comes in to the <b>north dock</b> at 06:00, Tomas waits <b>two minutes</b> (120 s). Get aboard — <b>E</b>.', done: 'board' },
 ];
 
-// the way out: the boat at the end of the dock (jungle.js SPOTS.boat), at 06:00 on day 2, for 120 seconds
+// the way out: the boat at the end of the dock (jungle.js SPOTS.boat), at 06:00 on Day 3 (main.js adds a day to schedule), for 120 seconds
 export const ENDING = {
   kind: 'boat',
   at: 'boat',          // spot key in jungle.js
@@ -117,7 +117,7 @@ export const news = {
   reporter: [[18.0, BROADCAST.lines[3]]],
   title: BROADCAST.title,
 };
-// the way out: the RIO LENTO at the north dock, first light (06:00) on day 2, 2 minutes (then the island is closed)
+// the way out: the RIO LENTO at the north dock, first light (06:00) on Day 3 (schedule day 2 + main.js's +1), 2 minutes (then the island is closed)
 export const ending = {
   kind: 'boat',
   at: { x: 40.2, z: 139, yaw: 0 },   // = jungle.js LZ (on the dock beside the boat)

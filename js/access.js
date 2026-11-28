@@ -11,6 +11,9 @@ let E = null, cv = null, g = null, badge = null, gameT = 0;   // gameT: seconds 
 const nums = [];   // { x, y, z, v, t, col, big }
 const hurtSeen = new Map();   // zombie → time it was last hurt (bars show for hurt ones)
 const V = new THREE.Vector3();
+const lastHp = new WeakMap();   // [fix100] module-level so it can be cleared when a pooled zombie is put away / woken again
+const losC = new Map();   // [fix100] unit → { t, ok }: can the camera see it (bars only for ones you can see)
+let hudR = [], arrowBlock = [], rT = 0;   // [fix100] HUD + touch-button rects (cached every 1 s): bars/numbers skip them, arrows avoid them
 export const OPTS = [
   ['dmgNums', 'Damage numbers', 'how hard each hit lands, floating off the body'],
   ['zCount', 'Zombie counter', 'how many are on the map, near you, and chasing you'],
@@ -31,24 +34,30 @@ export function init(env) {
   st.textContent = `#zCount { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 96px); z-index: 7; display: none; gap: 10px; align-items: center; padding: 5px 12px; border-radius: 3px; background: rgba(10,10,9,.62); border: 1px solid rgba(255,255,255,.12); color: #ece6da; font: 500 13px Oswald, sans-serif; letter-spacing: .12em; white-space: nowrap; pointer-events: none; }
 #zCount b { color: #ff8a70; font-weight: 600; } #zCount .ch { color: #ff4a3a; }
 body.playing.accZ #zCount { display: flex; }
+#zCount.accOff, body.bagopen #zCount, body.tcBag #zCount, body.paused #zCount, body:has(.screen.show) #zCount { display: none !important; } /* [fix100] */
+#pause .accPause { text-align: left; margin: 10px 0 6px; } #pause .accPause .opt { margin: 0 0 6px !important; padding: 8px 12px !important; text-transform: none !important; letter-spacing: .04em !important; color: var(--bone, #ece6da) !important; font: 500 14px Oswald, sans-serif; border: 1px solid var(--edge, rgba(255,255,255,.1)); } #pause .accPause .opt small { text-transform: none !important; letter-spacing: 0 !important; } #pause .accPause .accHead { margin: 6px 0 6px; font-size: 11px; letter-spacing: .28em; color: #d8c27a; } /* [fix100] like #who */
+body.accBig #vitals, body.accBig #weapon { zoom: calc(var(--ui, 1) * 1.12) !important; } body.accBig #slots { zoom: calc(var(--ui, 1) * 1.1) !important; } html.touch body.accBig #slots { zoom: .9 !important; } body.accBig #zCount { font-size: 15px; } body.accBig.accBig #tutTitle { font-size: 120% !important; } body.accBig.accBig #tutText { font-size: 115% !important; } body.accBig #tc .tb em { font-size: 12.5px !important; } /* [fix100] bigger text */
 body.accBig #caption { font-size: 22px !important; } body.accBig #objList, body.accBig .toast, body.accBig #prompt { font-size: 115% !important; } body.accBig #clock .d, body.accBig #obj .ch { font-size: 14px !important; }
 #who .accHead { margin: 14px 0 4px; font-size: 11px; letter-spacing: .28em; color: #d8c27a; }`;
   document.head.appendChild(st);
   // every hit YOU land fires C.events.hitmarker (after the hp comes off, before hurt/kill): the damage is what came off
-  const lastHp = new WeakMap();
   const prevHurt = E.C.events.hurt;
-  E.C.events.hurt = (v, dmg, by, info) => { prevHurt && prevHurt(v, dmg, by, info); if (v && v.zombie) hurtSeen.set(v, gameT); };
+  E.C.events.hurt = (v, dmg, by, info) => {
+    prevHurt && prevHurt(v, dmg, by, info); if (v && v.zombie) hurtSeen.set(v, gameT);
+    // [fix100] combat.damage fires hitmarker, then hurt with the REAL damage: correct the number we just spawned
+    const n = nums[nums.length - 1]; if (n && n.who === v && n.t === 0 && !n.real && by && by.isPlayer && dmg > 0) { n.v = Math.max(1, Math.round(dmg)); n.real = true; }
+  };
   const prevHit = E.C.events.hitmarker;
-  E.C.events.hitmarker = (v, killed, head) => {
-    prevHit && prevHit(v, killed, head);
+  E.C.events.hitmarker = (v, killed, head, realDmg) => {
+    prevHit && prevHit(v, killed, head, realDmg);
     if (!v || !v.s) return;
-    const before = lastHp.has(v) && lastHp.get(v) > v.hp ? lastHp.get(v) : (v.maxHp || 100), dmg = Math.max(1, Math.round(before - v.hp));
-    lastHp.set(v, killed ? (v.maxHp || 100) : v.hp);
+    const before = lastHp.has(v) && lastHp.get(v) > v.hp ? lastHp.get(v) : (v.maxHp || 100), dmg = Math.max(1, Math.round(typeof realDmg === 'number' ? realDmg : before - v.hp));   // [fix100] real dmg if passed
+    if (killed) lastHp.delete(v); else lastHp.set(v, v.hp);   // [fix100]
     if (v.zombie) hurtSeen.set(v, gameT);
     if (!on('dmgNums')) return;
     const p = v.s.pos, h = (v.sizeK || 1) * 1.75;
     nums.push({ x: p.x + (Math.random() - 0.5) * 0.4, y: (v.s.gy || 0) + h * (head ? 1 : 0.75), z: p.z + (Math.random() - 0.5) * 0.4, v: dmg, t: 0,
-      col: killed ? '#ff4a3a' : head ? '#ffd24a' : '#ffffff', head: !!head, kill: !!killed, who: v });
+      col: killed ? '#ff4a3a' : head ? '#ffd24a' : '#ffffff', head: !!head, kill: !!killed, who: v, real: typeof realDmg === 'number', los: seen(v) });   // [fix100] los
     if (nums.length > 40) nums.shift();
   };
   addOptions();
@@ -72,6 +81,30 @@ function addOptions() {
   if (pz && !pz.querySelector('.accPause')) { const holder = document.createElement('div'); if (keys) pz.insertBefore(holder, keys); else pz.appendChild(holder); mk(holder, 'accPause'); }
 }
 
+// [fix100] can the camera see this body (cached 0.25 s per unit)
+function seen(u) {
+  const W0 = E.C.world; if (!W0 || !W0.los || !u || !u.s) return true;
+  const c = losC.get(u); if (c && gameT - c.t < 0.25) return c.ok;
+  const p = u.s.pos, ok = !!W0.los(E.camera.position.clone(), new THREE.Vector3(p.x, (u.s.gy || 0) + (u.sizeK || 1) * 1.5, p.z));
+  losC.set(u, { t: gameT, ok }); return ok;
+}
+// [fix100] HUD / touch rects, every 1 s; and the counter goes under the compass (and under the boss bar when one is up)
+function cacheRects() {
+  const vis = el => { if (!el) return null; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null; const cs = getComputedStyle(el); return cs.visibility === 'hidden' || +cs.opacity < 0.05 ? null : r; };
+  const id = k => vis(document.getElementById(k));
+  const touch = [...document.querySelectorAll('#tc .tb')].map(vis).filter(Boolean), tut = id('tut'), vit = id('vitals');
+  hudR = ['vitals', 'weapon', 'slots', 'compass', 'zCount', 'obj', 'clock', 'tut', 'caption', 'prompt', 'bossBar', 'help'].map(id).filter(Boolean).concat(touch);
+  arrowBlock = touch.concat([tut, vit].filter(Boolean));
+  if (badge) {
+    const cp = id('compass'), bb = document.getElementById('bossBar');
+    let top = cp ? cp.bottom + 6 : 60;
+    if ((document.body.classList.contains('bossOn') || (bb && bb.classList.contains('on'))) && bb) { const r = bb.getBoundingClientRect(); if (r.height > 1) top = Math.max(top, r.bottom + 6); else top += 48; }
+    const zm = parseFloat(getComputedStyle(badge).zoom) || 1;
+    badge.style.top = (top / zm).toFixed(1) + 'px';
+  }
+}
+const hitsHud = (x, y, pad = 0) => { for (const r of hudR) if (x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad) return true; return false; };
+
 let cT = 0;
 export function update(dt) {
   if (!E) return;
@@ -79,9 +112,11 @@ export function update(dt) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const P = E.P(), G = E.G, cam = E.camera, play = G.state === 'play' && P && P.s;
-  if (!play) { nums.length = 0; return; }
+  if (!play) { nums.length = 0; if (badge) badge.classList.add('accOff'); return; }
   gameT += dt;
+  if ((rT -= dt) <= 0) { rT = 1; cacheRects(); for (const u of E.Z.list) if (!u.active || !u.alive) { lastHp.delete(u); hurtSeen.delete(u); losC.delete(u); } }   // [fix100] cleared on wake
   const zs = E.Z.list.filter(u => u.alive && u.active);
+  if (badge) badge.classList.toggle('accOff', G.phase === 'calm' || !zs.length);   // [fix100]
   // the counter
   if (on('zCount') && (cT -= dt) <= 0) {
     cT = 0.3; let near = 0, chase = 0;
@@ -94,7 +129,7 @@ export function update(dt) {
     for (const u of zs) {
       const d = u.s.pos.distanceTo(P.s.pos); if (d > 30) continue;
       const hurt = hurtSeen.get(u); if (!(u.bossT || (hurt != null && gameT - hurt < 8 && u.hp < u.maxHp))) continue;
-      const sp = toScreen(u.s.pos.x, (u.s.gy || 0) + (u.sizeK || 1) * 1.95 + 0.15, u.s.pos.z); if (!sp) continue;
+      const sp = toScreen(u.s.pos.x, (u.s.gy || 0) + (u.sizeK || 1) * 1.95 + 0.15, u.s.pos.z); if (!sp || hitsHud(sp[0], sp[1], 30) || !seen(u)) continue;   // [fix100]
       const w = Math.max(28, 60 - d * 1.2), f = Math.max(0, Math.min(1, u.hp / (u.maxHp || 100)));
       g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(sp[0] - w / 2 - 1, sp[1] - 1, w + 2, 6);
       g.fillStyle = f > 0.5 ? '#c8b04a' : f > 0.25 ? '#d87a2a' : '#d8392a'; g.fillRect(sp[0] - w / 2, sp[1], w * f, 4);
@@ -106,8 +141,8 @@ export function update(dt) {
     for (let i = nums.length - 1; i >= 0; i--) {
       const n = nums[i]; n.t += dt; if (n.t > 1.2) { nums.splice(i, 1); continue; }
       if (!n.kill && n.who && !n.who.alive) { n.kill = true; n.col = '#ff4a3a'; }
-      const sp = toScreen(n.x, n.y + n.t * 0.9, n.z); if (!sp) continue;
-      const a = n.t < 0.15 ? n.t / 0.15 : 1 - Math.max(0, n.t - 0.7) / 0.5, sz = (n.head || n.kill ? 24 : 18) * (1 + Math.max(0, 0.25 - n.t) * 1.6);
+      const sp = toScreen(n.x, n.y + n.t * 0.9, n.z); if (!sp || !n.los || hitsHud(sp[0], sp[1], 14)) continue;   // [fix100]
+      const a = n.t < 0.15 ? n.t / 0.15 : 1 - Math.max(0, n.t - 0.7) / 0.5, sz = (n.head || n.kill ? 24 : 18) * (1 + Math.max(0, 0.25 - n.t) * 1.6) * (on('bigText') ? 1.25 : 1);   // [fix100] x1.25
       g.globalAlpha = Math.max(0, a); g.font = `700 ${sz}px Oswald, sans-serif`;
       const txt = n.v + (n.head ? '!' : '');
       g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 4; g.strokeText(txt, sp[0], sp[1]); g.fillStyle = n.col; g.fillText(txt, sp[0], sp[1]);
@@ -122,8 +157,10 @@ export function update(dt) {
       const sp = toScreen(u.s.pos.x, (u.s.gy || 0) + 1.2, u.s.pos.z);
       if (sp && sp[0] > 0 && sp[0] < W && sp[1] > 0 && sp[1] < H) continue;   // you can see it
       let a = Math.atan2(dx, dz) - yawC; a = Math.atan2(Math.sin(a), Math.cos(a));   // 0 = ahead, ±π = behind
-      const R = Math.min(W, H) * 0.42, cx = W / 2 + Math.sin(-a) * R * (W / Math.min(W, H)) * 0.9, cy = H / 2 - Math.cos(a) * R;
-      const k = 1 - d / 12, sz = 14 + k * 14;
+      const R = Math.min(W, H) * 0.42, k = 1 - d / 12, sz = 14 + k * 14;
+      // [fix100] clamp into a safe rect, then slide in toward the middle until clear of touch buttons, #tut and #vitals
+      let cx = Math.max(sz + 10, Math.min(W - sz - 10, W / 2 + Math.sin(-a) * R * (W / Math.min(W, H)) * 0.9)), cy = Math.max(sz + 10, Math.min(H - sz - 10, H / 2 - Math.cos(a) * R));
+      for (let s = 0; s < 14; s++) { let hit = false; for (const r of arrowBlock) if (cx > r.left - sz && cx < r.right + sz && cy > r.top - sz && cy < r.bottom + sz) { hit = true; break; } if (!hit) break; cx += (W / 2 - cx) * 0.12; cy += (H / 2 - cy) * 0.12; }
       g.save(); g.translate(cx, cy); g.rotate(-a); g.globalAlpha = 0.45 + k * 0.5;
       g.fillStyle = '#ff3a2a'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 2;
       g.beginPath(); g.moveTo(0, -sz); g.lineTo(sz * 0.7, sz * 0.5); g.lineTo(0, sz * 0.15); g.lineTo(-sz * 0.7, sz * 0.5); g.closePath(); g.stroke(); g.fill();

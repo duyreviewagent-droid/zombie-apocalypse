@@ -16,16 +16,17 @@ export const RADIO = [
   [0.0, '*static*'],
   [1.6, '"...this is the National Guard, Route 9 checkpoint, repeating on all bands..."'],
   [5.6, '"...the town of Maple Hollow is under emergency quarantine. A contaminated food product — do not approach the sick..."'],
-  [9.8, '"...a rescue helicopter will land at the crossroads of Main Street and Maple Avenue at 0200 hours tonight..."'],
+  [9.8, '"...a rescue helicopter will land at the crossroads of Main Street and Maple Avenue at 0200 hours Monday — the night after tomorrow..."'],   // [fix100] the first flight is Monday 02:00, not tonight
   [14.2, '"...it will wait on the ground for ONE minute. One minute. Anyone not aboard will be left behind..."'],
-  [19.0, '"...repeat: Main and Maple, 0200 tonight. Do not bring anyone who has been bitten. We will not wait..."'],
-  [22.5, '*static*'],
+  [19.0, '"...repeat: Main and Maple, 0200 Monday. Do not bring anyone who has been bitten. We will not wait..."'],
+  [23.2, '"...if you miss it, there will be ONE more — the last flight — same place, 0200 Tuesday. After that, nothing..."'],   // [fix100] what heliMissed refers to
+  [27.0, '*static*'],
 ];
 // what you're doing now, for each chapter (main.js adds the checklist and the countdown)
 export const CHAPTERS = [
   { title: 'IT BEGINS', goal: 'Get home. The <b>radio in the kitchen</b> — find out what\'s going on.' },
   { title: 'SUPPLIES', goal: 'Get ready for the night: a <b>weapon</b>, <b>food</b> and <b>water</b>. Search kitchens, pantries, garages — before dark.' },
-  { title: 'THE NIGHT', goal: 'Survive until <b>02:00</b>. Then be at the <b>crossroads of Main &amp; Maple</b>.' },
+  { title: 'THE NIGHT', goal: 'Survive until <b>Monday 02:00</b>. Then be at the <b>crossroads of Main &amp; Maple</b>.' },
   { title: 'THE HELICOPTER', goal: 'The helicopter is coming to <b>Main &amp; Maple</b>. It waits <b>one minute</b>. Get in — <b>E</b>.' },
 ];
 // the tutorial for a first run: one thing at a time on the quiet Saturday morning, each step waits for you to do it

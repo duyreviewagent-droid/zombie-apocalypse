@@ -237,10 +237,14 @@ HELI.init({
   onDepart: ps => heliDepart(ps),
   onMissed: final => heliMissed(final),
   onGone: () => {},
-  ending: MAPLE() || !E ? null : E.kind === 'boat' && !E.vehicle ? { ...E, vehicle: 'boat' } : E,   // the map's way out: the desert Cessna, the prison/jungle boats, the stadium's ready check and window
+  ending: MAPLE() || !E ? null : E.kind === 'boat' && !E.vehicle ? { ...E, vehicle: 'boat' } : MAP_ID === 'stadium' && !E.livery ? { ...E, livery: 'ambulance' } : E,   // [fix100] the stadium's is an air ambulance   // the map's way out: the desert Cessna, the prison/jungle boats, the stadium's ready check and window
   onNotReady: () => { if (E && E.notReady) think(E.notReady, 5); },
 });
+// [fix100] MP: a client climbed in (NET.event 'board' to the host): the host seats them in its flight
+if (!initHeli.netOn && MP.NETMOD && MP.NETMOD.on) { initHeli.netOn = true; MP.NETMOD.on('event', m => { const d = m && m.d; if (!d || d.k !== 'ev' || d.type !== 'board' || !MP.isHost()) return; const p = MP.players().find(q => q.id === m.from); HELI.board(heliRider(m.from, p && p.name)); }); }
 }
+const heliRiders = new Map();   // [fix100] MP: one stable passenger object per online player id
+function heliRider(id, name) { let r = heliRiders.get(id); if (!r) heliRiders.set(id, r = { remote: true, id, name: name || 'A friend' }); return r; }
 
 // ---------------------------------------------------------------- state
 const G = {
@@ -668,13 +672,15 @@ function think(text, dur = 4, prio = false) {
   text = touchWords(text); if (!text) { if (!capPrio) { capT = 0.01; } return; }
   const words = String(text).split(/\s+/).length; dur = Math.max(dur, 1.2 + words / 2.6);
   if (capT > 0 && capPrio) { if (capQ.length < 4 || prio) capQ.push([text, dur, prio]); if (capQ.length > 6) capQ.splice(capQ.findIndex(q => !q[2]) >>> 0, 1); return; }
-  const c = $('caption'); c.textContent = text; c.classList.add('show'); capT = dur; capPrio = prio;
+  const c = $('caption'); c.innerHTML = stageDir(text); c.classList.add('show'); capT = dur; capPrio = prio;   // [fix100]
 }
-function capTick(dt) { if (capT > 0) { capT -= dt; if (capT <= 0) { capPrio = false; const q = capQ.shift(); if (q) { const c = $('caption'); c.textContent = q[0]; capT = q[1]; capPrio = q[2]; } else $('caption').classList.remove('show'); } } }
+// [fix100] escape, then *stage directions* read as [italic brackets]
+function stageDir(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*([^*]+)\*/g, '<i>[$1]</i>'); }
+function capTick(dt) { if (capT > 0) { capT -= dt; if (capT <= 0) { capPrio = false; const q = capQ.shift(); if (q) { const c = $('caption'); c.innerHTML = stageDir(q[0]); capT = q[1]; capPrio = q[2]; } else $('caption').classList.remove('show'); } } }
 function capClear() { capQ.length = 0; capT = 0; capPrio = false; $('caption').classList.remove('show'); }
 // ALL-CAPS names (the people list) read as Names; anything already mixed-case is left alone
 const nm = s => !s ? s : s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s'\-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : s;
-function toast(text, cls = '', ic = null) { text = touchWords(text); const t = document.createElement('div'); t.className = 'toast ' + cls; t.innerHTML = (ic ? icon(ic) : cls === 'bad' ? icon('blood') : cls === 'good' ? icon('check') : '') + `<span>${String(text).replace(/</g, '&lt;')}</span>`; $('toasts').appendChild(t); setTimeout(() => t.classList.add('out'), 3200); setTimeout(() => t.remove(), 4000); while ($('toasts').children.length > (TOUCH ? 3 : 7)) $('toasts').firstChild.remove(); }
+function toast(text, cls = '', ic = null) { text = touchWords(text); const t = document.createElement('div'); t.className = 'toast ' + cls; t.innerHTML = (ic ? icon(ic) : cls === 'bad' ? icon('blood') : cls === 'good' ? icon('check') : '') + `<span>${stageDir(text)}</span>`; $('toasts').appendChild(t); setTimeout(() => t.classList.add('out'), 3200); setTimeout(() => t.remove(), 4000); while ($('toasts').children.length > (TOUCH ? 3 : 7)) $('toasts').firstChild.remove(); }
 let bigT = 0;
 function bigText(t, s = '', dur = 3) { $('big').innerHTML = `<div class="t">${t}</div><div class="s">${s}</div>`; $('big').style.opacity = 1; bigT = dur; document.body.classList.add('bigOn'); }
 
@@ -1040,19 +1046,21 @@ function context() {
   { const mc = MP.context(px, pz); if (mc) return mc; }   // MP: help a friend up, bandage them, give them supplies, ride in their car   // [zLux] the shop counter, the vending machine, money on the floor
   // containers in front of you
   { const Ln = LANTERN.nearest(px, pz, 1.3); if (Ln) return { label: 'Pick up the lantern', sub: `${Math.round(Ln.charge)}% battery`, go: () => { LANTERN.pickUp(Ln); G.inv.lantern = (G.inv.lantern || 0) + 1; SND.mech && SND.mech('switch'); } }; }
-  { const dv = DRIVE.canUse(px, pz, P); if (dv) return dv.locked ? { label: dv.label, sub: dv.sub, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }; }
+  const noteNear = world.containers.some(c => c.mapNote && !c.searched && !c.hidden && Math.hypot(c.x - px, c.z - pz) < 1.6 && Math.abs((S.gy || 0) - cFl(c)) < 1.4);   // [fix100] an unread story note beats the car you're standing by
+  if (!noteNear) { const dv = DRIVE.canUse(px, pz, P); if (dv) return dv.locked ? { label: dv.label, sub: dv.sub, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }; }
   if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) { const nd = (END() && END().needs || []).find(id => !((G.inv[id] || 0) > 0)); if (nd) { const nmI = (ITEMS[nd] && ITEMS[nd].name || nd).replace(/^(the|a|an) /i, ''); return { label: (END().prompt) || 'Climb into the ' + rideName(), sub: 'I need the ' + nmI, go: () => think(`I can't go yet. I need the ${nmI}.`, 3) }; } }
   if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) return { label: MAPLE() ? 'Climb into the helicopter' : (END() && END().prompt) || 'Climb into the ' + rideName(), sub: `${Math.ceil(HELI.timeLeft())} s left`, go: boardHeli };
   { const A = ambulanceBack(); if (A) return { label: 'Get in the ambulance', sub: `${Math.ceil(A.openT)} s · ${Math.round(PH.chance * 100)}% chance they can help`, go: () => boardAmbulance(A) }; }
   { const n = PEOPLE.talkable(px, pz); if (n) { const d = Math.hypot(n.s.pos.x - px, n.s.pos.z - pz); const a = Math.abs(wrapPi(Math.atan2(n.s.pos.x - px, n.s.pos.z - pz) - S.yaw)); if (a < 1.4) { bd = d + a * 0.4 - 0.4; best = { n }; } } }
   for (const c of world.containers) {
     if (c.hidden) continue;
-    if (Math.abs((S.gy || 0) - (c.floorY || 0)) > 1.4) continue;
+    const cf = cFl(c);   // [fix100] (a container up a tower with no floorY: its floor is under it)
+    if (Math.abs((S.gy || 0) - cf) > 1.4) continue;
     const d = Math.hypot(c.x - px, c.z - pz); if (d > (c.kind === 'escape' ? 3.2 : 1.75)) continue;
     if (c.unit && (c.unit.alive || !c.unit.active)) continue;
-    if (c.kind !== 'escape' && !(c.kind === 'corpse' && d < 1.2) && !reachable(c.x, c.y, c.z, c.floorY || 0)) continue;   // never through a wall
+    if (c.kind !== 'escape' && !(c.kind === 'corpse' && d < 1.2) && !reachable(c.x, c.y - (c.floorY != null ? 0 : cf), c.z, cf, c)) continue;   // never through a wall
     const a = Math.abs(wrapPi(Math.atan2(c.x - px, c.z - pz) - S.yaw));
-    const score = d + a * 0.6 + (c.searched ? 0.8 : 0) - (c.kind === 'corpse' && !c.searched ? 0.6 : 0) - (c.unit && c.unit.dale ? 1 : 0) - (c.kind === 'radio' && G.stage === 0 ? 1 : 0);
+    const score = d + a * 0.6 + (c.searched ? 0.8 : 0) - (c.kind === 'corpse' && !c.searched ? 0.6 : 0) - (c.unit && c.unit.dale ? 1 : 0) - (c.kind === 'radio' && G.stage === 0 ? 1 : 0) - (c.kind === 'tv' && G.phase === 'calm' ? 0.6 : 0);   // [fix100] the TV beats the door in the prologue
     if (score < bd) { bd = score; best = { c }; }
   }
   // locked gates (the prison's keycard doors): before the ordinary doors
@@ -1069,6 +1077,13 @@ function context() {
   if (best.n) { const n = best.n; return { label: 'Talk to ' + (n.name ? nm(n.name) : PEOPLE.firstOf ? PEOPLE.firstOf(n) : n.role === 'surv' ? 'the survivor' : 'your neighbour'), sub: n.role === 'surv' ? 'another survivor' : G.phase === 'calm' ? 'a neighbour' : '', go: () => talkTo(n) }; }
   if (best.D) { const D = best.D; const open = D.want > 0.5; return { label: open ? 'Close the door' : 'Open the door', go: () => useDoor(D, !open) }; }
   const c = best.c;
+  if (c.light) return c.lit ? { label: 'The oil drum', sub: 'burning', go: () => think('It\'s burning nicely. Keep away from it.', 2.5) } : { label: 'Light the oil drum', sub: 'a fire the pilot can see — the dead will too', go: () => lightDrum(c) };   // [fix100]
+  if (c.floodSwitch) {   // [fix100] the stadium's floodlight panel: a key and a breaker, never "Search"
+    const on = /breaker UP\)/.test(c.label), key = !on && /turn the key/i.test(c.label);
+    if (on) return { label: 'Floodlight panel', sub: 'breaker UP — the lights are on', go: () => think('The breaker\'s up. Now the lamps just need to warm up.', 2.5) };
+    if (key) return { label: 'Turn the key — breaker UP', sub: 'the floodlight panel', go: () => { c.searched = true; SND.mech && SND.mech('switch', V(c.x, cFl(c) + 1.2, c.z)); P.s.yaw = Math.atan2(c.x - P.s.pos.x, c.z - P.s.pos.z); toast('Floodlights: ON — they take a minute to warm up', 'good', 'check'); } };
+    return { label: 'Floodlight panel', sub: 'locked — needs the key', go: () => think('Locked. The key\'s in the red cabinet in Gus\'s store, under the Main Stand.', 3) };
+  }
   if (c.radio && !MAPLE() && G.phase === 'outbreak' && !G.radioDone) return { label: 'Listen to ' + (/^[A-Z][a-z]/.test(c.label) ? c.label.charAt(0).toLowerCase() + c.label.slice(1) : c.label), sub: 'it\'s crackling', go: () => { c.searched = true; playMapRadio(); } };
   if (c.kind === 'paper' && !c.searched) return { label: 'Pick up the note', sub: c.label, go: () => { c.searched = true; if (c.paper) c.paper.visible = false; SND.rummage('note', 0.5); if (c.note) showNote(c.note); } };
   if (c.kind === 'tv') return G.phase === 'calm' ? { label: 'Watch TV', sub: 'pass the time till lunch', go: () => watchTV() } : { label: 'The TV', sub: 'the emergency alert, on a loop', go: () => think('THIS IS NOT A TEST. REMAIN INDOORS. Same message, over and over.', 3.5) };
@@ -1085,11 +1100,48 @@ function context() {
   return { label: 'Search ' + (/^[A-Z][a-z]/.test(c.label) ? c.label.charAt(0).toLowerCase() + c.label.slice(1) : c.label), go: () => startSearch(c) };
 }
 const rEye = V(), rTo = V();
-function reachable(x, y, z, fy = 0) {
+// [fix100] a container's floor: its floorY, or (a thing high up a tower given an absolute y) the floor just under it
+function cFl(c) { return c.floorY != null ? c.floorY : c.y > 2.4 ? c.y - 1.2 : 0; }
+// [fix100] the top of the container's own solid (a drum, a counter): the ray aims just over it, not into it (cached)
+function ownTop(c, fy) {
+  if (c._top !== undefined) return c._top;
+  let top = null;
+  for (const b of world.boxes) {
+    if (b.off || b.leafSol) continue;
+    const dx = c.x - b.x, dz = c.z - b.z; if (dx * dx + dz * dz > (b.r + 0.1) ** 2) continue;
+    if (b.y1 <= fy + 0.2 || b.y1 - fy > 1.6 || (b.y0 || 0) > fy + 0.3) continue;   // low things standing on this floor (not walls)
+    const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
+    if (Math.abs(lx) < b.hx + 0.05 && Math.abs(lz) < b.hz + 0.05 && (top == null || b.y1 > top)) top = b.y1;
+  }
+  return (c._top = top);
+}
+function reachable(x, y, z, fy = 0, c = null) {
   const S = P.s; rEye.set(S.pos.x, (S.gy || 0) + 1.15, S.pos.z);
   const dx = S.pos.x - x, dz = S.pos.z - z, L = Math.hypot(dx, dz) || 1;
-  rTo.set(x + dx / L * Math.min(0.3, L * 0.5), fy + Math.min(1.15, Math.max(0.4, y)), z + dz / L * Math.min(0.3, L * 0.5));
+  let ty = fy + Math.min(1.15, Math.max(0.4, y));
+  const top = c ? ownTop(c, fy) : null; if (top != null) ty = Math.max(ty, top + 0.05);   // [fix100]
+  rTo.set(x + dx / L * Math.min(0.3, L * 0.5), ty, z + dz / L * Math.min(0.3, L * 0.5));
   return world.los(rEye, rTo);
+}
+// [fix100] the desert airstrip's oil drums: light one — a fire in the drum, its glow, and the noise it makes
+function lightDrum(c) {
+  if (c.lit) return;
+  c.lit = true; c.searched = true; c.label = 'Burning oil drum';
+  const fy = cFl(c), p = V(c.x, fy + 0.95, c.z);
+  world.emitters.push({ x: c.x, y: fy + 0.92, z: c.z, kind: 'fire', pool: 0.3, rate: 8, t: 0 }, { x: c.x, y: fy + 1.7, z: c.z, kind: 'smoke', rate: 2, t: 0 });
+  const l = new THREE.PointLight(0xff8a30, 7, 14, 1.6); l.position.set(c.x, fy + 1.4, c.z); world.addLight(l);
+  P.s.yaw = Math.atan2(c.x - P.s.pos.x, c.z - P.s.pos.z);
+  SND.ignite && SND.ignite(p); noise(p, 18);
+  G.drumsLit = (G.drumsLit || 0) + 1;
+  think(G.drumsLit === 1 ? 'Whoomph. A fire they can see from the air — and so can the dead.' : 'Another one lit. The strip\'s marked out now.', 3);
+}
+// [fix100] the chapel bell: everything that can walk comes to the square
+function ringBell(c) {
+  const sq = spotOf('square') || { x: c.x, z: c.z }, at = V(sq.x, 0, sq.z), here = V(c.x, cFl(c), c.z);
+  for (let i = 0; i < 12; i++) later(() => { SND.bell && SND.bell(); noise(at, 260); noise(here, 90); }, i * 2.6);
+  C.shake = Math.max(C.shake || 0, 0.15);
+  toast('The bell rings out over the valley', 'warn', 'bell');
+  later(() => think('Everything that can walk is heading for the square. Not me — I\'m staying up here.', 3.5), 1.2);
 }
 function startSearch(c) {
   const info = searchInfo(c);
@@ -1127,6 +1179,7 @@ function updateSearch(dt) {
     return;
   }
   const c = Sr.c; c.searched = true; G.stats.searched++;
+  if (c.bell && !c.rung) { c.rung = true; ringBell(c); }   // [fix100]
   if (c.radio && !MAPLE() && G.phase === 'outbreak' && !G.radioDone) later(playMapRadio, 0.6);
   if (c.paper) c.paper.visible = false; STATS.event('search', { kind: c.kind }); tut('search');
   let loot = c.fixed ? [...c.fixed, ...rollLoot(c.kind).filter(x => x[0] !== c.fixed[0][0])] : rollLoot(c.kind);
@@ -1191,11 +1244,14 @@ function startMapNews() {
   G.phase = 'news'; G.hour = Math.max(G.hour, obHour()); world.setTime(G.hour);
   G.news = { map: true, t: 0, ended: false };
   if (G.search) cancelSearch();
-  SND.setPeace(0); if (nw.kind === 'pa') SND.eas(6); else { SND.phoneBuzz(); SND.radioStatic(3, null); }
-  const lines = [...(nw.anchor || []).map(([t, l]) => [t, (/^[A-Z ]+:/.test(l) || /^\*/.test(l) ? '' : src + ': ') + l]), ...(nw.reporter || [])];
-  for (const [t, line] of lines) later(() => { if (G.phase === 'news') think(line, 4.8, true); }, t);
-  later(() => endMapNews(false), (lines.length ? Math.max(...lines.map(l => l[0])) : 0) + 5);
+  const lines = [...(nw.anchor || []).map(([t, l]) => [t, (/^[A-Z ]+:/.test(l) || /^\*/.test(l) ? '' : src + ': ') + l]), ...(nw.reporter || [])].sort((a, b) => a[0] - b[0]);
+  // [fix100] each caption at max(its time, the previous one's end), so none is stepped on; the news (and the static) ends after the last
+  let tEnd = 0; const N0 = G.news;
+  for (const [t, line] of lines) { const at = Math.max(t, tEnd); tEnd = at + capDur(line, 4.8) + 0.2; later(() => { if (G.phase === 'news') think(line, 4.8, true); }, at); }
+  SND.setPeace(0); if (nw.kind === 'pa') SND.eas(6); else { SND.phoneBuzz(); SND.radioStatic(Math.min(3, tEnd + 0.5), null); for (let k = 3; k < tEnd; k += 4) later(() => { if (G.news === N0 && !N0.ended) SND.radioStatic(Math.min(4.3, tEnd + 0.5 - k), null); }, k); }   // [fix100] static in short pieces: stops when it's skipped
+  later(() => { if (G.news === N0) endMapNews(false); }, tEnd + 1);
 }
+function capDur(line, d) { return Math.max(d, 1.2 + String(line).split(/\s+/).length / 2.6); }   // [fix100] as think() times a caption
 function endMapNews(skipped, quiet = false) {
   const N = G.news; if (!N || N.ended) return;
   N.ended = true;
@@ -1210,8 +1266,9 @@ function playMapRadio() {
   if (G.radioDone) return think('Only static now.', 2);
   G.radioDone = true;
   const RL = (STORY && STORY.radio) || [];
-  SND.radioStatic(Math.max(6, (RL.length ? RL[RL.length - 1][0] : 0) + 2), null); noise(P.s.pos, 8);
-  for (const [t, line] of RL) later(() => think(line, 4.2, true), t);
+  let tEnd = 0;   // [fix100] each line after the last one ends; the static stops after the last caption
+  for (const [t, line] of [...RL].sort((a, b) => a[0] - b[0])) { const at = Math.max(t, tEnd); tEnd = at + capDur(line, 4.2) + 0.2; later(() => think(line, 4.2, true), at); }
+  SND.radioStatic(Math.max(3, tEnd + 0.5), null); noise(P.s.pos, 8);
 }
 // does this chapter's "done" hold yet? (time:<h> · item(s):<id>[+<id>] · note:<id> · radio · reach:<spot> · board)
 function doneKey(k) {
@@ -1228,7 +1285,8 @@ function mapStoryTick() {
   const chs = CHS(), i = Math.floor(G.stage), last = chs.length - 1, ch = chs[i];
   if (!ch || G.stage !== i) return;
   if (i < last && !G.heliSeen && HELI.state() !== 'waiting' && HELI.state() !== 'over') { G.heliSeen = true; setStage(last, 0.2); return; }
-  if (i < last && ch.done && ch.done !== 'board' && doneKey(ch.done)) setStage(i + 1, 0.8);
+  let j = i; while (j < last && chs[j].done && chs[j].done !== 'board' && doneKey(chs[j].done)) j++;   // [fix100] skip chapters whose done already holds
+  if (j > i) setStage(j, 0.8);
 }
 function mapBeats() {
   if (MAPLE() || !STORY || !STORY.beats || !P) return;
@@ -1242,8 +1300,8 @@ function setStage(n, delay = 0.5) {
   later(checkpoint, 4.5);
   later(() => { const ch = CHS()[n]; if (ch) bigText(`CHAPTER ${n + 1}`, ch.title, 3.5); SND.sting('objective'); }, delay);
   if (!MAPLE()) { const ch = CHS()[n]; if (ch && ch.say) later(() => think(ch.say, 4.5), delay + 3.8); return; }
-  if (n === 1) later(() => think('Two in the morning. That\'s a long time out here. I need a weapon, food and water — before it gets dark.', 5), delay + 3.8);
-  if (n === 2) later(() => think(G.hour >= 19 || G.hour < 6 ? 'It\'s dark. Find somewhere safe... and be at Main and Maple at two.' : 'That\'ll do. Now I just have to last until two — and be at Main and Maple.', 4.5), delay + 3.8);
+  if (n === 1) later(() => think('Monday, two in the morning. That\'s a long time out here. I need a weapon, food and water — before it gets dark.', 5), delay + 3.8);
+  if (n === 2) later(() => think(G.hour >= 19 || G.hour < 6 ? 'It\'s dark. Find somewhere safe... and be at Main and Maple, Monday at two.' : 'That\'ll do. Now I just have to last until Monday, two a.m. — and be at Main and Maple.', 4.5), delay + 3.8);   // [fix100]
   if (n === 3) later(() => think('There it is. Main and Maple. Run!', 3), delay + 3.6);
 }
 // chapter 2 is done when you've got what you need for the night (or the night comes anyway)
@@ -1278,18 +1336,23 @@ function heliArrive() {
     wake(u, x, z, { state: 'investigate', runner: Math.random() < 0.22 * (DIFF.runners ?? 1) + (DIFF.allRun ? 1 : 0), big: Math.random() < DIFF.big });
     u.z.goal = V(LZ.x + rnd(-4, 4), 0, LZ.z + rnd(-4, 4)); u.z.t = 60;
   }
-  G.heliCallT = 0;
+  G.heliCallT = 0; G.boardWait = undefined;   // [fix100]
 }
 function heliCount(s) {
   if (s === 30 || s === 10) { SND.sting('objective'); if (!HELI.passengers().includes('player') && P.alive) think(s === 30 ? 'Thirty seconds!' : 'Ten seconds — GO!', 2); }
 }
 // every so often while it's down: the ones who still trust you run for it
 function heliPeople(dt) {
-  if (HELI.state() !== 'landed') return;
+  // [fix100] MP: the host owns the flight and its board timer and publishes them; a client's helicopter follows
+  if (HELI.setFollow) { const cl = MP.isClient(); HELI.setFollow(cl); if (cl) HELI.applyNet(MP.NETMOD.shared.heli); else if (MP.isHost()) MP.NETMOD.shared.heli = HELI.netState(); }
+  if (HELI.state() !== 'landed' || MP.isClient()) return;   // [fix100] a client's townspeople are the host's
   G.heliCallT = (G.heliCallT || 0) - dt; if (G.heliCallT > 0) return; G.heliCallT = 1.5;
   PEOPLE.heliCall(LZ, HELI.doorPos(), 75, u => { const seat = HELI.board(u); if (seat >= 0) { G.saved = (G.saved || 0) + 1; STATS.event('saved', { n: 1 }); if (G.boarded || P.alive) toast(`${u.name ? nm(u.name) : 'A survivor'} made it into the ${rideName()}`, 'good', 'heart'); } return seat; });
   // you're aboard: it goes as soon as the ones on their way are in (they get a few seconds)
-  if (G.boarded && HELI.timeLeft() > 0) { G.boardWait = (G.boardWait ?? 9) - 1.5; if (G.boardWait <= 0 || !PEOPLE.heliRunners()) HELI.leaveNow(); }
+  // [fix100] online: only once every living player is aboard (else the timer runs out)
+  const ps = HELI.passengers(), others = MP.on() ? MP.players().filter(p => !p.me && p.alive) : [];
+  const allIn = (G.boarded || (MP.on() && !P.alive && others.length > 0)) && others.every(p => heliRiders.has(p.id) && ps.includes(heliRiders.get(p.id)));
+  if (allIn && HELI.timeLeft() > 0) { G.boardWait = (G.boardWait ?? 9) - 1.5; if (G.boardWait <= 0 || !PEOPLE.heliRunners()) HELI.leaveNow(); }
 }
 function boardHeli() {
   const seat = HELI.board('player'); if (seat < 0) return;
@@ -1298,14 +1361,17 @@ function boardHeli() {
   if (G.search) cancelSearch(); if (G.grabbedBy) releaseGrab(false); HANDS.flush(); G.pickAct = false;
   P.s.vel.set(0, 0, 0); P.s.playUp('Interact', { rate: 1.2, fade: 0.1, fadeAt: 0.7 });
   SND.door('close', HELI.doorPos()); toast('You\'re in!', 'good', 'check');
-  later(() => { if (!G.boarded) return; P.s.setVisible(false); MEL.hideAll(); P.arms.hideAll(); PACK.P && (PACK.P.visible = false); }, 0.75);
+  P.s.setVisible(false); MEL.hideAll(); P.arms.hideAll(); PACK.P && (PACK.P.visible = false);   // [fix100] gone into the cabin at once (no body hanging in the door)
+  if (MP.isClient()) MP.NETMOD.event('board', {}, { to: MP.NETMOD.hostId() });   // [fix100] MP: tell the host (it owns the flight)
+  if (!MP.on()) { const d = HELI.doorPos(); for (const u of Z.list) { if (!u.active || !u.alive || u.bossT || Math.hypot(u.s.pos.x - d.x, u.s.pos.z - d.z) > 14) continue; const a = Math.atan2(u.s.pos.x - d.x, u.s.pos.z - d.z); u.z.state = 'investigate'; u.z.goal = V(d.x + Math.sin(a) * 30, 0, d.z + Math.cos(a) * 30); u.z.t = 60; } }   // [fix100] the rotor wash drives them back: nobody claws at an empty doorway
   think(PEOPLE.heliRunners() ? 'I\'m in! Come on — come ON!' : 'I\'m in. I\'m in...', 3);
   STATS.event('boarded');
 }
 function heliDepart(ps) {
   PEOPLE.heliGone();
   if (!ps.includes('player')) return;
-  G.heliCine = true; G.heliEscape = true; G.saved = ps.filter(w => w !== 'player').length;
+  G.heliCine = true; G.heliEscape = true; G.saved = ps.filter(w => w !== 'player' && !(w && w.remote)).length;   // [fix100] (online friends aren't 'survivors')
+  if (!MP.on()) { const L = HELI.lzPos(); for (const u of Z.list.slice()) if (u.active && u.alive && !u.bossT && Math.hypot(u.s.pos.x - L.x, u.s.pos.z - L.z) < 10) sleep(u); }   // [fix100] none left standing in the wash / under the skids behind the lift-off shot and the result screen
   SND.musicPlaying(false);
   later(() => think(G.saved ? `${G.saved} more of us made it. We're going.` : 'We\'re going. We\'re actually going.', 4), 1.5);
 }
@@ -1314,7 +1380,7 @@ function heliMissed(final) {
   if (G.state === 'title' || G.state === 'result' || !P.alive) return;
   if (final) { if (G.boarded) return; G.missedFinal = true; think(MAPLE() || !END() || !END().loseLine ? 'No... NO! Come back!' : END().loseLine, 3); later(() => { if (G.state === 'play' || G.state === 'bag' || G.state === 'phone' || G.state === 'note') { if (G.state !== 'play') { closeBag(); closePhone(); closeNote(); } endRun('left'); } }, 6); return; }
   G.missed = (G.missed || 0) + 1;
-  if (MAPLE()) { think('It left without me. ...The radio said they\'d come back. Tomorrow night, two o\'clock. The last one.', 6); toast('The helicopter left. The LAST one lands at 02:00 tomorrow night.', 'bad', 'clock'); }
+  if (MAPLE()) { think('It left without me. ...The radio said one more. The last flight. Tuesday, two o\'clock.', 6); toast('The helicopter left. The LAST flight lands at 02:00 Tuesday.', 'bad', 'clock'); }   // [fix100] matches the radio
   else { const nf = HELI.nextFlight(); think(`It left without me. ...One more chance${nf ? ' — ' + hhmm(nf.hour) + ' tomorrow' : ''}. The last one.`, 6); toast(`The ${rideName()} left. The LAST one comes at ${nf ? hhmm(nf.hour) : hhmm(endHour())} tomorrow.`, 'bad', 'clock'); }
   later(checkpoint, 8);
 }
@@ -1328,10 +1394,10 @@ function fillTank() {
 }
 function playBroadcast() {
   G.stage = 0.5;
-  SND.radioStatic(24, null);
+  SND.radioStatic(28, null);   // [fix100] one more line
   noise(P.s.pos, 8);
   for (const [t, line] of RADIO) later(() => think(line, 4.2, true), t);
-  later(() => { think('Two in the morning. Main and Maple. One minute... I have to be there.', 5); G.stage = 0; setStage(1, 0.2); }, 24);
+  later(() => { think('Monday, two in the morning. Main and Maple. One minute... I have to be there.', 5); G.stage = 0; setStage(1, 0.2); }, 28);   // [fix100]
 }
 let noteDone = null;
 function showNote(id, done = null) {
@@ -1643,7 +1709,10 @@ function packStep(dt) {
 // ---------------------------------------------------------------- the tutorial (first run) and tips (each once, ever)
 save.tips ||= {};
 const TUT = { done: new Set(), on: false, i: 0, wait: 0, walk: 0, sprint: 0, look: 0, tq: [], tipT: 0, gap: 0, zT: 0, calm: false };
-function tutStart() { tipHide(true); TUT.done.clear(); TUT.on = true; TUT.i = 0; TUT.wait = 0; TUT.walk = TUT.sprint = TUT.look = 0; TUT.calm = G.phase === 'calm'; tutShow(); }
+// [fix100] the map's own steps (or Maple's); no phone for an inmate; "Walk around" off Maple
+function tutList() { const L = (STORY && STORY.tutorial) || TUTORIAL; return L.filter(s => !(s.id === 'phone' && G.role === 'inmate')).map(s => s.id === 'walk' && !MAPLE() ? { ...s, text: String(s.text).replace(/^Walk around your house\./, 'Walk around.') } : s); }
+const TL = () => TUT.list || TUTORIAL;
+function tutStart() { TUT.list = tutList(); TUT.held = false; tipHide(true); TUT.done.clear(); TUT.on = true; TUT.i = 0; TUT.wait = 0; TUT.walk = TUT.sprint = TUT.look = 0; TUT.calm = G.phase === 'calm'; tutShow(); }
 function tutStop(how) {
   if (!TUT.on) return; TUT.on = false; $('tut').classList.remove('show');
   if (how !== 'quiet') { save.tutorialDone = true; save.tutorial = false; writeSave(); }
@@ -1651,11 +1720,11 @@ function tutStop(how) {
   TUT.gap = 1.5;
 }
 function tutShow() {
-  const S = touchStep(TUTORIAL[TUT.i]); if (!S) return tutStop('done');
+  const S = touchStep(TL()[TUT.i]); if (!S) return tutStop('done');
   const el = $('tut'); el.classList.remove('tip', 'ok'); el.classList.add('show');
-  $('tutN').textContent = `TUTORIAL · STEP ${TUT.i + 1} OF ${TUTORIAL.length}`; $('tutTitle').textContent = S.title; $('tutText').innerHTML = S.text;
+  $('tutN').textContent = `TUTORIAL · STEP ${TUT.i + 1} OF ${TL().length}`; $('tutTitle').textContent = S.title; $('tutText').innerHTML = S.text;
   $('tutKeys').innerHTML = S.keys.map(k => `<kbd>${k}</kbd>`).join('');
-  $('tutDots').innerHTML = TUTORIAL.map((_, i) => `<i class="${i < TUT.i ? 'd' : i === TUT.i ? 'c' : ''}"></i>`).join('');
+  $('tutDots').innerHTML = TL().map((_, i) => `<i class="${i < TUT.i ? 'd' : i === TUT.i ? 'c' : ''}"></i>`).join('');
   $('tutSkip').textContent = 'Skip tutorial'; $('tutNext').style.display = '';
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   if (TUT.done.has(S.id)) { TUT.wait = 0.6; el.classList.add('ok'); }
@@ -1663,7 +1732,7 @@ function tutShow() {
 // you did the thing this step was waiting for
 function tut(id) {
   if (TUT.on) TUT.done.add(id);   // done early counts: the step's ticked off the moment it comes up
-  if (!TUT.on || TUT.wait > 0) return; const S = TUTORIAL[TUT.i]; if (!S || S.id !== id) return;
+  if (!TUT.on || TUT.wait > 0) return; const S = TL()[TUT.i]; if (!S || S.id !== id) return;
   TUT.wait = 1.1; $('tut').classList.add('ok'); SND.phoneTap && SND.phoneTap();
 }
 function tip(id) { if (save.tips[id] || !TUT_TIPS[id] || TUT.tq.includes(id)) return; save.tips[id] = 1; writeSave(); TUT.tq.push(id); }
@@ -1694,8 +1763,9 @@ function tutTick(dt) {
   else if (!TUT.on && TUT.tq.length) { TUT.gap -= dt; if (TUT.gap <= 0 && !tipBusy(TUT.tq[0])) tipShow(TUT.tq.shift()); }
   if (!TUT.on) return;
   if (TUT.calm && G.phase !== 'calm') { const far = TUT.i >= 6; tutStop(far ? 'skip' : 'quiet'); toast(far ? 'Tutorial over: tips will pop up when you need them' : 'Tutorial paused: replay it from the pause menu', 'grey'); return; }   // the outbreak started under it
+  if (!TUT.held && TUT.calm && G.phase === 'calm' && G.hour >= obHour() - 0.26 && G.hour < obHour()) { TUT.held = true; think('*The clock waits for you.* Finish or skip the tutorial to carry on.', 4); }   // [fix100] the time clamp is holding
   if (TUT.wait > 0) { TUT.wait -= dt; if (TUT.wait <= 0) { TUT.i++; tutShow(); } return; }
-  const S = TUTORIAL[TUT.i]; if (!S || G.state !== 'play') return;
+  const S = TL()[TUT.i]; if (!S || G.state !== 'play') return;
   if (S.id === 'walk' && P.s.speed > 0.5) { TUT.walk += P.s.speed * dt; if (TUT.walk > 4) tut('walk'); }
   if (S.id === 'sprint' && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && P.s.speed > P.s.vw * 1.3) { TUT.sprint += dt; if (TUT.sprint > 0.7) tut('sprint'); }
   if (S.id === 'look' && TUT.look > 140) tut('look');
@@ -2137,7 +2207,7 @@ function watchTV() {
   if (G.phase !== 'calm') return;
   think('Nothing on. Golf, a cooking show, a mattress sale...', 3);
   $('fade').classList.add('on');
-  later(() => { G.hour = 11.98; world.setTime(G.hour); $('fade').classList.remove('on'); P.s.yaw = G.tvSpot.yaw + (G.home.flip > 0 ? 0 : 0); }, 1.4);
+  later(() => { if (TUT.on) tutStop('skip'); G.hour = 11.98; world.setTime(G.hour); $('fade').classList.remove('on'); P.s.yaw = G.tvSpot.yaw + (G.home.flip > 0 ? 0 : 0); }, 1.4);   // [fix100] tutStop: the tutorial holds the clock
 }
 // ---------------------------------------------------------------- noon: the broadcast
 const ANCHOR = [
@@ -2382,7 +2452,17 @@ function tvRoomCamera(dt) {
 
 // the way out
 function startEscape() {
-  G.state = 'escaping'; G.escT = 0;
+  // [fix100] driving Dale's pickup through the Main St east roadblock: it's already running — floor it, out through the fence
+  const DV = DRIVE.active() && DRIVE.current();
+  if (DV && DV.truck && world.truck) {
+    G.state = 'escaping'; G.escT = 0; G.escHow = 'truck'; G.driving = { t: 3, v0: Math.max(6, Math.abs(DV.v || 0)) };
+    P.s.vel.set(0, 0, 0); P.s.setVisible(false); MEL.hideAll(); P.arms.hideAll();
+    think('Hold on...!', 2); noise(P.s.pos, 90); STATS.event && STATS.event('truckEscape', {});
+    later(() => $('fade').classList.add('on'), 3.2);
+    later(() => endRun('escaped'), 5.0);
+    return;
+  }
+  G.state = 'escaping'; G.escT = 0; G.escHow = 'truck';
   P.s.vel.set(0, 0, 0);
   P.s.play('Fixing_Kneeling', { loop: true, fade: 0.3 });
   think('Come on, come on...', 3);
@@ -2395,12 +2475,14 @@ function startEscape() {
   later(() => endRun('escaped'), 13.2);
 }
 function updateEscape(dt) {
+  // [fix100] polled every frame in play: Dale's pickup reaching the Main St east fence / roadblock is the truck ending
+  if (G.state !== 'escaping') { if (G.state === 'play' && world.truck && DRIVE.active()) { const V = DRIVE.current(); if (V && V.truck && V.x > 97 && Math.abs(V.z) < 9) startEscape(); } return; }
   G.escT += dt;
   if (G.driving) {
     // the truck pulls out of the driveway and drives off down Main St, east — steered like a real car from wherever it
     // actually stands (pure pursuit of a point in the eastbound lane ahead; it can only turn as it rolls), wheels turning
     const T = world.truck; G.driving.t += dt; const t = G.driving.t, D = G.driving, WB = 3.1;
-    if (!D.live) { D.live = T.g.userData.live || (T.g.userData.wheelMeshes ? makeDrivable(T.g, T.type || 'pickup') : null); D.v = 0; D.steer = 0; }
+    if (!D.live) { D.live = T.g.userData.live || (T.g.userData.wheelMeshes ? makeDrivable(T.g, T.type || 'pickup') : null); D.v = D.v0 || 0; D.steer = 0; }   // [fix100] v0: already rolling
     const gp = T.g.position, yaw = T.g.rotation.y, tx = gp.x + 9, tz = 2.2;
     const alpha = wrapPi(Math.atan2(tx - gp.x, tz - gp.z) - yaw), Ld = Math.hypot(tx - gp.x, tz - gp.z);
     const steerW = clamp(Math.atan2(2 * WB * Math.sin(alpha), Ld), -0.6, 0.6);
@@ -2717,6 +2799,7 @@ function endRun(how) {
   const title = win ? (E && E.win) || 'YOU MADE IT' : how === 'left' ? (E && E.lose) || 'LEFT BEHIND' : 'YOU DIED';
   const story = E && win ? (E.winText || (outro ? outro.filter(l => !/^YOU MADE IT$/.test(l)).join(' ') : `You got out of ${mapName()}.`)) + (sv ? ` ${sv} other ${sv === 1 ? 'survivor' : 'survivors'} made it with you.` : '')
     : E && how === 'left' ? E.loseText || `The ${rideName()} left without you. Nobody is coming back for ${mapName()}.`
+    : win && G.escHow === 'truck' ? `Dale's pickup hits the quarantine fence at sixty. The chain-link folds under the bumper, the roadblock lights spin past, and then it's just the road east and the dark trees going by. In the mirror Maple Hollow glows, and burns, and gets small. ${sv ? `${sv} other ${sv === 1 ? 'survivor' : 'survivors'} rode out with you.` : 'You drive alone.'} Somewhere past the hills, Em and the kids are waiting.`   // [fix100] the truck ending
     : win
     ? `The skids lift off the asphalt. Below you the crossroads fills with them — running, reaching, falling away as the searchlight swings past the Quick Stop. Maple Hollow gets small and dark. ${sv ? `${sv} other ${sv === 1 ? 'survivor' : 'survivors'} made it aboard with you.` : 'Nobody else made it aboard.'} Somewhere past the hills, Em and the kids are waiting.`
     : how === 'left' ? 'The last helicopter lifted off without you. The rotors fade over the hills, and the town goes quiet — except for them. Nobody is coming back for Maple Hollow.'
@@ -2834,7 +2917,8 @@ function setupStory(H, P0) {
   for (const c of world.containers) delete c.note;
   const [rx, rz] = P0(-0.2, -4.25); world.container('radio', rx, rz, 1.0, 'Radio on the counter', H.yaw, H);
   for (let i = world.containers.length - 1; i >= 0; i--) if (world.containers[i].kind === 'tv') world.containers.splice(i, 1);
-  { const [tx, tz] = P0(-0.55, 2.0); G.tvSpot = world.container('tv', tx, tz, 1.0, 'The TV', H.yaw, H); }
+  G.escHow = null;   // [fix100]
+  { const [tx, tz] = P0(-1.2, 2.4); G.tvSpot = world.container('tv', tx, tz, 1.0, 'The TV', H.yaw, H); }
   const fridge = world.containers.find(c => c.house === H && c.kind === 'fridge'); if (fridge) fridge.note = 'em';
   const home = world.containers.find(c => c.house === H && c.kind === 'kitchen'); if (home) home.fixed = [['knife', 1], ['beans', 1]];
   const set = (pred, id) => { const c = pick(world.containers.filter(pred)); if (c) c.note = id; };
@@ -2987,6 +3071,12 @@ function ceilOver(x, z, y) {
     const dx = x - b.x, dz = z - b.z;
     if (Math.abs(dx * b.c - dz * b.s) < b.hx && Math.abs(dx * b.s + dz * b.c) < b.hz) c = b.y0;
   }
+  // [fix100] the raised floors too (a tower's upper landing, a mezzanine): their underside ~0.12 m below the walking surface
+  if (world.decks) for (const d of world.decks) {
+    const u = d.y - 0.12; if (d.climb || !(u > y + 1.3) || u >= c) continue;
+    const dx = x - d.x, dz = z - d.z; if (dx * dx + dz * dz > d.r2) continue;
+    if (Math.abs(dx * d.c - dz * d.s) <= d.hx && Math.abs(dx * d.s + dz * d.c) <= d.hz) c = u;
+  }
   return c;
 }
 const houseLZ = (H, x, z) => (x - H.x) * Math.sin(H.yaw) + (z - H.z) * Math.cos(H.yaw);
@@ -3029,15 +3119,17 @@ function updateCamera(dt) {
   G.scoped = P && P.alive && P.arms.cur && P.arms.W.scope && aimW > 0.85 && G.state === 'play';
   if (G.state === 'title') { G.camYaw += dt * 0.035; G.camPitch = -0.06; }
   const inside = S ? world.houseAt(S.pos.x, S.pos.z, S.gy || 0) : null; G.inside = inside;
-  G.insideK = damp(G.insideK || 0, inside ? 1 : 0, 3, dt);
   const gy0 = S ? S.gy || 0 : 0;
+  // [fix100] a teleport / continue / sudden jump in floor height (>1 m in a frame): the camera's blends snap, no swoop through walls
+  const jumpCut = !camInit || (G.camGy != null && Math.abs(gy0 - G.camGy) > 1); G.camGy = gy0;
+  G.insideK = jumpCut ? (inside ? 1 : 0) : damp(G.insideK || 0, inside ? 1 : 0, 3, dt);
   // where you are decides where the camera may go: up on a roof (over the shingles), in an attic (under the rafters,
   // between the gables), climbing the attic ladder (under the kitchen ceiling), downstairs (under the ceiling)
   // (one threshold with hysteresis for both: up past 2.6 m switches, back under 2.4 m switches back — no flicker at the eaves or the hatch)
   const upHigh = G.upHigh = gy0 > 2.6 ? true : gy0 < 2.4 ? false : !!G.upHigh;
   const onRoof = !!(S && !inside && upHigh && !DRIVE.active() && world.roofY(S.pos.x, S.pos.z) !== null);
   const inAttic = !!(S && inside && inside.yUnder && inside.hatch && upHigh);   // (a real attic — not a prison's / stadium's upper floor)
-  G.roofK = damp(G.roofK || 0, onRoof ? 1 : 0, 3, dt); G.atticK = damp(G.atticK || 0, inAttic ? 1 : 0, 3, dt);
+  G.roofK = jumpCut ? (onRoof ? 1 : 0) : damp(G.roofK || 0, onRoof ? 1 : 0, 3, dt); G.atticK = jumpCut ? (inAttic ? 1 : 0) : damp(G.atticK || 0, inAttic ? 1 : 0, 3, dt);   // [fix100] snap on a jump cut
   // the pivot at your real eye height (measured off your own head while you stand still-ish: Michelle's shorter than Ben)
   if (S && S.B && S.B.Head && S.crouchW < 0.1 && !(S.jump.y > 0.02) && P.alive && !DRIVE.active()) {
     const hy = S.B.Head.getWorldPosition(V()).y - gy0;
@@ -3061,7 +3153,7 @@ function updateCamera(dt) {
   const yaw = G.camYaw + G.recoilY;
   let pitch = clamp(G.camPitch + G.recoilP, -0.62, 0.45) - (fpNow ? 0 : G.insideK * 0.08 + G.roofK * 0.1);
   let distT = DC ? DC.dist : G.state === 'title' ? 4.2 : P && !P.alive ? 4.5 : G.state === 'escaping' ? 7 : lerp(lerp(lerp(lerp(lerp(3.2, 2.5, G.insideK), 1.75, G.atticK), 3.4, G.roofK), 1.9, aimW), 1.55, zoomE);
-  G.camBase = snap || !G.camBase ? distT : damp(G.camBase, distT, 8, dt);
+  G.camBase = snap || jumpCut || !G.camBase ? distT : damp(G.camBase, distT, 8, dt);   // [fix100] jumpCut
   const shoulder = DC ? 0 : G.state === 'title' ? 0.3 : P && !P.alive ? 0 : lerp(lerp(lerp(0.55, 0.42, G.atticK), 0.66, aimW), 0.6, zoomE);
   const right = V(-Math.cos(yaw), 0, Math.sin(yaw));
   const dirOf = (pt, out) => out.set(Math.sin(yaw) * Math.cos(pt), Math.sin(pt), Math.cos(yaw) * Math.cos(pt));
@@ -3096,9 +3188,12 @@ function updateCamera(dt) {
       let lim = h && h.t < L + 0.2 ? Math.max(0.3, h.t - 0.25) : L;
       if (mode) lim = Math.min(lim, Math.max(0.3, camFree(pivot, want, mode) * L - 0.15));
       // the camera pulls in at once when something comes between (never through a wall) and eases back out
-      G.camDist = snap || G.camDist == null ? lim : lim < G.camDist ? lim : damp(G.camDist, lim, 3, dt);
+      G.camDist = snap || jumpCut || G.camDist == null ? lim : lim < G.camDist ? lim : damp(G.camDist, lim, 3, dt);   // [fix100] jumpCut
       tpPos.copy(pivot).addScaledVector(back, Math.min(G.camDist, L));
-      tpPos.y = Math.max(tpPos.y, 0.25);
+      // [fix100] never under the ground where the camera is (a wadi's banks, a hillside), not just over sea level
+      tpPos.y = Math.max(tpPos.y, (world.groundY ? world.groundY(tpPos.x, tpPos.z, 0, true) : 0) + 0.25);
+      // [fix100] the stadium's stands: over the seat backs of the row the camera is above (they stand ~0.9 m off the tread)
+      if (MAP_ID === 'stadium' && !mode && gy0 > 0.3 && world.groundY) { const fl = world.groundY(tpPos.x, tpPos.z, tpPos.y + 0.75); if (fl > 0.3) tpPos.y = Math.max(tpPos.y, fl + 1.0); }
       // keep the lens off the walls either side (small rooms, hallways, the bathroom)
       for (const sg of [1, -1]) { const ax = V().copy(right).multiplyScalar(sg), hh = camRay(tpPos, ax, 0.3, gy0 + 2.6, !!mode); if (hh) tpPos.addScaledVector(ax, -(0.3 - hh.t)); }
       if (inAttic) {
@@ -3110,6 +3205,10 @@ function updateCamera(dt) {
         if (!inside.hatch && !(inside.yUnder && gy0 > 2.5)) { const co = Math.min(ceilOver(S.pos.x, S.pos.z, gy0), ceilOver(tpPos.x, tpPos.z, gy0)); cc = isFinite(co) ? Math.max(gy0 + 1.5, co - 0.22) : gy0 > 1 ? gy0 + 2.3 : cc; }
         tpPos.y = Math.min(tpPos.y, cc);
         if (gy0 > 1) tpPos.y = Math.max(tpPos.y, gy0 + 0.35);   // never under the floor you're standing on
+      } else if (S && !onRoof && !DC) {
+        // [fix100] outdoors under a slab (a bell tower's belfry floor, a porch roof, a stand's upper tier): stay under it too
+        const co = ceilOver(S.pos.x, S.pos.z, gy0);
+        if (isFinite(co)) { tpPos.y = Math.min(tpPos.y, Math.max(gy0 + 1.5, co - 0.22)); if (gy0 > 1) tpPos.y = Math.max(tpPos.y, gy0 + 0.35); }
       }
       if (onRoof) { const ry = world.roofY(tpPos.x, tpPos.z); if (ry !== null) tpPos.y = Math.max(tpPos.y, ry + 0.3); }
       // the attic switch moves the camera up/down through the hatch: glide there (in the hatch's opening), never pop through the ceiling
@@ -3119,7 +3218,7 @@ function updateCamera(dt) {
         const lx = clamp(houseLX(inside, tpPos.x, tpPos.z), x0, x1), lz = clamp(houseLZ(inside, tpPos.x, tpPos.z), hat[1] + 0.15, hat[3] - 0.15), c2 = Math.cos(inside.yaw), s2 = Math.sin(inside.yaw);
         tpPos.x = inside.x + lx * c2 + lz * s2; tpPos.z = inside.z - lx * s2 + lz * c2;
       }
-      G.camY = snap || G.camY == null || Math.abs(G.camY - tpPos.y) > 3 ? tpPos.y : damp(G.camY, tpPos.y, 10, dt);
+      G.camY = snap || jumpCut || G.camY == null || Math.abs(G.camY - tpPos.y) > 3 ? tpPos.y : damp(G.camY, tpPos.y, 10, dt);
       tpPos.y = G.camY;
     }
     if (fpE > 0.001) {
@@ -3147,12 +3246,13 @@ function updateCamera(dt) {
   G.bagCamK = damp(G.bagCamK || 0, S && P.alive && (G.state === 'bag' || (G.packAnim && G.packAnim.dir > 0 && PACK.swing > 0.3)) ? 1 : 0, 3.2, G.state === 'bag' ? dt * 4 : dt);
   if (G.bagCamK > 0.001 && S) {
     const e = smooth(0, 1, G.bagCamK), ch = S.B.Spine2.getWorldPosition(V()), f = fwdOf(V()), r = rightOf(V());
-    const bp = ch.clone().addScaledVector(f, 1.5).addScaledVector(r, 0.55); bp.y += 0.25;
-    const d = bp.clone().sub(ch), L = d.length(); d.divideScalar(L);
-    const h = world.ray(ch, d, L + 0.25, true, (S.gy || 0) + 2.6); if (h && h.t < L + 0.25) bp.copy(ch).addScaledVector(d, Math.max(0.55, h.t - 0.22));
+    // [fix100] the side with room: if a wall leaves under 0.7 m on your right-front, swing round to the left-front
+    const bagPt = sd => { const p = ch.clone().addScaledVector(f, 1.5).addScaledVector(r, 0.55 * sd); p.y += 0.25; const d = p.clone().sub(ch), L = d.length(); d.divideScalar(L); const h = world.ray(ch, d, L + 0.25, true, (S.gy || 0) + 2.6); if (h && h.t < L + 0.25) p.copy(ch).addScaledVector(d, Math.max(0.55, h.t - 0.22)); return p; };
+    let bp = bagPt(1); if (bp.distanceTo(ch) < 0.7) { const b2 = bagPt(-1); if (b2.distanceTo(ch) > bp.distanceTo(ch)) bp = b2; }
     const look = ch.clone(); look.y -= 0.18; const vd = look.clone().sub(bp).normalize(), cr = V().crossVectors(vd, V(0, 1, 0)).normalize();
     look.addScaledVector(cr, 0.62 * Math.min(1, bp.distanceTo(ch) / 1.5));
     camPos.lerp(bp, e); camLook.lerp(look, e);
+    G.bagCamD = camPos.distanceTo(ch);   // [fix100] (hideMe: you're only shown when the lens isn't inside you)
   }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
@@ -3165,7 +3265,7 @@ function updateCamera(dt) {
   if (Math.abs(camera.fov - fovNow) > 0.01) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
   PSCALE.value = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
   if (P && G.state !== 'escaping') {
-    const hideMe = G.inAmb || !DRIVE.active() && (G.scoped || (G.tooClose && P.alive && !(G.bagCamK > 0.3))); P.s.setVisible(!hideMe); if (P.arms.cur && P.alive) for (const id in P.arms.guns) P.arms.guns[id].visible = !hideMe && id === P.arms.cur;
+    const hideMe = G.inAmb || !DRIVE.active() && (G.scoped || (G.tooClose && P.alive && !(G.bagCamK > 0.3 && (G.bagCamD ?? 1) > 0.7))); P.s.setVisible(!hideMe); if (P.arms.cur && P.alive) for (const id in P.arms.guns) P.arms.guns[id].visible = !hideMe && id === P.arms.cur;
     // in first person your own head isn't in the way (the rest of you is: look down and you'll see your feet)
     const fp = (G.fpK || 0) > 0.5 && FP(); if (fp !== G.fpHidden) { G.fpHidden = fp; for (const m of headMeshes()) m.visible = !fp; }
   }
@@ -3283,7 +3383,7 @@ function hud(dt) {
   // the clock
   const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60);
   $('clDay').textContent = `DAY ${G.day} · ${DIFF.name}`; $('clTime').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  $('clNote').textContent = G.hour >= 19.5 && G.hour < 21 ? 'NIGHT IS COMING' : G.hour >= 21 || G.hour < 5 ? 'NIGHT' : world.rain > 0.5 ? 'RAIN' : '';
+  $('clNote').textContent = G.hour >= 21 || G.hour < 5 || world.daylight < 0.25 ? 'NIGHT' : G.hour >= 19.5 && G.hour < 21 ? 'NIGHT IS COMING' : world.rain > 0.5 ? 'RAIN' : '';
   { const nt = G.hour >= 20 || G.hour < 6, ci = nt ? 'moon' : 'sun'; if ($('clIc')._h !== ci) { $('clIc').innerHTML = icon(ci); $('clIc')._h = ci; $('clIc').classList.toggle('night', nt); } }
   // objectives
   const CHL = CHS(), st2 = Math.max(0, Math.min(Math.floor(G.stage) || 0, CHL.length - 1)), CH = CHL[st2] || CHL[0] || {}, MP = MAPLE(), lastCh = st2 >= CHL.length - 1;
@@ -3291,7 +3391,7 @@ function hud(dt) {
   const hs = HELI.state(), nf = HELI.nextFlight(), nowH = (G.day - 1) * 24 + G.hour, hm = h => `${Math.floor(h)}h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')}m`;
   const left = nf ? (nf.day - 1) * 24 + nf.hour - nowH : -1;
   const goal = !MP ? (lastCh && hs === 'waiting' && G.missed ? `It left without you. The <b>last ${rideName()}</b> comes to <b>${lzH()}</b> at <b>${hhmm(nf ? nf.hour : endHour())}</b> tomorrow. Stay alive.` : lastCh && hs === 'landed' ? `It's waiting at <b>${lzH()}</b>. Get aboard — <b>E</b>.` : goalOf(CH)) : st2 === 3 && hs === 'waiting' && G.missed ? 'It left without you. The <b>last helicopter</b> lands at <b>Main &amp; Maple</b>, <b>02:00</b> tomorrow night. Stay alive.' : st2 === 3 && hs === 'landed' ? 'It\'s on the ground at <b>Main &amp; Maple</b>. Get in — <b>E</b> at the open door.' : CH.goal;
-  let oh = calm && !MP ? `<div class="o">${icon('target')}<span>${G.phase === 'news' ? 'Listen...' : (STORY.calmGoal || `A normal day in <b>${mapName()}</b>. Look around — get to know the place.`)}</span></div>` : calm ? `<div class="o">${icon('target')}<span>${G.phase === 'news' ? 'What is happening at the <b>Quick Stop</b>?' : G.prologue ? 'Head home. Lunch is at noon — <b>put the TV on</b>.' : 'A quiet Saturday. Say hi to <b>Dale</b> — he\'s washing his pickup at <b>68 Main St</b>.'}</span></div>` : `<div class="o">${icon('target')}<span>${G.stage === 0.5 ? 'Listen...' : !calm && hs === 'orbit' ? (MP ? 'It can\'t land — <b>clear the crossroads!</b>' : `It's circling — it can't land yet! ${(END() && END().notReadyGoal) || (END() && END().ready && CHL.length > 1 ? goalOf(CHL[CHL.length - 2]) : '')}`) : goal}</span></div>`;
+  let oh = calm && !MP ? `<div class="o">${icon('target')}<span>${G.phase === 'news' ? 'Listen...' : (STORY.calmGoal || goalOf(CHS()[0]) || `A normal day in <b>${mapName()}</b>. Look around — get to know the place.`)}</span></div>` : calm ? `<div class="o">${icon('target')}<span>${G.phase === 'news' ? 'What is happening at the <b>Quick Stop</b>?' : G.prologue ? 'Head home. Lunch is at noon — <b>put the TV on</b>.' : 'A quiet Saturday. Say hi to <b>Dale</b> — he\'s washing his pickup at <b>68 Main St</b>.'}</span></div>` : `<div class="o">${icon('target')}<span>${G.stage === 0.5 ? 'Listen...' : !calm && hs === 'orbit' ? (MP ? 'It can\'t land — <b>clear the crossroads!</b>' : `It's circling — it can't land yet! ${(END() && END().notReadyGoal) || (END() && END().ready && CHL.length > 1 ? goalOf(CHL[CHL.length - 2]) : '')}`) : goal}</span></div>`;
   if (!calm && st2 === 1 && MP) { const sp = supplies(); oh += `<div class="o ${sp.weapon ? 'done' : ''}">${icon(sp.weapon ? 'check' : 'bat')}<span>A weapon</span></div><div class="o ${sp.food >= 2 ? 'done' : ''}">${icon(sp.food >= 2 ? 'check' : 'food')}<span>Food <small>${Math.min(sp.food, 2)}/2</small></span></div><div class="o ${sp.drink >= 2 ? 'done' : ''}">${icon(sp.drink >= 2 ? 'check' : 'water')}<span>Water <small>${Math.min(sp.drink, 2)}/2</small></span></div>`; }
   if (!calm && MP && st2 >= 1 && G.notes.includes('dale1') && !(world.truck && world.truck.fueled && G.inv.keys > 0)) oh += `<div class="o side ${world.truck && world.truck.fueled ? 'done' : ''}">${icon('gas')}<span>Dale's pickup: ${world.truck && world.truck.fueled ? 'fueled' : G.inv.gascan > 0 ? '<b>fill the tank</b>' : 'needs gas'} · ${G.inv.keys > 0 ? 'keys ✓' : 'needs keys'}</span></div>`;
   if (!calm && st2 >= 1) {
@@ -3338,7 +3438,7 @@ function hud(dt) {
   if ($('slots')._h !== sl) { $('slots').innerHTML = sl; $('slots')._h = sl; }
   const ctx = G.state === 'play' && P.alive && !G.grabbedBy ? context() : null;
   G.ctx = ctx;
-  { const ph = ctx ? `${TOUCH ? touchIcon('hand') : '<kbd>E</kbd>'} ${ctx.label}${ctx.sub ? `<span class="sm">${TOUCH ? touchWords(ctx.sub) : ctx.sub}</span>` : ''}` : ''; if ($('prompt')._h !== ph) { $('prompt').innerHTML = ph; $('prompt')._h = ph; } }
+  { const ph = ctx ? `${TOUCH ? touchIcon('hand') : '<kbd>E</kbd>'}<span class="tx" style="display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-width:0">${ctx.label}${ctx.sub ? `<span class="sm" style="white-space:nowrap">${TOUCH ? touchWords(ctx.sub) : ctx.sub}</span>` : ''}</span>` : ''; if ($('prompt')._h !== ph) { $('prompt').innerHTML = ph; $('prompt')._h = ph; } }   // [fix100] one text column
 }
 
 // ---------------------------------------------------------------- menus
@@ -3422,6 +3522,7 @@ function step(dt) {
   else if (G.state === 'intro') { P.s.update(dt, {}); }
   else if (G.state === 'news') { P.s.update(dt, {}); MEL.pose(true); newsStep(dt); G.noCull = !!(G.news && G.news.tv); PEOPLE.PPL.noCull = G.noCull; }
   else if (G.state !== 'result' && G.state !== 'pause' && !MP.riding(dt)) playerStep(dt);   // MP: a passenger in a friend's car goes where it goes
+  if (G.state === 'play') updateEscape(dt);   // [fix100] the truck ending: watch for the pickup at the east roadblock
   if (G.state !== 'result') packStep(rdt);
   // the open bag's header (HP, food, water, bleeding) stays live; its Eat/Drink buttons come back when your hands are free
   if (G.state === 'bag') { G.bagSubT = (G.bagSubT || 0) - rdt; if (G.bagSubT <= 0) { G.bagSubT = 0.25; renderBagSub(); } const hb = HANDS.busy(); if (hb !== G.bagHandsBusy) { G.bagHandsBusy = hb; for (const b of document.querySelectorAll('#bagBody [data-use]')) b.disabled = hb; } }
@@ -3569,6 +3670,7 @@ STATS.init({
   test: Q.has('nosave') || Q.has('test'), persist: true, diffs: DIFFS, showScreen,
   onClose: () => showScreen('title'),
   vehicle: () => { const v = DRIVE.active() && DRIVE.current(); return v ? { kind: v.kind, x: v.x, z: v.z } : null; },
+  where: () => { if (!G.upHigh || DRIVE.active() || !P || !P.alive) return null; const S = P.s, ins = G.inside; if (ins) return ins.yUnder && ins.hatch ? 'attic' : null; return world.roofY(S.pos.x, S.pos.z) !== null ? 'roof' : 'tower'; },   // [fix100] High Ground + roof/attic/tower stats (G.upHigh / G.inside from the camera code)
   click: () => SND.phoneTap && SND.phoneTap(),
 });
 G.chasing = 0; G.closeN = 0; G.hurtDir = []; G.transit = new Map(); G.inv = NEW_INV(); G.melee = {}; G.stats = { kills: 0 }; G.hour = 19.6; G.day = 1; G.food = 100; G.water = 100; G.stam = 100; G.battery = 100; G.infection = 0;

@@ -12,6 +12,8 @@
 // beats(G, api) — plus cast, role(), keycards, the alternative ending and the PA lines.
 
 export const id = 'prison';
+import { SPOTS } from './prison.js';   // [fix100] objective markers
+
 export const title = 'Blackwater Prison';
 export const subtitle = 'Tuesday, March 3';
 
@@ -54,14 +56,18 @@ export const cast = [
   { id: 'cook', name: 'Big Tony Marchetti', role: 'inmate, kitchen', at: 'kitchen', look: 'hairnet, white apron, forearms like hams', lines: ['"Chow\'s at twelve. If anybody\'s still eating."'] },
 ];
 
+// [fix100] the calm morning's goal, by role (main.js shows STORY.calmGoal before the outbreak; it reads it as text,
+// so this turns into the line for the role beats() last saw). The chapters start at the lockdown.
+let _role = null;
+const CALM = { guard: 'Report to <b>Control</b> in the admin block. Sgt. Okafor has your radio.', inmate: 'Morning count. Go down to the <b>yard</b> — or the <b>cafeteria</b> for chow.' };
+export const calmGoal = { toString() { return CALM[_role] || CALM.inmate; } };
 // what you're doing now, for each chapter (main.js adds the checklist and the countdown).
 // done: when it moves on (reach:<spot> · note:<id> · item:<id> · time:<hour> · board) — same words the other maps use
 export const chapters = [
-  { id: 'count', title: 'MORNING COUNT', goal: { guard: 'Report to <b>Control</b> in the admin block. Sgt. Okafor has your radio.', inmate: 'Morning count. Go down to the <b>yard</b> — or the <b>cafeteria</b> for chow.' }, done: 'time:11.0' },
   { id: 'lockdown', title: 'LOCKDOWN', goal: 'Lockdown! The dead are out of the <b>infirmary</b>. Find a <b>weapon</b>. Stay alive.', done: 'item:weapon' },
   { id: 'cards', title: 'THE KEYCARDS', goal: 'Get 3 keycards: <b>RED</b> (infirmary) · <b>BLUE</b> (Control) · <b>GREEN</b> (tower 3). They open the admin stairs.', done: 'item:keycardRed+keycardBlue+keycardGreen' },
-  { id: 'warden', title: 'THE WARDEN', goal: 'Upstairs to the <b>warden\'s office</b>. Read his <b>radio log</b>. Open his <b>safe</b> for the sewer key.', done: 'note:wardenLog' },
-  { id: 'out', title: 'THE WAY OUT', goal: 'Take the <b>storm sewer</b> under the laundry to the <b>river outfall</b>. The boat comes at <b>03:00</b>.', done: 'board' },
+  { id: 'warden', title: 'THE WARDEN', goal: 'Upstairs to the <b>warden\'s office</b>. Read his <b>radio log</b>. Open his <b>safe</b> for the sewer key.', done: 'item:sewerKey' },   // [fix100] the safe, not just the log
+  { id: 'out', title: 'THE WAY OUT', goal: 'Take the <b>storm sewer</b> under the laundry to the <b>river outfall</b>. The boat comes on <b>day 3 at 03:00</b> (the second night).', done: 'board' },
 ];
 
 // notes, logs and documents (found in drawers, on desks, on bodies; text may use \n)
@@ -71,7 +77,7 @@ export const notes = {
   okafor: { title: 'Control room — shift log', text: '07:00 Count clear. 1104.\n09:15 Infirmary requests county medical records on VANCE. County not answering.\n11:04 ALARM — INFIRMARY. Code Red. Facility LOCKDOWN.\n11:06 Lockdown fault. Tier doors in A and B will NOT close. Repeat, will NOT close.\n11:20 Officers down in the yard. They are getting back up.\n11:41 Warden has ordered the outer gate SEALED. Nobody out. Including us.\n\nBlue card\'s in my desk. If you\'re reading this, take it. — R.O.' },
   dee: { title: 'Paperback, a page folded down', text: '[Scribbled in the margin of a western:]\n\nStorm drain — 1931 plans, Library shelf 9.\nLaundry floor grate → 300 ft west → under the wall → river outfall.\nGrate padlocked. Key: maintenance board in the workshop office? Or Pruitt keeps it.\nHigh water = drown. Go at night when the dam\'s closed.\n\n— D.W.' },
   pruitt: { title: 'Memo, on the warden\'s desk', text: 'FROM: Office of the Warden\nTO: All staff\n\nThe State has asked us to hold the facility until the National Guard arrives. Under no circumstances is the outer gate to be opened. Staff will remain at their posts.\n\nThe State has grounded all aircraft. My helicopter is not coming. Nobody is.\n\n— D. Pruitt' },
-  wardenLog: { title: 'The warden\'s radio log (his handwriting)', text: '23:10 — State Police on the river. They\'ll send a boat to the old sewer outfall at 03:00. Ninety seconds. No more.\n23:30 — Tom (pilot) says the State grounded him. No helicopter. The river is the only way.\n23:45 — I am not leaving my men. I am not leaving my men.\n\n[Under it, shakier:]\nI\'m bitten. The sewer key is in my safe. The gold card opens the staff door. Somebody should get out of here.' },
+  wardenLog: { title: 'The warden\'s radio log (his handwriting)', text: '23:10 — State Police on the river. They\'ll send a boat to the old sewer outfall at 03:00 the night after next (Thursday, day 3). Ninety seconds. No more.\n23:30 — Tom (pilot) says the State grounded him. No helicopter. The river is the only way.\n23:45 — I am not leaving my men. I am not leaving my men.\n\n[Under it, shakier:]\nI\'m bitten. The sewer key is in my safe. The gold card opens the staff door. Somebody should get out of here.' },
   reyes: { title: 'Tower 3 — log book', text: '11:15 Yard full of runners. Fired 30 rds. They don\'t stop unless it\'s the head.\n12:40 Ran out. Green card\'s in the gun locker for the workshop roll-up door. Workshop is CLEAR, last I saw.\n14:00 Somebody\'s going to have to come get me.\n14:05 No. Nobody\'s coming.' },
   kite: { title: 'A "kite" (a note passed between cells)', text: 'C-dog —\n\nthe new guy from county is in the infirmary and the CO\'s are all wearing masks. somethings wrong.\nif the doors pop, dont go to the yard. go UP. the walkways. they cant do stairs good.\n\n— T' },
   menu: { title: 'Cafeteria menu board', text: 'TUESDAY\nBreakfast — oatmeal, toast, coffee\nLunch — BURGERS (donated, Maple County Meats)\nDinner — chili\n\n[Somebody has drawn a skull next to BURGERS.]' },
@@ -81,13 +87,13 @@ export const notes = {
 
 // the warden's radio, once you switch it on in his office (seconds from switching it on, text)
 export const radio = [
-  [0.0, '*static*'],
+  [0.0, '[static]'],
   [1.6, '"...State Police Marine Unit Four to Blackwater, come in Blackwater..."'],
   [5.8, '"...the county is under quarantine. The facility will be sealed until the Guard arrives. That could be days..."'],
   [10.4, '"...we can take survivors off at the old storm sewer outfall on the river, zero-three-hundred. Ninety seconds..."'],
   [15.2, '"...Warden, all aircraft are grounded by the State. Repeat: no helicopter. The river is the only way..."'],
   [20.0, '"...anyone who has been bitten stays behind. Repeat: the outfall at 0300. Godspeed..."'],
-  [24.0, '*static*'],
+  [24.0, '[static]'],
 ];
 
 // the prison PA (the "news" moment): the alarm and the lockdown announcement at 11:04 ([seconds, line])
@@ -95,7 +101,7 @@ export const news = {
   kind: 'pa',
   title: 'PUBLIC ADDRESS — ALL UNITS',
   anchor: [
-    [0.5, '*a two-tone alarm, over and over*'],
+    [0.5, '[a two-tone alarm, over and over]'],
     [3.0, 'CONTROL: Code Red, infirmary. Code Red, infirmary. All inmates on the ground. All inmates on the ground.'],
     [8.5, 'CONTROL: Facility lockdown. Facility lockdown. All doors, secure your doors.'],
     [14.0, 'CONTROL: ...A and B tier doors are NOT responding. Repeat, tier doors are NOT responding—'],
@@ -103,7 +109,7 @@ export const news = {
   reporter: [
     [19.5, 'NURSE (over the infirmary phone, still open on the PA): He\'s up — he\'s UP — Doctor, get BACK—'],
     [24.5, 'CONTROL: All officers to the infirmary. All — oh God. Ames? Ames, stay down—'],
-    [29.0, '*the line goes dead; only the alarm is left*'],
+    [29.0, '[the line goes dead; only the alarm is left]'],
   ],
 };
 // one-line PA calls through the afternoon and night (hour, line) — main.js can toast them, or beats() can
@@ -112,7 +118,7 @@ export const pa = [
   [8.0, 'Chow line, A-Block. Chow line, A-Block.'],
   [9.5, 'Visits are cancelled for today. Repeat, visits are cancelled.'],
   [12.2, '...is anybody in Control? Is anybody...'],
-  [16.0, '*the PA clicks on; somebody breathing; it clicks off*'],
+  [16.0, '[the PA clicks on; somebody breathing; it clicks off]'],
   [20.5, 'This is Warden Pruitt. The Guard is coming. Stay where you are. Stay where—'],
 ];
 
@@ -146,6 +152,9 @@ export const ending = {
   needs: ['sewerKey'],
 };
 export const endings = [ending];
+// [fix100] where each chapter's marker points (spot keys in prison.js SPOTS); default export: the same, as an array in chapter order
+export const objectives = { count: 'control', lockdown: 'infirmary', cards: 'control', warden: 'warden', out: 'sewerGrate' };
+const OBJ_LIST = chapters.map(c => SPOTS[objectives[c.id]]).filter(Boolean).map(p => ({ ...p }));
 export const outro = {
   tunnel: ['The boat\'s engine. A flashlight in your face. Hands pulling you over the side.', 'Behind you the prison lights go out, tower by tower.', 'YOU MADE IT'],
 };
@@ -154,8 +163,10 @@ export const outro = {
 // G: the game state; api: { think, toast, bigText, setStage, later, world, SND, spawnZombie } (what main.js passes)
 // PA calls at their hours, once each; a think-line the first time you reach a few places.
 const _said = new Set();
+export function reset() { _said.clear(); }   // [fix100] a new game hears the PA and the first-visit lines again
 export function beats(G, api) {
   if (!G || !api) return;
+  if (G.role) _role = G.role;   // [fix100] for calmGoal
   const h = G.hour != null ? G.hour : (G.time != null ? G.time : null);
   if (h != null && api.toast) for (const [at, line] of pa) { const k = 'pa' + at; if (!_said.has(k) && h >= at && h < at + 0.5) { _said.add(k); api.toast('PA: ' + line, 'grey', 'note'); } }
   const W = api.world;
@@ -168,4 +179,4 @@ export function beats(G, api) {
   }
 }
 
-export default { id, title, subtitle, intro, introCard, startHour, outbreakHour, role, roles, cast, chapters, notes, radio, news, pa, keycards, tips, ending, endings, outro, beats };
+export default { id, title, subtitle, intro, introCard, startHour, outbreakHour, role, roles, cast, chapters, notes, radio, news, pa, keycards, tips, ending, endings, outro, beats, calmGoal, objectives: OBJ_LIST, reset };   // [fix100] calmGoal, objectives, reset

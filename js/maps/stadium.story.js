@@ -73,9 +73,9 @@ export const news = {
 // stage 0, each with what finishes it (main.js doneKey: reach:<spot> · time:<h> · board); the key is a beat (below)
 export const calmGoal = 'Find <b>Ben</b> at the burger van, get a <b>programme</b>, go through <b>Gate A</b> and take your seat: <b>Main Stand, row 12</b>. Kick-off <b>19:45</b>.';
 export const chapters = [
-  { id: 'down', title: 'PITCH INVASION', goal: 'The lights are out and the gates are chained. Get <b>down from the stand</b> into the <b>concourse</b>. Find a <b>weapon</b>.', done: 'reach:concourseN' },
+  { id: 'down', title: 'PITCH INVASION', goal: 'The lights are out and the gates are chained. Get <b>down from the stand</b> into the <b>concourse</b>.', done: 'reach:concourseN' },
   { id: 'tunnel', title: 'THE TUNNEL', goal: 'Through the <b>players\' tunnel</b> and the <b>dressing rooms</b>: the <b>floodlight key</b> is in the red cabinet in the <b>groundsman\'s store</b>.' },
-  { id: 'lights', title: 'LIGHTS ON', goal: 'Up the <b>back stairs</b> of the Main Stand to the <b>switch room</b>. Turn the <b>floodlights</b> on. Hold out until <b>02:00</b>.' },   // (done in beats(): only once the lights are on — the helicopter can't land in the dark)
+  { id: 'lights', title: 'LIGHTS ON', goal: 'Up the <b>back stairs</b> of the Main Stand to the <b>switch room</b>. Turn the <b>floodlights</b> on. Hold out until <b>02:00</b> on <b>day 3</b>.' },   // [fix100]   // (done in beats(): only once the lights are on — the helicopter can't land in the dark)
   { id: 'heli', title: 'THE HELICOPTER', goal: 'The air ambulance lands on the <b>centre circle</b>. It waits <b>one minute</b>. Get in — <b>E</b>.', done: 'board' },
 ];
 
@@ -142,13 +142,20 @@ export function beats(G, api = {}) {
   if (S.hasKey) { say('key', 'The floodlight key. Now the switch room — up the back stairs, outside the Main Stand.'); if (phase === 'outbreak' && api.setStage) api.setStage(2, 1.2); }   // (THE TUNNEL is done: LIGHTS ON)
   if (S.lockedTry && S.lockedTry !== B.lockedSeen) { B.lockedSeen = S.lockedTry; if (api.think && !S.hasKey) api.think('Locked. It needs the floodlight key — Gus keeps it in the red cabinet in his store.', 3); }
   // LIGHTS ON is done when the floodlights are on and it's nearly two (not on the clock alone: in the dark the helicopter turns away)
-  if (S.switchedOn && phase === 'outbreak' && G && Math.floor(G.stage) === 2 && h >= 1.5 && h < 12 && api.setStage) api.setStage(3, 0.8);
+  if (S.switchedOn && phase === 'outbreak' && G && Math.floor(G.stage) === 2 && api.setStage) { const l = heliLeft(G, api); if (l != null && l < 0.5) api.setStage(3, 0.8); }   // [fix100] only when the next flight is < 0.5 h away
   if (S.switchedOn && (S.switchT || 0) > 8) say('lights', 'The lamps hum, glow orange... then white. The whole ground lit up like match night. They\'ll see that for miles.', 4);
   if (G && G.player && G.player.pos) {
     const p = G.player.pos, near = (k, r) => SPOTS[k] && Math.hypot(p.x - SPOTS[k].x, p.z - SPOTS[k].z) < r;
     if (near('tunnelGate', 4)) say('tunnel', 'The players\' tunnel. Studs on the concrete. It smells of liniment and something worse.');
     if (near('switchRoom', 4) && !S.hasKey) say('nokey', 'The panel needs a key. The groundsman\'s store — under the Main Stand.');
   }
+}
+// [fix100] hours until the next flight (api.nextFlight if main.js passes it, else the ending's schedule)
+function heliLeft(G, api) {
+  const now = (G.day - 1) * 24 + G.hour;
+  let nf = null; try { nf = api.nextFlight ? api.nextFlight() : null; } catch (e) { nf = null; }
+  if (!nf) nf = ending.schedule.find(f => (f.day - 1) * 24 + f.hour + ending.window / 3600 > now) || null;
+  return nf ? (nf.day - 1) * 24 + nf.hour - now : null;
 }
 function blackout(S) { B.cut = true; B.panicT = 10; S.setPower(false); S.setLights(false); S.setCrowd(false, !B.live); S.broken = true; S.screenMsg = 'EVACUATE'; S.cheer(0.3); }
 // a fresh run (main.js may call this on restart)

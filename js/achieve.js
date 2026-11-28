@@ -15,7 +15,7 @@ export const TIERS = {
 const HARD_UP = new Set(['hard', 'extreme', 'apocalypse', 'zombiex']);
 const DLEVEL = { easy: 1, medium: 2, hard: 3, extreme: 4, apocalypse: 5, zombiex: 6 };
 const D_NAME = { easy: 'Easy', medium: 'Medium', hard: 'Hard', extreme: 'Extreme', apocalypse: 'Apocalypse', zombiex: 'ZombieX' };
-const MELEE = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe'], GUNS = new Set(['pistol', 'shotgun', 'sniper']);
+const MELEE = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe'], GUNS = new Set(['pistol', 'shotgun', 'sniper', 'rpg']);   // [fix100] +rpg
 const MAP_IDS = ['maple', 'desert', 'prison', 'jungle', 'stadium'];
 
 // the 37. goal: a counted one (progress bar); secret: '???' until unlocked
@@ -27,7 +27,7 @@ export const LIST = [
   { id: 'butcher', t: 'deadly', name: 'Butcher', how: 'Get 100 melee kills.', goal: 100, p: 'meleeK' },
   { id: 'untouchable', t: 'deadly', name: 'Untouchable', how: 'Get 5 kills in a row without getting hit.' },
   { id: 'rampage', t: 'deadly', name: 'Rampage', how: 'Get 15 kills in a row without getting hit.' },
-  { id: 'giantSlayer', t: 'deadly', name: 'Giant Slayer', how: 'Kill a mini boss with a melee weapon.' },
+  { id: 'giantSlayer', t: 'deadly', name: 'Giant Slayer', how: 'Put down a mini boss (or bigger) with a melee weapon.' },
   { id: 'armory', t: 'deadly', name: 'Armory of Pain', how: 'Kill with all 6: fists, knife, bat, crowbar, machete and axe.', goal: 6, p: 'meleeW' },
   // RANGE — from a distance; badge is an arrow on Easy/Medium, a gun on Hard and up (8)
   { id: 'triggerHappy', t: 'range', name: 'Trigger Happy', how: 'Put down a zombie with a gun.' },
@@ -36,7 +36,7 @@ export const LIST = [
   { id: 'sniperElite', t: 'range', name: 'Sniper Elite', how: 'Headshot kill from 50 m away or more.' },
   { id: 'gunslinger', t: 'range', name: 'Gunslinger', how: 'Get 100 gun kills.', goal: 100, p: 'gunK' },
   { id: 'cocktail', t: 'range', name: 'Cocktail Hour', how: 'Burn 3 zombies with one molotov.' },
-  { id: 'boomstick', t: 'range', name: 'Boomstick', how: 'Drop 2 zombies with one shotgun blast.' },
+  { id: 'boomstick', t: 'range', name: 'Boomstick', how: 'Drop 2 zombies (kill or knock down) with one shotgun blast.' },
   { id: 'deadEye', t: 'range', name: 'Dead Eye', how: '5 gun kills in a row, all headshots.' },
   // MEDIUM-HARD — surviving (9)
   { id: 'night', t: 'medium', name: 'Survive the Night', how: 'Make it to 6 AM on day 2.' },
@@ -52,10 +52,10 @@ export const LIST = [
   { id: 'bossFight', t: 'hard', name: 'Boss Fight', how: 'Put down a boss.' },
   { id: 'hardOut', t: 'hard', name: 'Hard Way Out', how: 'Escape on Hard or harder.' },
   { id: 'extremeOut', t: 'hard', name: 'Extreme Measures', how: 'Escape on Extreme or harder.' },
-  { id: 'clean', t: 'hard', name: 'Not a Scratch', how: 'Escape without getting bitten.' },
-  { id: 'fistsOnly', t: 'hard', name: 'Fists of Fury', how: 'Escape with only your fists: no shots, no weapons.' },
+  { id: 'clean', t: 'hard', name: 'Not a Scratch', how: 'Escape without getting bitten, in one sitting.' },
+  { id: 'fistsOnly', t: 'hard', name: 'Fists of Fury', how: 'Escape with fists only: at least one fist kill, no shots, no weapons, in one sitting.' },
   { id: 'day3', t: 'hard', name: 'Still Standing', how: 'Survive until day 3 in one run.' },
-  { id: 'ghost', t: 'hard', name: 'Ghost', how: 'Escape without putting down a single zombie.', secret: true },
+  { id: 'ghost', t: 'hard', name: 'Ghost', how: 'Escape without putting down a single zombie, in one sitting.', secret: true },
   // APOCALYPSE (5)
   { id: 'theZombie', t: 'apoc', name: 'THE ZOMBIE', how: 'Put down THE ZOMBIE.', secret: true },
   { id: 'endWorld', t: 'apoc', name: 'End of the World', how: 'Escape on Apocalypse or ZombieX.' },
@@ -78,7 +78,7 @@ function fix(a) {
   for (const k in B.p) if (a.p[k] == null || typeof a.p[k] !== typeof B.p[k]) a.p[k] = B.p[k];
   return a;
 }
-function blankRun() { return { streak: 0, headStreak: 0, fire: [], shotgun: [], drive0: null }; }
+function blankRun() { return { streak: 0, headStreak: 0, fire: [], fireIds: {}, blasts: {}, drive0: null, got: [] }; }   // [fix100] fireIds/blasts: per molotov / per shotgun blast; got: this run's unlocks
 
 // ---------------------------------------------------------------- API
 // ctx: { STATS, save, writeSave, persist, G, getP(), SND, showScreen(id), mapId(), mapName(id), click() }
@@ -88,6 +88,8 @@ export function init(c = {}) {
   A = persist && c.save ? (c.save.ach = fix(c.save.ach)) : blank();
   R = blankRun();
   if (c.STATS && c.STATS.onEvent) c.STATS.onEvent(onStat);
+  if (c.STATS && c.STATS.onResults) c.STATS.onResults(resultsBlock);   // [fix100] this run's unlocks on the result screen
+  hookHits();   // [fix100]
   if (typeof document !== 'undefined') { injectCSS(); addPauseButton(); addTitleButton(document.querySelector('#title .menu')); }
   if (typeof window !== 'undefined' && window.ZA) window.ZA.ACH = api;
   return api;
@@ -101,6 +103,7 @@ export const count = () => (A ? LIST.filter(a => A.u[a.id]).length : 0);
 export function unlock(id) {
   const a = BY[id]; if (!a || !A || A.u[id]) return false;
   A.u[id] = { at: Date.now(), diff: curDiff(), map: X.mapId ? X.mapId() : '' };
+  { const r = curRun(); if (r) { if (r !== lastRun) { lastRun = r; R = blankRun(); } R.got.push(id); } }   // [fix100]
   write(true);
   { // [perm] notifications: on → pop-up (+ a system notification when the game's in the background); said no → ask once, at the first one
     const PM = window.ZA_PERM || {};
@@ -132,9 +135,9 @@ function onStat(name, d, run) {
     case 'saved': return bump('saved', Math.max(1, num(d.n) || 1));
     case 'buy': return unlock('spender');
     case 'visit': if (d.place === 'roof' || d.place === 'tower') unlock('highGround'); return;
-    case 'bitten': case 'grabbed': R.streak = 0; return;
+    case 'hit': case 'bitten': R.streak = 0; return;   // [fix100] a blow from a body (not hunger, bleeding, fire) breaks the streak; a grab alone doesn't
     case 'bosses': return unlock('bossFight');
-    case 'theZombie': return unlock('theZombie');
+    case 'theZombie': unlock('bossFight'); return unlock('theZombie');   // [fix100]
     case 'end': return onEnd(d, run);
   }
 }
@@ -148,7 +151,7 @@ function onKill(d) {
     unlock('firstBlood'); bump('meleeK');
     if (w === 'fists') bump('fistK');
     if (!A.p.meleeW[w]) { A.p.meleeW[w] = 1; write(false); if (Object.keys(A.p.meleeW).length >= 6) unlock('armory'); }
-    if (v && v.bossT) unlock('giantSlayer');
+    if (v && (v.bossT || v.giant)) unlock('giantSlayer');
   } else if (GUNS.has(w)) {
     unlock('triggerHappy'); bump('gunK');
     if (head) bump('gunHead');
@@ -156,10 +159,12 @@ function onKill(d) {
     const dist = v && v.s && P && P.s ? Math.hypot(v.s.pos.x - P.s.pos.x, v.s.pos.z - P.s.pos.z) : 0;
     if (dist >= 30) unlock('longShot');
     if (dist >= 50 && head) unlock('sniperElite');
-    if (w === 'shotgun') { R.shotgun = R.shotgun.filter(x => frame - x.f <= 2 || t - x.t < 0.2); R.shotgun.push({ f: frame, t }); if (R.shotgun.length >= 2) unlock('boomstick'); }
-  } else if (w === 'molotov') {
-    R.fire = R.fire.filter(x => t - x < 8); R.fire.push(t); if (R.fire.length >= 3) unlock('cocktail');
+    if (w === 'shotgun') blastHit(info, v);   // [fix100] kills + knockdowns from one blast
+  } else if (w === 'molotov') {   // [fix100] 3 burned by the same molotov (info.fireId), else within one fire's life
+    if (info.fireId != null) { const k = info.fireId; R.fireIds[k] = (R.fireIds[k] || 0) + 1; if (R.fireIds[k] >= 3) unlock('cocktail'); }
+    else { R.fire = R.fire.filter(x => t - x < 8); R.fire.push(t); if (R.fire.length >= 3) unlock('cocktail'); }
   } else if (w === 'car') unlock('roadkill');
+  if (!GUNS.has(w)) R.headStreak = 0;   // [fix100] Dead Eye: gun kills in a row
 }
 function onEnd(d, run) {
   if (!d.win || !run) return;
@@ -169,10 +174,12 @@ function onEnd(d, run) {
   if (lv >= 4) unlock('extremeOut');
   if (lv >= 5) unlock('endWorld');
   if (diff === 'zombiex') unlock('zombieX');
-  if (!num(c.bitten)) unlock('clean');
-  if (!num(c.kills)) unlock('ghost');
-  const other = Object.keys(k).some(w => w !== 'fists' && num(k[w]) > 0);
-  if (num(k.fists) > 0 && !other && !num(c.shots) && !num(c.molotovs)) unlock('fistsOnly');
+  if (!run.continued) {   // [fix100] a continued run's counters start at 0 (the part before the reload isn't known): no 'clean / ghost / fists only' from it
+    if (!num(c.bitten)) unlock('clean');
+    if (!num(c.kills)) unlock('ghost');
+    const other = Object.keys(k).some(w => w !== 'fists' && num(k[w]) > 0);
+    if (num(k.fists) > 0 && !other && !num(c.shots) && !num(c.molotovs)) unlock('fistsOnly');
+  }
   const m = X.mapId ? X.mapId() : ''; if (m && MAP_IDS.includes(m)) A.p.maps[m] = 1;
   if (MAP_IDS.every(id => A.p.maps[id])) unlock('worldTour');
   write(true);
@@ -185,8 +192,6 @@ export function tick(dt) {
   const G = X.G, P = X.getP && X.getP();
   if (dirtyT >= 0 && (dirtyT += dt) > 6) write(true);
   if (!G || !P || (G.state !== 'play' && G.state !== 'escaping')) { lastHp = null; return; }
-  if (lastHp != null && P.hp < lastHp - 0.01) { R.streak = 0; }
-  lastHp = P.hp;
   if (!P.alive) return;
   if (G.day >= 2 && (G.day > 2 || G.hour >= 6)) unlock('night');
   if (G.day >= 3) unlock('day3');
@@ -197,6 +202,35 @@ export function tick(dt) {
     if (R.drive0 == null) R.drive0 = dm;
     if (dm - R.drive0 >= 5) { bump('driveM', dm - R.drive0); R.drive0 = dm; }
   }
+}
+// [fix100] Boomstick: one blast = one id (info.blast, else the frame all its pellets land in); kills and knockdowns both count
+function blastHit(info, v) {
+  const id = info.blast != null && info.blast !== true ? 'b' + info.blast : 'f' + frame;
+  for (const k in R.blasts) if (k !== id && R.blasts[k].f < frame - 3) delete R.blasts[k];
+  const B = R.blasts[id] ||= { f: frame, who: new Set() };
+  if (v) B.who.add(v); if (B.who.size >= 2) unlock('boomstick');
+}
+// [fix100] blows from a body (main.js C.events.playerHurt / hurt): 'hit' breaks the streak; shotgun knockdowns count for Boomstick
+function hookHits() {
+  const C = typeof window !== 'undefined' && window.ZA && window.ZA.C; if (!C || !C.events || C.events.__ach) return;
+  C.events.__ach = true;
+  const ph = C.events.playerHurt;
+  C.events.playerHurt = function (dmg, info, by) {
+    const r = ph ? ph.apply(this, arguments) : undefined;
+    try { const i = info || {}; if (by && by.s && !(i.bleed || i.starve || i.thirst || i.infection || i.fire || i.fall)) onStat('hit', { by }, curRun()); } catch { }
+    return r;
+  };
+  const hu = C.events.hurt;
+  C.events.hurt = function (v, dmg, by, info) {
+    const r = hu ? hu.apply(this, arguments) : undefined;
+    try { const P = X.getP && X.getP(); if (A && P && by === P && v && v.zombie && v.alive && v.z && v.z.down > 0 && X.STATS.weaponOf(info || {}) === 'shotgun') { const run = curRun(); if (run !== lastRun) { lastRun = run; R = blankRun(); } blastHit(info || {}, v); } } catch { }
+    return r;
+  };
+}
+// [fix100] the result screen: what this run unlocked
+function resultsBlock(run) {
+  if (!A || run !== lastRun || !R.got.length) return '';
+  return `<div class="zach-rgot"><div class="zach-te">Achievements unlocked</div>${R.got.map(id => { const a = BY[id], T = TIERS[a.t]; return `<span style="--tc:${T.col}">${badge(tierIcon(a, curDiff()), T.col, 'zach-rb')}${esc(a.name)}</span>`; }).join('')}</div>`;
 }
 // tests: forget them all (in memory; written only when saving is on)
 export function reset() { const a = blank(); if (persist && X.save) X.save.ach = a; A = a; R = blankRun(); write(true); if (scr && scr.classList.contains('show')) render(); }
@@ -263,8 +297,14 @@ export function addTitleButton(menu, no = '04') {
   if (!menu) return null;
   let b = menu.querySelector('#btnAch');
   if (!b) { b = document.createElement('button'); b.className = 'mi'; b.id = 'btnAch'; menu.appendChild(b); b.onclick = () => { if (X.click) X.click(); open(); }; }
-  b.innerHTML = `<span class="no">${esc(no)}</span><span class="tx"><b>ACHIEVEMENTS</b><small>${count()} / ${LIST.length} unlocked · Deadly, Range, Medium-Hard, Very Hard, Apocalypse</small></span>`;
+  b.innerHTML = `<span class="no">${esc(no)}</span><span class="tx"><b>ACHIEVEMENTS</b><small>${count()} / ${LIST.length} unlocked${nextUp() ? ' · next: ' + esc(nextUp().name) : ''}</small></span>`;
   return b;
+}
+// [fix100] the closest one still locked (most progress first; secrets stay secret)
+function nextUp() {
+  if (!A) return null; let best = null, bk = -1;
+  for (const a of LIST) { if (A.u[a.id] || a.secret || a.id === 'legend') continue; const p = progress(a), k = p != null ? p / a.goal : 0; if (k > bk) { bk = k; best = a; } }
+  return best;
 }
 function addPauseButton() {
   const box = document.querySelector('#pause .pbtns'); if (!box || box.querySelector('#achPause')) return;
@@ -277,9 +317,9 @@ function injectCSS() {
   if (css) return; css = true;
   const s = document.createElement('style'); s.id = 'zach-css';
   s.textContent = `
-#achToasts { position: fixed; z-index: 7; top: calc(env(safe-area-inset-top, 0px) + 104px); right: calc(env(safe-area-inset-right, 0px) + 14px); width: min(360px, calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); pointer-events: none; display: flex; flex-direction: column; gap: 8px; }
+#achToasts { position: fixed; z-index: 24; top: calc(env(safe-area-inset-top, 0px) + 104px); right: calc(env(safe-area-inset-right, 0px) + 14px); width: min(360px, calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); pointer-events: none; display: flex; flex-direction: column; gap: 8px; }
 .zach-toast { --tc: #c62a1e; display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; box-sizing: border-box; color: #ece6d8; font-family: 'Oswald', 'Arial Narrow', sans-serif;
-  background: linear-gradient(100deg, rgba(14,12,11,.94), rgba(26,22,20,.9)); border: 1px solid rgba(255,255,255,.1); border-left: 4px solid var(--tc); border-radius: 3px;
+  background: linear-gradient(100deg, #0e0c0b, #1a1614); border: 1px solid rgba(255,255,255,.1); border-left: 4px solid var(--tc); border-radius: 3px;
   box-shadow: 0 12px 40px rgba(0,0,0,.6), 0 0 24px color-mix(in srgb, var(--tc) 30%, transparent); transform: translateX(calc(100% + 40px)); opacity: 0; transition: transform .45s cubic-bezier(.2,.9,.25,1.15), opacity .35s; }
 .zach-toast.in { transform: none; opacity: 1; } .zach-toast.out { transform: translateX(40px); opacity: 0; transition: transform .4s ease-in, opacity .4s; }
 .zach-toast .badge { width: 54px; height: 54px; flex: none; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--tc) 55%, transparent)); }
@@ -288,8 +328,8 @@ function injectCSS() {
 .zach-tx b { display: block; font-family: 'Bebas Neue', 'Oswald', Impact, sans-serif; font-weight: 400; font-size: 24px; letter-spacing: .05em; line-height: 1.1; margin: 2px 0 1px; overflow-wrap: break-word; }
 .zach-tx small { display: block; font-size: 11.5px; line-height: 1.35; color: #b9b2a4; letter-spacing: .02em; }
 .zach-tx small span { color: var(--tc); letter-spacing: .14em; font-weight: 600; }
-@media (max-height: 500px) { #achToasts { top: calc(env(safe-area-inset-top, 0px) + 54px); right: auto; left: 50%; transform: translateX(-50%); width: min(264px, calc(100vw - 28px)); }
-  .zach-toast { transform: translateY(-30px); } .zach-toast.out { transform: translateY(-20px); } .zach-toast { padding: 7px 10px 7px 8px; gap: 9px; } .zach-toast .badge { width: 42px; height: 42px; } .zach-tx b { font-size: 19px; } .zach-tx small { font-size: 10.5px; } }
+@media (max-height: 500px) { #achToasts { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); right: auto; left: 50%; transform: translateX(-50%); width: min(300px, calc(100vw - 28px)); flex-direction: column-reverse; }   /* [fix100] bottom centre, over the touch controls */
+  .zach-toast { transform: translateY(30px); } .zach-toast.in { transform: none; } .zach-toast.out { transform: translateY(20px); } .zach-toast { padding: 7px 10px 7px 8px; gap: 9px; } .zach-toast .badge { width: 42px; height: 42px; } .zach-tx b { font-size: 19px; } .zach-tx small { font-size: 10.5px; } }
 .zach-screen { position: fixed; inset: 0; z-index: 9; background: radial-gradient(ellipse at 50% 30%, rgba(30,10,8,.6), rgba(0,0,0,.88)); display: flex !important; align-items: center; justify-content: center;
   padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); box-sizing: border-box; }
 .zach-panel { position: relative; width: min(1020px, 100%); height: 100%; max-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; color: #ece6d8; font-family: 'Oswald', 'Arial Narrow', sans-serif;
@@ -320,6 +360,15 @@ function injectCSS() {
 .zach-btn:hover { border-color: #c62a1e; color: #fff; background: linear-gradient(90deg, rgba(198,42,30,.32), rgba(198,42,30,.08)); }
 @media (max-width: 640px), (max-height: 500px) { .zach-panel header { padding: 12px 14px 10px; } .zach-panel h2 { font-size: 32px; } .zach-eye { font-size: 10px; } .zach-total b { font-size: 30px; } .zach-total { min-width: 110px; }
   .zach-body { padding: 4px 12px 14px; } .zach-panel footer { padding: 8px 12px 10px; } .zach-btn { padding: 10px 26px; } .zach-card .badge { width: 42px; height: 42px; } }
+@media (max-height: 500px) {   /* [fix100] phone landscape: a one-line header and a slim footer so 2+ rows of cards show */
+  .zach-panel header { padding: 6px 14px 6px; align-items: center; flex-wrap: nowrap; } .zach-eye { display: none; } .zach-panel h2 { font-size: 24px; } .zach-panel::before { top: 8px; height: 26px; }
+  .zach-total { display: flex; align-items: center; gap: 10px; min-width: 0; } .zach-total b { font-size: 22px; } .zach-bar { width: 90px; margin-top: 0; }
+  .zach-panel footer { padding: 4px 12px 6px; } .zach-btn { padding: 7px 22px; } .zach-body section { margin-top: 8px; } .zach-body h3 { font-size: 14px; margin-bottom: 6px; padding-bottom: 4px; } .zach-body h3 .badge { width: 26px; height: 26px; } .zach-body h3 small { display: none; }
+  .zach-card { padding: 6px 8px 6px 6px; gap: 8px; } .zach-card .badge { width: 36px; height: 36px; } .zach-ct b { font-size: 14px; } .zach-ct small { font-size: 11.5px; } }
+.zach-rgot { margin: 10px auto 4px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; }   /* [fix100] result screen */
+.zach-rgot .zach-te { flex-basis: 100%; text-align: center; color: #e3a83c; }
+.zach-rgot span { --tc: #c62a1e; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid color-mix(in srgb, var(--tc) 55%, transparent); background: color-mix(in srgb, var(--tc) 14%, #0e0c0b); border-radius: 2px; font-size: 13px; letter-spacing: .05em; color: #ece6d8; }
+.zach-rgot .badge { width: 26px; height: 26px; flex: none; }
 `;
   document.head.appendChild(s);
 }
