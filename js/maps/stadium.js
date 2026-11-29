@@ -321,9 +321,9 @@ export function buildMap(K) {
     const yaw = yawTo(st) + Math.PI, n = Math.floor((u1 - u0) / 1.2);
     for (let k = 0; k < n; k++) {
       const u = u0 + 0.35 + k * 1.2; const [x, z] = P(st, u, st.back + 0.2);
-      K.inst(G.turnstile, MAT.sdStainless, K.mat4(x, 0, z, yaw + Math.PI / 2));   // [fix100] (brushed steel, a ticket reader on top)
+      K.inst(G.turnstile, MAT.sdStainless, K.mat4(x, 0, z, yaw + Math.PI / 2, 1, 1, 0.5));   // [hit] a slim cabinet (0.35 m) so it matches its box and the lanes stay wide   // [fix100] (brushed steel, a ticket reader on top)
       K.WX(G.box, MAT.black, x, 1.04, z, yaw, 0.22, 0.08, 0.16); K.WX(G.box, upLens, x, 1.085, z, yaw, 0.08, 0.01, 0.06);
-      sbox(st, u - 0.17, st.back - 0.15, u + 0.17, st.back + 0.55, 0, 1.0, null, { surf: 'metal' });   // (a little narrower than the cabinet: the 0.7 m lane between two was too tight to get through)
+      sbox(st, u - 0.18, st.back - 0.15, u + 0.18, st.back + 0.55, 0, 1.12, null, { surf: 'metal' });   // [hit]   // (a little narrower than the cabinet: the 0.7 m lane between two was too tight to get through)
     }
     const [x, z] = P(st, (u0 + u1) / 2, st.back + 0.58); sign([label, 'TURNSTILES'], x, 2.72, z, yaw, 3.2, 0.62, '#0e2a4a');   // (in front of the shutter that comes down after the outbreak)   // (under the canopy, over the lanes: the canopy hid a higher one)
     // after the outbreak: the steel shutters are down over every turnstile block (police orders)
@@ -351,6 +351,7 @@ export function buildMap(K) {
     for (let uf = -L + 2.5; uf < L - 1; uf += 5) {
       if (ops.some(([a, b]) => uf > a - 0.6 && uf < b + 0.6) || Math.abs(uf) < 8.6) continue;   // (none across the stand's name)
       const [x, z] = P(st, uf, out + 0.3); K.inst(G.box, MAT.sdFin, K.mat4(x, (yTop - 1.2) / 2, z, Math.atan2(st.o[0], st.o[1]), 0.22, yTop - 1.2, 0.6));
+      K.solid(x, z, 0.11, 0.3, Math.atan2(st.o[0], st.o[1]), yTop - 1.2, 'metal');   // [hit] the fins were walk-through
     }
     // a canopy over each ground-level gate
     for (const [a, b, ya] of ops) if (ya < 0.5) { const [cx, cz] = P(st, (a + b) / 2, out + 1.0); const ax = Math.abs(st.a[0]) > 0.5; K.box(cx, 3.35, cz, ax ? (b - a) / 2 + 0.8 : 1.0, 3.55, ax ? 1.0 : (b - a) / 2 + 0.8, 0, f => f === 'top' ? 'sdRoofTop' : f === 'bot' ? 'sdRoofUnder' : 'sdBand'); }
@@ -480,7 +481,7 @@ export function buildMap(K) {
       K.inst(G.box, MAT.black, K.mat4(x - 0.08, 0.05, z + 0.25 * (N.o[1] < 0 ? -1 : 1), 0, 0.1, 0.1, 0.28));
     }
     for (let k = 0; k < 3; k++) { const [x, z] = P(N, u0 + 3 + k * 6, CONC + 0.5); K.container(k === 1 ? 'dresser' : 'closet', x, z, 1.2, 'Player\'s locker', 0); }
-    const [tx, tz] = P(N, (u0 + u1) / 2 + (id === 'home' ? 4 : -4), 14.6); DZ.face(SA, 'tactics', tx, 1.5, tz + 0.06, 0, 2.4, 1.2);   // tactics board (on the corridor-side wall)
+    const [tx, tz] = P(N, (u0 + u1) / 2 + (id === 'home' ? 4 : -4), 14.86); DZ.face(SA, 'tactics', tx, 1.5, tz + 0.015, 0, 2.4, 1.2);   // [hit] on the wall (it floated 27 cm off it)   // tactics board (on the corridor-side wall)
     for (let k = 0; k < 2; k++) { const [hx, hz] = P(N, (u0 + u1) / 2 + (id === 'home' ? -2 : 2) + k * 1.1, 13.9); DZ.abox(SA, { side: 'kitbag', top: 'kitbag' }, hx, 0, hz, 0.45, 0.6, 0.3, 0); K.solid(hx, hz, 0.45, 0.3, 0, 0.6, 'wood', 0, { vault: true }); }   // kit hampers
     { const [bx3, bz3] = P(N, (u0 + u1) / 2 + 0.4, 11.6); for (let q = 0; q < 6; q++) K.WX(G.cyl, q % 2 ? MAT.white : colM, bx3 - 0.2 + (q % 3) * 0.2, 0.9, bz3 + (q < 3 ? -0.1 : 0.1), 0, 0.06, 0.2, 0.06); }   // water bottles on the massage table
     K.WX(G.box, MAT.darkMetal, tx, 1.5, tz, 0, 2.5, 1.3, 0.02);
@@ -648,7 +649,8 @@ export function buildMap(K) {
     sbox(N, 45, 30.4, 50.3, 32.8, L1 - 0.3, L1, { top: 'sdTread', side: 'sdRiser', bot: 'sdRiser' }, { extra: { noWalk: true } });
     deck(N, 45, 29.9, 50.3, 32.8, L1);   // (through the doorway in the back wall, onto the first floor)
     sbox(N, 45, 32.8, 50.3, 32.9, L1, L1 + 1.05, null, { surf: 'metal' }); sbox(N, 50.3, 30.4, 50.4, 32.9, L1, L1 + 1.05, null, { surf: 'metal' });
-    for (const u of [46, 50]) { const [px, pz] = P(N, u, 32.6); K.WX(G.box, MAT.sdSteel, px, L1 / 2, pz, 0, 0.25, L1, 0.25); }
+    for (const u of [45.15, 50.1]) { const [px, pz] = P(N, u, 32.65);   // [hit] drawn where their boxes are (was 46, 50)
+      K.WX(G.box, MAT.sdSteel, px, L1 / 2, pz, 0, 0.25, L1, 0.25); }
     sbox(N, 45, 32.5, 45.3, 32.8, 0, L1 - 0.3, null, {}); sbox(N, 49.95, 32.5, 50.25, 32.8, 0, L1 - 0.3, null, {});
     const [rx0, rz0] = P(N, 45, 32.85), [rx1, rz1] = P(N, 50.3, 32.85); K.wbeam([rx0, L1 + 1.0, rz0], [rx1, L1 + 1.0, rz1], 0.05, 0.05, MAT.metal, false); }
   // ---- the upper tier over the first floor (seen from the pitch; you can't get up there) ----
@@ -793,6 +795,7 @@ export function buildMap(K) {
     K.block(0, 0, -92, 1.6, 1.45, 1.6, 0, 'sdStone', 'concrete');
     K.box(0, 1.45, -92, 1.72, 1.6, 1.72, 0, f => f === 'bot' ? null : 'sdStone');
     K.box(0, 0, -92, 1.75, 0.22, 1.75, 0, f => f === 'bot' ? null : 'sdStone');
+    K.solid(0, -92, 1.74, 1.74, 0, 1.6, 'concrete');   // [hit] the base step and the cap stuck out past the block
     const bronze = std({ color: 0x7a5a34, roughness: 0.42, metalness: 0.65 });
     let cast = false;
     try {
@@ -811,7 +814,7 @@ export function buildMap(K) {
     K.solid(0, -92, 0.5, 0.5, 0, 4.3, 'metal');
     sign(['JIMMY "THE ANCHOR" REID', '1931 — 2004 · 512 GAMES'], 0, 0.9, -90.38, 0, 2.6, 0.6, '#3a2a1a', '#e8d8a0');
     for (const x of [-9, -6, -3, 3, 6, 9]) { K.WX(G.pole, MAT.alu, x, 0, -99, 0, 1, 9, 1); K.xadd(G.flag, x % 2 ? MAT.sdSeatC : MAT.sdSeatB, K.mat4(x, 8.2, -99, 0.3, 4, 4, 1), false); K.solid(x, -99, 0.12, 0.12, 0, 9, 'metal'); }
-    for (const [x, z] of [[-60, -96], [-45, -100], [-28, -100], [28, -100], [45, -100], [60, -96], [-90, -90], [90, -90]]) { K.tree(x, z, 1.0 + R() * 0.3, 0); }
+    for (const [x, z] of [[-60, -96], [-45, -100], [-28, -100], [28, -100], [45, -100], [60, -96], [-90, -90], [90, -90]]) { const s = 1.0 + R() * 0.3; K.tree(x, z, s, 0); K.solid(x, z, 0.36 * s, 0.36 * s, 0, 2.6, 'wood'); K.solid(x, z, 0.55 * s, 0.55 * s, Math.PI / 4, 0.5, 'wood'); }   // [hit] the trunk and the root flare
     for (let x = -77; x <= 77; x += 22) K.streetLamp(x, -76, Math.PI);   // (none on the axis of the main entrance)
   }
   // the burger van (where it started): a box van with a serving hatch and an awning
@@ -917,6 +920,9 @@ export function buildMap(K) {
     K.deck(93.35, 14.4, 0.55, 0.5, 0, 1.25, { solid: true, climb: true, mat: 'plank' });
     K.container('shed', 100, 12.6, 1.0, 'Shipping container', 0);
   }
+  // [hit] the 0.4 m parapets round the flat roofs you can get up on (K.room draws them, without a box)
+  for (const [cx, cz, w, d, h] of [[-40, -86, 8, 5, 3.0], [14, -81.5, 3.6, 3.0, 2.6], [91, -14, 10, 7, 3.4]]) for (const [lx, lz, hx2, hz2] of [[0, -d / 2 - 0.08, w / 2 + 0.15, 0.07], [0, d / 2 + 0.08, w / 2 + 0.15, 0.07], [-w / 2 - 0.08, 0, 0.07, d / 2 + 0.15], [w / 2 + 0.08, 0, 0.07, d / 2 + 0.15]]) { if (cx === -40 && lx < 0) { K.solid(cx + lx, -87.75, 0.07, 0.9, 0, h + 0.62, 'concrete', h + 0.22); K.solid(cx + lx, -84.45, 0.07, 1.1, 0, h + 0.62, 'concrete', h + 0.22); continue; }   // (a gap over the crates: the way up is the way down)
+    K.solid(cx + lx, cz + lz, hx2, hz2, 0, h + 0.62, 'concrete', h + 0.22); }
   // the ticket office roof: crates and a bin against its west wall get you up there
   K.deck(-44.65, -86.2, 0.5, 0.55, 0, 1.75, { solid: true, climb: true, mat: 'plank' });
   K.deck(-45.9, -86.2, 0.7, 0.55, 0, 1.2, { solid: true, climb: true, mat: 'greenPaint' });
@@ -992,8 +998,9 @@ export function buildMap(K) {
           g.fillStyle = '#1a1e22'; g.fillRect(x + 44, y0 + 40, 14, h - y0 - 40); g.fillStyle = 'rgba(255,230,170,0.35)'; g.fillRect(x + 8, y0 + 60, 30, 18); }
       }, [1, 1]), roughness: 0.5, metalness: 0.2 }), 8); }
     for (let k = 0; k < 26; k++) {
-      const a = k / 26 * Math.PI * 2 + R2() * 0.1, d = 135 + R2() * 25, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const a = k / 26 * Math.PI * 2 + R2() * 0.1, d = 135 + R2() * 25; let x = Math.cos(a) * d, z = Math.sin(a) * d;
       const hw = 7 + R2() * 9, hd = 7 + R2() * 9, h = Math.round((14 + R2() * 46) / 3.5) * 3.5, m = 'sdTower' + (k % 4);
+      { const need = 112 + Math.hypot(hw + 0.4, hd + 0.4), mm = Math.max(Math.abs(x), Math.abs(z)); if (mm < need) { x *= need / mm; z *= need / mm; } }   // [hit] the ring is round, the map is square: on the diagonals the towers stood inside the fence with no box — push every one out past the bounds
       K.box(x, 0, z, hw, h, hd, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : m);
       K.box(x, h, z, hw + 0.25, h + 1.1, hd + 0.25, a, f => f === 'bot' ? null : 'sdTowerCap');   // the parapet
       K.box(x + Math.cos(a) * hw * 0.3, h + 1.1, z - Math.sin(a) * hw * 0.3, hw * 0.3, h + 3.6, hd * 0.35, a, f => f === 'bot' ? null : 'sdTowerCap');   // the plant room on the roof
@@ -1356,11 +1363,11 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
   for (const st of [STANDS.S, STANDS.E, STANDS.W]) {
     const back = yawTo(st);   // (a sign on the inside of the back wall faces the pitch)
     for (const u of st.L === 50 ? [-25, 0, 25] : [0]) exitSign(st, u, st.back - 0.03, 2.7, back);
-    for (const s of [-1, 1]) exitSign(st, s * (st.L - 0.5), 13, 2.7, Math.atan2(-s * st.a[0], -s * st.a[1]));
+    for (const s of [-1, 1]) exitSign(st, s * (st.L - 0.5), 13, 2.88, Math.atan2(-s * st.a[0], -s * st.a[1]));
     for (let u = -st.L + 6; u < st.L - 2; u += 12) { const [x, z] = P(st, u, (CONC + st.back) / 2 + 1.2); K.xadd(lampGeo, emLamp, K.mat4(x, 2.93, z, yawTo(st)), false); }
   }
-  for (const s of [-1, 1]) exitSign(N, s * 49.6, 16.5, 2.75, -Math.PI / 2 * s);
-  exitSign(N, -28, 29.7, 2.8, 0); exitSign(N, 28, 29.7, 2.8, 0); exitSign(N, 0, 1.0, 2.6, Math.PI);
+  for (const s of [-1, 1]) exitSign(N, s * 49.98, 16.5, 2.75, -Math.PI / 2 * s);   // [hit] S/E/W end signs hang from the ceiling; these sit on the end wall
+  exitSign(N, -28, 29.98, 3.2, 0); exitSign(N, 28, 29.98, 3.2, 0); exitSign(N, 0, 1.0, 2.6, Math.PI);   // [hit] on the gate header, not mid-air  [hit-i] the tunnel-mouth sign un-commented
   { const [x, z] = P(N, 46.5, 29.95); K.xadd(exitGeo, exitM, K.mat4(x, L1 + 2.5, z, 0), false); }   // over the switch-room door, inside
   for (let u = -47; u < 48; u += 11) { const [x, z] = P(N, u, 16.5); K.xadd(lampGeo, emLamp, K.mat4(x, 3.13, z, 0), false); const [x2, z2] = P(N, u + 4, 26); K.xadd(lampGeo, emLamp, K.mat4(x2, 5.33, z2, 0), false); const [x3, z3] = P(N, u + 2, 20); K.xadd(lampGeo, emLamp, K.mat4(x3, L1 + 2.9, z3, 0), false); }
   for (let v = 3; v < 15; v += 4) { const [x, z] = P(N, 0, v); K.xadd(lampGeo, emLamp, K.mat4(x + 0.9, 2.7, z, Math.PI / 2), false); }

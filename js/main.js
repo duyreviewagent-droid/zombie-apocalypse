@@ -396,15 +396,16 @@ async function load() {
   PEOPLE.wire();
   // warm up every shader so nothing stutters the first time it appears
   $('loadtext').textContent = 'warming up'; await tick();
-  if (MOB) capTextures(scene);   // smaller textures, lower anisotropy, before anything's uploaded
+  window.__warm = 'cap'; if (MOB) capTextures(scene);   // smaller textures, lower anisotropy, before anything's uploaded
   if (renderer.initTexture) {   // [fix100] upload every texture now, a batch per tick (no hitch the first time something comes into view)
     const texs = new Set(); scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) for (const k in m) { const t = m[k]; if (t && t.isTexture && !t.isRenderTargetTexture && t.image) texs.add(t); } });
-    let n = 0; for (const t of texs) { try { renderer.initTexture(t); } catch { } if (++n % 24 === 0) await tick(); }
+    let n = 0; window.__warm = 'tex ' + texs.size; for (const t of texs) { try { renderer.initTexture(t); } catch { } if (++n % 24 === 0) { window.__warm = 'tex ' + n + '/' + texs.size; await tick(); } }
   }
   // (compiled against the composer's own render target: drawing into it, three.js leaves tone mapping to the output
   // pass, so a compile against the screen would make programs the game never uses)
-  const warm = async (obj, tgt = null) => { const rt0 = renderer.getRenderTarget(); renderer.setRenderTarget(composer.readBuffer);
-    try { if (renderer.compileAsync) await renderer.compileAsync(obj, camera, tgt); else renderer.compile(obj, camera, tgt); } catch (e) { console.log('compile', e); } finally { renderer.setRenderTarget(rt0); } };
+  const warmEnd = performance.now() + (MOB ? 25000 : 1e9);   // [warmcap] phones/tablets: never more than ~25 s of warming up (the rest compiles as it appears)
+  const warm = async (obj, tgt = null) => { if (performance.now() > warmEnd) return; const rt0 = renderer.getRenderTarget(); renderer.setRenderTarget(composer.readBuffer);
+    try { if (renderer.compileAsync) await Promise.race([renderer.compileAsync(obj, camera, tgt), new Promise(r => setTimeout(r, MOB ? 2000 : 60000))]); else renderer.compile(obj, camera, tgt); } catch (e) { console.log('compile', e); } finally { renderer.setRenderTarget(rt0); } };
   const hour0 = world.time ?? null;
   if (!MOB) {
     PEOPLE.PPL.list.forEach((u, i) => { u.s.place(-40 + (i % 6), 24 + Math.floor(i / 6), 0); u.s.setVisible(true); });
@@ -417,18 +418,9 @@ async function load() {
     await warm(scene);
     composer.render();
   } else {
-    // phones / tablets: compiling everything at once makes iOS drop the graphics chip — a little at a time instead
-    // (the map in small chunks, then one of the dead per body, then a frame at night with the lights on)
-    const kids = scene.children.slice();
-    for (let i = 0; i < kids.length; i += 6) { $('loadbar').style.width = (96 + 3 * i / kids.length) + '%'; for (const o of kids.slice(i, i + 6)) await warm(o, scene); await tick(); }
-    const seen = new Set(), few = Z.pool.filter(u => { const k = u.s.kind; if (seen.has(k)) return false; seen.add(k); return true; });
-    few.forEach((u, i) => wake(u, -44 + Math.cos(i) * 3, 22 + Math.sin(i) * 3));
-    fx.lights.forEach(L => L.l.intensity = 1); torch.intensity = 1;
-    s.place(-44, 20, 0); updateCamera(0.016); await tick();
-    for (const u of few) { await warm(u.s.pivot || u.s.root, scene); await tick(); }
-    if (world.setTime) world.setTime(23);
-    try { composer.render(); } catch (e) { console.log('warm frame', e); }
-    await tick();
+    // [warmcap] phones / tablets: no warm-up compile at all — on iOS a big compile pass can stall or drop the graphics
+    // chip; shaders compile as things first appear instead (a short hitch then, but the game always loads)
+    window.__warm = 'mobile-skip'; await tick();
   }
   if (world.setTime && hour0 != null) world.setTime(hour0);
   fx.lights.forEach(L => L.l.intensity = 0); torch.intensity = 0; torch.shadow.autoUpdate = false;

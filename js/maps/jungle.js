@@ -60,6 +60,17 @@ export function buildMap(K) {
   const lite = tier() > 0, R2 = rng(7031), r2 = (a, b) => a + R2() * (b - a);
   const mat4 = K.mat4;
   const P = (x, z, yaw) => { const c = Math.cos(yaw), s = Math.sin(yaw); return (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c]; };
+  // [hit] open plank stairs: K.stairs, plus two stringers joining the treads (they no longer float) and stepped side
+  // boards under the handrails, so you can't walk through the treads from the ground or step off halfway up
+  const openStairs = (x, z, yaw, w, len, yb, mat, o = {}) => {
+    const ra = K.stairs(x, z, yaw, w, len, 0, yb, mat, { open: true, ...o }), S = P(x, z, yaw), n = Math.max(3, Math.ceil(yb / 0.45));
+    for (const sx of [-1, 1]) {
+      const [a0, a1] = S(sx * (w / 2 - 0.05), -len / 2), [b0, b1] = S(sx * (w / 2 - 0.05), len / 2);
+      K.wbeam([a0, 0, a1], [b0, yb - 0.08, b1], 0.05, 0.16, K.MAT.darkWood || K.MAT.plank);
+      for (let k = 0; k < n; k++) { const [c, e] = S(sx * w / 2, -len / 2 + len * (k + 0.5) / n); K.solid(c, e, 0.06, len / n / 2, yaw, yb * (k + 1) / n + 0.95, 'wood', 0); }
+    }
+    return ra;
+  };
   // ---- designed props (decor.js): camp cots, lab benches with glassware, shelves of supplies, footlockers ----
   const { D, JA } = jungleDecor(K);
   const glassM = K.MAT.glass || K.MAT.frosted;
@@ -265,7 +276,7 @@ export function buildMap(K) {
         g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; M.jSpray.color.setScalar(0.3 + 0.7 * (W.daylight ?? 1));
       });
     }
-    for (let i = 0; i < 14; i++) { const a = R() * 6.28, d = rr(8, 11); K.rock(-25 + Math.cos(a) * d, -92 + Math.sin(a) * d * 0.8, rr(0.8, 2.2)); }
+    for (let i = 0; i < 14; i++) { const a = R() * 6.28, d = rr(8, 11); const x = -25 + Math.cos(a) * d, z = -92 + Math.sin(a) * d * 0.8, s = rr(0.8, 2.2), t = T(x, z); K.rock(x, z, s); if (t < 0.4) K.solid(x, z, s * 0.4, s * 0.4, 0, Math.max(0.35, t + s * 0.5), 'concrete', t, { vault: true }); }   // [hit] low bank: lift the box above the 0.3 m floor rule
   }
 
   // ================================================================ the mountain wall and the cave
@@ -275,7 +286,14 @@ export function buildMap(K) {
     for (const [g0, g1] of [[40.5, 49.5], [97, 105]]) if (b > g0 && a < g1) { if (a < g0) K.solid((a + g0) / 2, -99, (g0 - a) / 2, 1.2, 0, 9, 'concrete'); if (b > g1) K.solid((g1 + b) / 2, -99, (b - g1) / 2, 1.2, 0, 9, 'concrete'); }
     if (!(b > 40.5 && a < 49.5) && !(b > 97 && a < 105)) K.solid((a + b) / 2, -99, 4, 1.2, 0, 9, 'concrete');
   }
-  for (let x = -138; x < 138; x += rr(4, 7)) { if (Math.abs(x - 45) < 7 || Math.abs(x - 101) < 7 || Math.abs(x + 25) < 16) continue; K.rock(x, -97.6 + rr(-0.6, 0.6), rr(1.8, 3.6), { flat: 0.8 }); }
+  // [hit] a boulder on the mountain's slope sits at the lowest ground under it (its downhill side doesn't hover)
+  const footRock = (x, z, s) => { const r = s * 0.4, y = Math.min(T(x - r, z), T(x + r, z), T(x, z - r), T(x, z + r), T(x, z)) - 0.1, th = W.terrainH; W.terrainH = () => y; try { K.rock(x, z, s, { flat: 0.8 }); } finally { W.terrainH = th; } };
+  const placed = [];
+  for (let x = -138; x < 138; x += rr(4, 7)) { if (Math.abs(x - 45) < 7 || Math.abs(x - 101) < 7 || Math.abs(x + 25) < 16) continue; const z = -97.6 + rr(-0.6, 0.6), s = rr(1.8, 3.6); footRock(x, z, s); placed.push([x, s]); }
+  // [hit] fill the gaps so the barrier always has rock in front of it (own rng: the rest of the map stays put)
+  { const Rf = K.rng(4417); placed.sort((p, q) => p[0] - q[0]);
+    for (let i = 0; i + 1 < placed.length; i++) { const [xa, sa] = placed[i], [xb, sb] = placed[i + 1]; let x = xa + sa * 0.45;
+      while (xb - sb * 0.45 - x > 1.4) { const s = 1.6 + Rf() * 1.4; x += s * 0.42; if (Math.abs(x - 45) < 7 || Math.abs(x - 101) < 7 || Math.abs(x + 25) < 16) { x += s * 0.42; continue; } footRock(x, -97.4 + (Rf() - 0.5) * 0.8, s); x += s * 0.42; } } }
   const caveFloor = [], wallLumps = [];   // ([realism] where the rock lumps go, filled in by the walls below)
   const caveSet = { houses: [] };
   CAVE.forEach((C, ci) => {
@@ -317,7 +335,7 @@ export function buildMap(K) {
       if (C.id === 'lab' && x > 85) continue;
       if (C.id === 'lake' && Math.hypot((x + 7) / 10, (z + 130) / 7.5) < 1.15) continue;
       K.inst(G.stalag, M.jCave, mat4(x, 0, z, R() * 6, w, L, w));
-      if (L > 0.9) K.solid(x, z, w * 0.32, w * 0.32, 0, L * 0.8, 'concrete', 0, L < 1.2 ? { vault: true } : {});
+      if (L > 0.4) K.solid(x, z, w * 0.32, w * 0.32, 0, L * 0.85, 'concrete', 0, L < 1.2 ? { vault: true } : {});   // [hit] small ones too
     }
   });
   // craggy boulder shapes for the cliff faces: a lumpy sphere, flattened into rough ledges (strata), faceted,
@@ -346,8 +364,8 @@ export function buildMap(K) {
     const LUMP = [4, 5, 6].map(k => cragGeo(k, 2)), lump = (x, y, z, yaw, sx, sy, sz, mat) => K.xadd(LUMP[Math.floor(R2() * 3)], mat, mat4(x, y, z, yaw, sx, sy, sz));
     for (const [px, pz, o, step, h] of wallLumps) {
       const yaw = (o[0] ? Math.PI / 2 : 0) + r2(-0.25, 0.25), fx = px + o[0] * 0.15, fz = pz + o[1] * 0.15;
-      lump(fx, r2(0.1, 0.35), fz, yaw, step / 2 + r2(0.1, 0.5), r2(0.5, 1.0), r2(0.45, 0.6), R2() < 0.5 ? M.jCaveWet : M.jCave);
-      lump(fx + o[0] * 0.1, r2(h * 0.35, h * 0.75), fz + o[1] * 0.1, yaw + 0.3, step / 2 + r2(-0.2, 0.4), r2(0.8, 1.6), r2(0.4, 0.55), M.jCave);
+      { const y = r2(0.1, 0.35), sx = step / 2 + r2(0.1, 0.5), sy = r2(0.5, 1.0), sz = r2(0.45, 0.6); lump(fx + o[0] * sz * 0.55, y, fz + o[1] * sz * 0.55, yaw, sx, sy, sz, R2() < 0.5 ? M.jCaveWet : M.jCave); }   // [hit] sunk into the wall face
+      { const y = r2(h * 0.35, h * 0.75), sx = step / 2 + r2(-0.2, 0.4), sy = r2(0.8, 1.6), sz = r2(0.4, 0.55); lump(fx + o[0] * (0.1 + sz * 0.55), y, fz + o[1] * (0.1 + sz * 0.55), yaw + 0.3, sx, sy, sz, M.jCave); }
     }
     for (let x = -42; x < -7; x += r2(2.2, 3.4)) {
       const inFall = x > -30.5 && x < -19.5;
@@ -411,7 +429,7 @@ export function buildMap(K) {
     const sd = Math.floor(R() * 4), t = R();
     const x = sd < 2 ? lerp(x0 + 1, x1 - 1, t) : sd === 2 ? x0 + 1.4 : x1 - 1.4, z = sd >= 2 ? lerp(z0 + 1, z1 - 1, t) : sd === 0 ? z0 + 1.4 : z1 - 1.4;
     if (C.id === 'hall' && Math.abs(x - 45) < 4 && z > -120) continue;
-    { const cy = rr(0, 0.6), sc = rr(0.7, 1.6), sy = rr(0.7, 1.8); K.inst(G.crystal, M.jCrystal, mat4(x, cy, z, R() * 6, sc, sy, rr(0.7, 1.6)), false); K.solid(x, z, 0.35 * sc, 0.35 * sc, 0, cy + 0.5 * sy, 'glass', 0, { vault: true }); }   // [fix100] crystals collide
+    { const cy = -rr(0, 0.15), sc = rr(0.7, 1.6), sy = rr(0.7, 1.8); K.inst(G.crystal, M.jCrystal, mat4(x, cy, z, R() * 6, sc, sy, rr(0.7, 1.6)), false); K.solid(x, z, 0.35 * sc, 0.35 * sc, 0, cy + 0.5 * sy, 'glass', 0, { vault: true }); }   // [fix100] crystals collide; [hit] sat on the floor, not floating
   }
   // the crystals' own glow: a few dim green lights (pulsing slowly) so the rock round them catches it
   {
@@ -512,7 +530,7 @@ export function buildMap(K) {
       for (const pz of [-1.6, 1.6]) { K.solid(px, zc + pz, 1.7, 0.06, 0, yTop + 1.05, 'wood', yTop + 0.05); K.wbeam([px - 1.6, yTop + 1.0, zc + pz], [px + 1.6, yTop + 1.0, zc + pz], 0.06, 0.06, M.jRope); }
       // the outer edge: rails either side of the stairs; the stairs run down away from the river
       for (const sz of [-1, 1]) K.solid(px + sd * 1.62, zc + sz * 1.2, 0.06, 0.45, 0, yTop + 1.05, 'wood', yTop + 0.05);
-      K.stairs(px + sd * (1.7 + 2.4), zc, -sd * Math.PI / 2, 1.3, 4.8, 0, yTop, 'plank', { open: true, rails: false });
+      openStairs(px + sd * (1.7 + 2.4), zc, -sd * Math.PI / 2, 1.3, 4.8, yTop, 'plank');   // [hit] stringers, rails, side boards
     }
     // the span: decks following the sag, planks drawn one by one, ropes as handrails and their solid rails
     const span = (xb - xa) - 0.2, n = 10, sag = 0.45;
@@ -587,7 +605,23 @@ export function buildMap(K) {
   for (let i = 0; i < 2600; i++) { const x = rr(-138, 138), z = rr(-96, 108); if (trailD(x, z) < 2.2 || cleared(x, z, -2) || riverD(x, z) < 6.5 || z > 108 || Math.abs(T(x, z)) > 1.5) continue; fernAt(x, z, rr(0.6, 1.4)); }
   for (let i = 0; i < 700; i++) { const x = rr(-136, 136), z = rr(-94, 104); if (!free(x, z, 0)) continue; const s = rr(0.7, 1.5); K.inst(G.bigLeaf, R() < 0.5 ? M.jLeaf : M.jLeaf2, mat4(x, T(x, z), z, R() * 6, s, s, s), false); }
   for (let i = 0; i < 220; i++) { const x = rr(-132, 132), z = rr(-92, 104); if (!free(x, z, 0.5)) continue; K.bush(x, z, rr(0.8, 1.4)); }
-  for (let i = 0; i < 22; i++) { const x = rr(-125, 125), z = rr(-88, 100); if (!free(x, z, 4)) continue; K.fallenTree(x, z, R() * 6.28, rr(7, 12), rr(0.9, 1.3)); }
+  // [hit] the jungle's own fallen tree (world.js's, same look): its snapped limbs and the root plate's roots collide
+  const fallenTree = (x0, z0, yaw, len = 9, s = 1) => {
+    const { GEO, MAT, inst, solid } = K, fx = Math.sin(yaw), fz = Math.cos(yaw), px = fz, pz = -fx, at = k => [x0 + fx * len * k, z0 + fz * len * k];
+    inst(GEO.trunk, MAT.bark, mat4(x0, 0.42 * s, z0, yaw, 1.6 * s, len * 0.82, 1.6 * s, Math.PI / 2 - 0.04, 0));
+    inst(GEO.blob, MAT.dirt, mat4(x0 - fx * 0.25, 1.0 * s, z0 - fz * 0.25, yaw, 1.35 * s, 1.15 * s, 0.32 * s));
+    for (let k = 0; k < 9; k++) { const a = k / 9 * 6.28; inst(GEO.branch, MAT.bark, mat4(x0 - fx * 0.35 + px * Math.cos(a) * 0.9 * s, 1.0 * s + Math.sin(a) * 0.9 * s, z0 - fz * 0.35 + pz * Math.cos(a) * 0.9 * s, yaw + Math.PI + (Math.random() - 0.5), 1.4, 0.6 + Math.random() * 0.5, 1.4, 1.2 + Math.random() * 0.6, 0), false); }
+    { const m = new THREE.Mesh(GEO.litter, MAT.dirt); m.position.set(x0 - fx * 1.1, 0.02, z0 - fz * 1.1); m.scale.set(2.4 * s, 1, 1.6 * s); m.rotation.y = yaw; m.receiveShadow = true; m.renderOrder = 1; K.level.add(m); }
+    for (let k = 0; k < 5; k++) { const [bx, bz] = at(0.35 + k * 0.1), sd = k % 2 ? 1 : -1, dir = yaw + sd * (0.7 + Math.random() * 0.5), Lb = (1.4 + Math.random()) * s;
+      inst(GEO.branch, MAT.bark, mat4(bx, 0.5 * s, bz, dir, 2.2 * s, Lb, 2.2 * s, Math.PI / 2 - 0.15, 0));
+      solid(bx + Math.sin(dir) * Lb * 0.5, bz + Math.cos(dir) * Lb * 0.5, 0.14 * s, Lb * 0.5, dir, 0.5 * s + Lb * 0.08 + 0.15, 'wood', 0, { vault: true }); }
+    for (let k = 0; k < 14; k++) { const t = 0.62 + Math.random() * 0.45, [cx, cz] = at(t), off = (Math.random() - 0.5) * 3.6 * s, sc = (0.9 + Math.random() * 0.6) * s; inst(GEO.clump, MAT.leaves, mat4(cx + px * off, 0.55 + Math.random() * 1.3 * s, cz + pz * off, Math.random() * 6, sc * 1.2, sc * 0.75, sc * 1.2)); if (k % 2 === 0) inst(GEO.clumpIn, MAT.leafCore, mat4(cx + px * off, 0.7, cz + pz * off, 0, sc, sc * 0.6, sc), false); }
+    { const [cx, cz] = at(0.33); solid(cx, cz, 0.42 * s, len * 0.28, yaw, 0.85 * s, 'wood', 0, { vault: true }); }
+    { const [cx, cz] = at(0.845); solid(cx, cz, 2.6 * s, len * 0.24, yaw, 2.1 * s, 'leaves'); }
+    solid(x0 - fx * 0.35, z0 - fz * 0.35, 1.7 * s, 0.6 * s, yaw, 2.1 * s, 'dirt');   // the root plate and the roots round it
+    W.treeSpots.push([...at(0.8), s]);
+  };
+  for (let i = 0; i < 22; i++) { const x = rr(-125, 125), z = rr(-88, 100); if (!free(x, z, 4)) continue; fallenTree(x, z, R() * 6.28, rr(7, 12), rr(0.9, 1.3)); }
   for (let i = 0; i < 90; i++) { const x = rr(-132, 132), z = rr(-92, 104); if (!free(x, z, 1)) continue; K.rock(x, z, rr(0.4, 1.9)); }
   // hanging vine curtains between the trees along the trails (they sway; not solid)
   for (let i = 0; i < 160; i++) { const x = rr(-130, 130), z = rr(-90, 104), d = trailD(x, z); if (d < 3 || d > 9 || cleared(x, z) || riverD(x, z) < 8) continue; K.inst(G.vineCard, M.jVine, mat4(x, rr(6, 10), z, R() * 6, rr(1, 2), rr(4, 8), 1), false); }
@@ -680,7 +714,7 @@ export function buildMap(K) {
     D.abox(D.A, { pz: 'cabWood2', nz: 'cabWood2', side: 'white', top: 'white' }, 29.8, 0, 106.7, 0.5, 1.6, 0.25, 0); K.solid(29.8, 106.7, 0.5, 0.25, 0, 1.6, 'wood'); K.container('cabinet', 29.8, 107, 0.9, 'Tool cupboard', Math.PI);
     D.face(JA, 'tools', 27.4, 1.55, 110.84, Math.PI, 1.3, 1.0);
     K.container('cooler', 25, 107, 0.3, 'Fish cooler', 0); propBox(25, 0, 107, 0.4, 0.45, 0.3, 0, M.jCooler, 'plastic', [0.05, 0.1, 0.3, 0.4]);
-    for (const [x, z] of [[33, 111.5], [33.7, 112.2], [32.6, 112.6]]) K.xadd(G.drum, M.jDrumBlue, mat4(x, 0, z, R())); K.solid(33.2, 112.1, 0.9, 0.9, 0, 0.9, 'metal');
+    for (const [x, z] of [[33, 111.5], [33.7, 112.2], [32.6, 112.6]]) K.xadd(G.drum, M.jDrumBlue, mat4(x, Math.min(0, T(x, z)), z, R())); K.solid(33.2, 112.1, 0.9, 0.9, 0, 0.9, 'metal');
   }
   // the dock: a long plank pier on log piles out to deep water, rails, lamp posts; the RIO LENTO tied up at the end
   {
@@ -744,7 +778,7 @@ export function buildMap(K) {
     const rail = (ax, az, bx, bz) => { const [cx, cz] = Q((ax + bx) / 2, (az + bz) / 2), L = Math.hypot(bx - ax, bz - az); K.solid(cx, cz, ax === bx ? 0.05 : L / 2, ax === bx ? L / 2 : 0.05, yaw, Y + 1.0, 'wood', Y + 0.05); K.wbeam(W3(ax, az, Y + 0.95), W3(bx, bz, Y + 0.95), 0.05, 0.05, M.jPole); };
     for (const sd of [-1, 1]) rail(hw + 0.1, sd * (d / 2 + 0.12), w / 2 + 0.95, sd * (d / 2 + 0.12));
     rail(w / 2 + 0.95, -d / 2 + 1.3, w / 2 + 0.95, d / 2 + 0.12);
-    { const [a, b] = Q(w / 2 + 1.0 + 1.6, -d / 2 + 0.7); K.stairs(a, b, yaw - Math.PI / 2, 1.1, 3.2, 0, Y, 'plank', { open: true }); }
+    { const [a, b] = Q(w / 2 + 1.0 + 1.6, -d / 2 + 0.7); openStairs(a, b, yaw - Math.PI / 2, 1.1, 3.2, Y, 'plank'); }   // [hit]
     // thatched roof
     const [rx, rz] = Q(-0.4, 0); K.gableRoof(rx, rz, w / 2 + 0.6, d / 2 + 0.7, yaw, Y + 2.4, Y + 3.9, 'jThatch', 'plank', false);
     K.box(x, Y + 2.38, z, w / 2, Y + 2.42, d / 2, yaw, f => f === 'bot' ? 'jPole' : null);
@@ -812,6 +846,7 @@ export function buildMap(K) {
     { const leg = i => [mx + Math.cos(i * 2.094 + 0.3) * 0.32, mz + Math.sin(i * 2.094 + 0.3) * 0.32], mm = K.MAT.metal, H = 14, bay = 0.9;
       for (let i = 0; i < 3; i++) { const [a, b] = leg(i); K.wbeam([a, 0, b], [a, H, b], 0.03, 0.03, mm); }
       for (let i = 0; i < 3; i++) { const [a, b] = leg(i), [c, d] = leg((i + 1) % 3); for (let y = 0; y + bay <= H; y += bay) { const up = Math.round(y / bay) % 2; K.wbeam(up ? [a, y, b] : [c, y, d], up ? [c, y + bay, d] : [a, y + bay, b], 0.012, 0.012, mm, false); K.wbeam([a, y, b], [c, y, d], 0.012, 0.012, mm, false); } }
+      K.box(mx, H - 0.03, mz, 0.4, H + 0.03, 0.4, 0, 'metal');   // [hit] a cap plate the aerial stands on
       K.wbeam([mx, H, mz], [mx, H + 2.2, mz], 0.025, 0.025, mm, false);
       K.xadd(new THREE.SphereGeometry(0.09, 10, 8), M.jRedLed, mat4(mx, H + 2.25, mz), false);
       K.solid(mx, mz, 0.36, 0.36, 0, H, 'metal'); }
@@ -914,7 +949,8 @@ export function buildMap(K) {
     K.xadd(K.GEO.ubox, body, mat4(...Q(0.5, 0).flatMap((v, i) => i ? [v] : [v, 1.4]), yaw, 1.8, 0.14, 6.5, 0.06, 0.04));
     K.xadd(K.GEO.ubox, body, mat4(...Q(2, 5).flatMap((v, i) => i ? [v] : [v, 0.3]), yaw + 0.5, 1.6, 0.14, 5.0, 0.3, 0.2));
     K.xadd(K.GEO.ubox, body, mat4(...Q(-4.5, 0).flatMap((v, i) => i ? [v] : [v, 2.3]), yaw, 1.2, 1.8, 0.12));
-    K.solid(x, z, 4.6, 1.1, yaw, 2.2, 'metal');
+    K.solid(...Q(0.45, 0), 5.05, 1.1, yaw, 2.2, 'metal');   // [hit] reaches the nose dome
+    K.solid(...Q(0.5, 0), 0.9, 3.25, yaw, 1.5, 'metal', 0.9);   // [hit] the wing
     { const [a, b] = Q(2, 5); K.solid(a, b, 0.8, 2.5, yaw + 0.5, 0.8, 'metal', 0, { vault: true }); }
     K.container('truck', ...Q(1, -1.4), 0.8, 'Plane cargo hold', yaw);
     // the engines: a nacelle on the wing still attached (bent prop), the other lying in the ferns where it fell
@@ -922,7 +958,8 @@ export function buildMap(K) {
       for (const [ex, ez, ey, tilt] of [[a, b, 1.25, 0.06], [c, d, 0.38, 0.5]]) {
         K.xadd(nac, M.jPlane, mat4(ex, ey, ez, yaw, 1, 1, 1, tilt, 0.04)); K.xadd(cone, M.jMetalDark, mat4(ex, ey, ez, yaw, 1, 1, 1, tilt, 0.04));
         for (let k = 0; k < 3; k++) K.xadd(K.GEO.ubox, M.jMetalDark, mat4(ex + Math.cos(yaw) * 1.45, ey, ez - Math.sin(yaw) * 1.45, yaw, 0.04, 1.5, 0.14, k * 1.047 + tilt, k === 1 ? 0.5 : 0)); }
-      K.solid(c, d, 1.1, 0.45, yaw, 0.8, 'metal', 0, { vault: true }); }
+      K.solid(c + Math.cos(yaw) * 0.25, d - Math.sin(yaw) * 0.25, 1.4, 0.6, yaw, 1.05, 'metal', 0, { vault: true });   // [hit] fallen engine, prop and all
+      K.solid(...Q(1.0, -2.6), 1.5, 0.48, yaw, 1.7, 'metal', 0.8); K.solid(...Q(2.35, -2.6), 0.12, 0.78, yaw, 2.05, 'metal', 0.5); }   // [hit] the wing's nacelle and its bent prop
     // its cockpit glass, crazed and dirty
     K.xadd(new THREE.SphereGeometry(1.0, 12, 8, -0.9, 1.8, 0.5, 0.9).rotateZ(-Math.PI / 2), K.MAT.glass || M.jMetalDark, mat4(...Q(4.1, 0).flatMap((v, i) => i ? [v] : [v, 1.35]), yaw), false);
     for (let i = 0; i < 6; i++) K.inst(G.vineCard, M.jVine, mat4(...Q(rr(-4, 4), rr(-0.8, 0.8)).flatMap((v, k) => k ? [v] : [v, 2.1]), R() * 6, 1, rr(1, 2), 1), false);

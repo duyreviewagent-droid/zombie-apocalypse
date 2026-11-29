@@ -122,7 +122,7 @@ export function buildMap(K) {
       for (const sx of [-1, 1]) K.box(HWY + sx * (hw + 0.75), -0.3, mid, 0.75, 0.012, 10, 0, f => f === 'top' ? 'd_gravel' : null);
     }
     for (let z = z0 + 6; z < z1; z += 25) { if (Math.abs(z - wz) < 15) continue;
-      for (const sx of [-1, 1]) { const px = HWY + sx * (hw + 1.6); inst(G.post, 'white', mat4(px, 0, z, 0, 1.3, 1.05, 1.3)); inst(G.ubox, 'lanternOn', mat4(px, 0.82, z + (sx < 0 ? 0.08 : -0.08), 0, 0.05, 0.12, 0.012), false); } }
+      for (const sx of [-1, 1]) { const px = HWY + sx * (hw + 1.6); inst(G.post, 'white', mat4(px, 0, z, 0, 1.3, 1.05, 1.3)); K.solid(px, z, 0.08, 0.08, 0, 1.05, 'metal', 0, { navSkip: true });   /* [hit] */ inst(G.ubox, 'lanternOn', mat4(px, 0.82, z + (sx < 0 ? 0.08 : -0.08), 0, 0.05, 0.12, 0.012), false); } }
   }
 
   // ================================================================ the adobe house
@@ -170,10 +170,10 @@ export function buildMap(K) {
       // a water barrel, a satellite dish or a palm-frond shade
       const k = r();
       if (k < 0.45) { const [bx, bz] = P(-ss * (w / 2 - 1.0), -d / 2 + 1.0); inst(G.tank, 'whiteMetal', mat4(bx, top, bz, 0, 0.55, 1.2, 0.55)); K.solid(bx, bz, 0.55, 0.55, 0, top + 1.2, 'metal', top); }
-      else if (k < 0.75) { const [bx, bz] = P(-ss * (w / 2 - 1.5), -d / 2 + 1.2); for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const [qx, qz] = P(-ss * (w / 2 - 1.5) + px * 1.1, -d / 2 + 1.2 + pz * 0.9); xadd(G.ucyl, 'beam', mat4(qx, top, qz, 0, 0.1, 2.0, 0.1)); } xadd(G.ubox, 'd_frond' in K.MAT ? M.frond : M.greyWood, mat4(bx, top + 2.0, bz, yaw, 2.5, 0.04, 2.1)); xadd(G.ubox, 'greyWood', mat4(bx, top + 1.96, bz, yaw, 2.4, 0.04, 0.08)); }
-      else { const [bx, bz] = P(ss * (w / 2 - 1.0), -d / 2 + 0.8); inst(G.hemi, 'whiteMetal', mat4(bx, top + 0.9, bz, yaw + 0.6, 0.45, 0.12, 0.45, -1.0)); inst(G.post, 'darkMetal', mat4(bx, top, bz, 0, 0.6, 0.9, 0.6)); }
+      else if (k < 0.75) { const [bx, bz] = P(-ss * (w / 2 - 1.5), -d / 2 + 1.2); for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const [qx, qz] = P(-ss * (w / 2 - 1.5) + px * 1.1, -d / 2 + 1.2 + pz * 0.9); xadd(G.ucyl, 'beam', mat4(qx, top, qz, 0, 0.1, 2.0, 0.1)); K.solid(qx, qz, 0.06, 0.06, 0, top + 2.0, 'wood', top); }   /* [hit] frond-shade posts */ xadd(G.ubox, 'd_frond' in K.MAT ? M.frond : M.greyWood, mat4(bx, top + 2.0, bz, yaw, 2.5, 0.04, 2.1)); xadd(G.ubox, 'greyWood', mat4(bx, top + 1.96, bz, yaw, 2.4, 0.04, 0.08)); }
+      else { const [bx, bz] = P(ss * (w / 2 - 1.0), -d / 2 + 0.8); inst(G.hemi, 'whiteMetal', mat4(bx, top + 0.9, bz, yaw + 0.6, 0.45, 0.12, 0.45, -1.0)); inst(G.post, 'darkMetal', mat4(bx, top, bz, 0, 0.6, 0.9, 0.6)); K.solid(bx, bz, 0.45, 0.45, 0, top + 1.25, 'metal', top); }   /* [hit] the dish */
       // laundry line between two poles
-      if (r() < 0.5) { const [ax, az] = P(-w / 2 + 1, -0.5), [bx, bz] = P(w / 2 - 1.6, -0.5); K.wbeam([ax, top + 1.6, az], [bx, top + 1.6, bz], 0.012, 0.012, M.darkMetal); for (const [qx, qz] of [[ax, az], [bx, bz]]) inst(G.post, 'beam', mat4(qx, top, qz, 0, 0.7, 1.65, 0.7)); for (let i = 0; i < 4; i++) { const t = 0.15 + i * 0.22, cx = ax + (bx - ax) * t, cz = az + (bz - az) * t; xadd(G.ubox, ['fabricA', 'fabricB', 'fabricC', 'awn1'][i], mat4(cx, top + 1.05, cz, yaw, 0.55, 0.55, 0.01), false); } }
+      if (r() < 0.5) { const [ax, az] = P(-w / 2 + 1, -0.5), [bx, bz] = P(w / 2 - 1.6, -0.5); K.wbeam([ax, top + 1.6, az], [bx, top + 1.6, bz], 0.012, 0.012, M.darkMetal); for (const [qx, qz] of [[ax, az], [bx, bz]]) { inst(G.post, 'beam', mat4(qx, top, qz, 0, 0.7, 1.65, 0.7)); K.solid(qx, qz, 0.05, 0.05, 0, top + 1.65, 'wood', top); }   /* [hit] */ for (let i = 0; i < 4; i++) { const t = 0.15 + i * 0.22, cx = ax + (bx - ax) * t, cz = az + (bz - az) * t; xadd(G.ubox, ['fabricA', 'fabricB', 'fabricC', 'awn1'][i], mat4(cx, top + 1.05, cz, yaw, 0.55, 0.55, 0.01), false); } }
     });
     if (H.roof) H.roof.add(roofBits);
     K.deck(...P(0, 0), w / 2 + 0.1, d / 2 + 0.1, yaw, top, { draw: false });
@@ -199,7 +199,7 @@ export function buildMap(K) {
       // a tool crate by the house wall
       { const [cx, cz] = P(-ss * (cw - 0.65), d / 2 + 0.75); blk(cx, 0, cz, 0.42, 0.55, 0.3, yaw, 'd_greyWood', 'wood'); K.container(r() < 0.5 ? 'shed' : 'garage', cx, cz, 0.55, 'Tool crate', yaw, null); }
       // plastic chairs, a water jar on a stand, a hanging lantern by the door
-      { const [jx, jz] = P(doorLx + (doorLx > 0 ? -1.0 : 1.0), d / 2 + 0.6); inst(G.jar, 'clay', mat4(jx, 0, jz, r() * 6, 1.5, 1.5, 1.5)); }
+      { const [jx, jz] = P(doorLx + (doorLx > 0 ? -1.0 : 1.0), d / 2 + 0.6); inst(G.jar, 'clay', mat4(jx, 0, jz, r() * 6, 1.5, 1.5, 1.5)); K.solid(jx, jz, 0.3, 0.3, 0, 1.1, 'concrete', 0, { vault: true, navSkip: true }); }   /* [hit] the water jar */
       { const [lx2, lz2] = P(doorLx + (doorLx > 0 ? 0.85 : -0.85), d / 2 + 0.32), [px2, pz2] = P(doorLx + (doorLx > 0 ? 0.5 : -0.5), d / 2 + 1.6); inst(G.lantern, 'lanternOn', mat4(lx2, 2.35, lz2), false); xadd(G.ubox, 'darkMetal', mat4(lx2, 2.35, lz2, yaw, 0.03, 0.03, 0.34), false); lampAt(lx2, 2.2, lz2, { tx: px2, tz: pz2, pool: 2.2 }); }
     }
     // [realism] the splash zone: rain bounce and blown sand wear the render at the foot of every outside wall into a
@@ -248,6 +248,7 @@ export function buildMap(K) {
     // the majlis: cushions along the far wall, a rug, a low table with tea
     const mx = -ss * (w / 2 - 0.55);
     for (let i = 0; i < 4; i++) { const [cx, cz] = P(mx, zs + 0.7 + i * 0.7); if (zs + 0.7 + i * 0.7 > d / 2 - 0.5) break; inst(G.cushion, i % 2 ? 'fabricA' : 'fabricB', mat4(cx, 0.03, cz, yaw)); { const [bx2, bz2] = P(mx - ss * 0.25, zs + 0.7 + i * 0.7); inst(G.cushion, 'fabricC', mat4(bx2, 0.15, bz2, yaw, 0.95, 2.6, 0.25)); } }
+    if (d / 2 - zs > 1.0) K.solid(...P(mx - ss * 0.1, (zs + d / 2) / 2), 0.35, (d / 2 - zs) / 2 - 0.3, yaw, 0.46, 'cloth', 0, { vault: true, navSkip: true });   // [hit] the majlis cushions
     { const [cx, cz] = P(-ss * 0.4, (zs + d / 2) / 2); K.box(cx, 0.03, cz, 1.2, 0.04, 0.9, yaw, f => f === 'top' ? 'd_rug' + Math.floor(r() * 3) : null);
       xadd(G.ucyl, 'greyWood', mat4(cx, 0, cz, 0, 0.9, 0.32, 0.9)); inst(G.teapot, 'brass', mat4(cx, 0.32, cz, r() * 6, 1.2, 1.2, 1.2)); K.solid(cx, cz, 0.45, 0.45, 0, 0.32, 'wood', 0, { vault: true }); }
     { const [nx, nz] = P(-ss * (w / 2 - 0.25), zs + 0.5); xadd(G.ubox, 'beam', mat4(nx, 1.2, nz, yaw, 0.3, 0.05, 0.7)); K.container(r() < 0.35 ? 'medicine' : 'cabinet', nx, nz, 1.25, r() < 0.35 ? 'First-aid tin' : 'Wall niche', yaw, H); inst(G.ubox, 'darkMetal', mat4(nx, 1.25, nz, yaw, 0.25, 0.16, 0.3)); }
@@ -309,8 +310,8 @@ export function buildMap(K) {
   function stall(x, z, yaw, kind, i) {
     const P = Lf(x, z, yaw), awn = 'awn' + (i % 4);
     for (const [lx, lz, hh] of [[-1.4, -0.9, 2.5], [1.4, -0.9, 2.5], [-1.4, 0.9, 2.1], [1.4, 0.9, 2.1]]) { const [px, pz] = P(lx, lz); xadd(G.ucyl, 'beam', mat4(px, 0, pz, 0, 0.1, hh, 0.1)); K.solid(px, pz, 0.06, 0.06, 0, hh, 'wood'); }
-    // awning: tilted down toward the front (+z), scalloped edge
-    { const [ax, az] = P(0, 0); xadd(G.ubox, awn, mat4(ax, 2.3, az, yaw, 3.2, 0.02, 2.3, -0.18)); const [fx, fz] = P(0, 1.13); xadd(G.ubox, awn, mat4(fx, 1.92, fz, yaw, 3.2, 0.25, 0.02)); }
+    // awning: tilted down toward the front (+z), scalloped edge  [hit] (+rx: front edge 2.09 on the 2.1 posts, back 2.51 on the 2.5 posts)
+    { const [ax, az] = P(0, 0); xadd(G.ubox, awn, mat4(ax, 2.3, az, yaw, 3.2, 0.02, 2.3, 0.18)); const [fx, fz] = P(0, 1.13); xadd(G.ubox, awn, mat4(fx, 1.92, fz, yaw, 3.2, 0.25, 0.02)); }
     // counter
     const [cx, cz] = P(0, 0.55); blk(cx, 0, cz, 1.35, 0.85, 0.32, yaw, 'd_greyWood', 'wood', { vault: true });
     const [bx, bz] = P(0, -0.7); blk(bx, 0, bz, 1.3, 0.45, 0.25, yaw, 'd_greyWood', 'wood', { vault: true });
@@ -332,7 +333,7 @@ export function buildMap(K) {
     // sacks behind the counter, a lantern under the awning
     for (let k = 0; k < 3; k++) { const [px, pz] = P(-0.9 + k * 0.8, -0.65); inst(G.sack, 'burlap', mat4(px, 0.45, pz, R() * 6, 0.8, 0.8, 0.8)); }
     { const [sx2, sz2] = P(0, 1.25); if (kind === 'spice' || kind === 'pots' || kind === 'cloth') K.solid(sx2, sz2, 1.3, 0.28, yaw, 0.6, 'wood', 0, { vault: true }); }   // [fix100] the open sacks along the front
-    { const [lx, lz] = P(0.8, 0.6), [tx, tz] = P(0.4, 1.4); inst(G.lantern, 'lanternOn', mat4(lx, 2.05, lz), false); lampAt(lx, 1.95, lz, { tx, tz, pool: 2.6 }); }
+    { const [lx, lz] = P(0.8, 0.6), [tx, tz] = P(0.4, 1.4); inst(G.lantern, 'lanternOn', mat4(lx, 2.05, lz), false); K.wbeam([lx, 2.05, lz], [lx, 2.22, lz], 0.006, 0.006, M.darkMetal);   /* [hit] its cord up to the awning */ lampAt(lx, 1.95, lz, { tx, tz, pool: 2.6 }); }
     const kindL = { fruit: ['store', 'Fruit stall'], melon: ['store', 'Melon cart'], spice: ['pantry', 'Spice stall'], dates: ['pantry', 'Date seller\'s baskets'], pots: ['bin', 'Potter\'s stall'], cloth: ['dresser', 'Cloth merchant\'s chest'], water: ['cooler', 'Water seller\'s crates'] }[kind];
     K.container(kindL[0], cx, cz, 0.85, kindL[1], yaw);
     // the outbreak: the awning torn down, the counter tipped, fruit everywhere
@@ -372,12 +373,14 @@ export function buildMap(K) {
       for (let z = cz - cd / 2 + 0.6; z < cz + cd / 2 - 0.3; z += 0.9) for (const x of [cx - cw / 2, cx + cw / 2]) K.box(x, ch + 0.22, z + 0.25, 0.2, ch + 0.9, 0.22, 0, f => f === 'bot' ? null : 'd_plaster6');
     });
     if (H.roof) H.roof.add(domeG);
-    K.solid(cx, cz, 3.3, 3.3, 0, ch + 4.5, 'concrete', ch + 0.22); K.solid(cx, cz, 3.3, 3.3, PI / 4, ch + 4.5, 'concrete', ch + 0.22);
+    for (const sz of [-1, 1]) K.solid(cx, cz + sz * cd / 2, cw / 2, 0.2, 0, ch + 0.9, 'concrete', ch + 0.22, { vault: true });   // [hit] the merlons
+    for (const sx of [-1, 1]) K.solid(cx + sx * cw / 2, cz, 0.2, cd / 2, 0, ch + 0.9, 'concrete', ch + 0.22, { vault: true });
+    for (const a of [0, PI / 4, PI / 2, 3 * PI / 4]) K.solid(cx, cz, 3.3, 3.3 * Math.tan(PI / 8), a, ch + 4.5, 'concrete', ch + 0.22);   // [hit-i] an octagon (two squares made a star you couldn't walk round)
     // the front: a deep arched porch, steps, the name over the door
     K.box(cx, 0, cz + cd / 2 + 0.5, 1.6, 0.12, 0.7, 0, f => f === 'bot' ? null : 'd_sandstone');
     for (const sx of [-1, 1]) blk(cx + sx * 1.35, 0, cz + cd / 2 + 0.45, 0.25, 3.6, 0.45, 0, 'd_plaster6', 'concrete');
     K.box(cx, 3.2, cz + cd / 2 + 0.45, 1.6, 3.9, 0.45, 0, f => f === 'bot' ? 'd_plasterIn' : 'd_plaster6');
-    sign(['CAPILLA DE SAN ISIDRO'], cx, 4.3, cz + cd / 2 + 0.92, 0, 3.0, 0.4);
+    sign(['CAPILLA DE SAN ISIDRO'], cx, 3.55, cz + cd / 2 + 0.915, 0, 3.0, 0.4);   // [hit] on the porch beam's face
     // pews (vault them), the altar, a cabinet in the sacristy corner
     for (let r2 = 0; r2 < 5; r2++) for (const sx of [-1, 1]) {   // pews: a seat, a slatted back, carved ends, a kneeler
       const px = cx + sx * 2.9, pz = cz + 2.8 - r2 * 1.25; K.solid(px, pz, 2.1, 0.22, 0, 0.48, 'wood', 0, { vault: true });
@@ -465,7 +468,7 @@ export function buildMap(K) {
       windows: [{ side: 'n', at: -2.0, w: 2.2, sill: 0.8, top: 2.4 }, { side: 'e', at: 0, w: 1.0, sill: 1.2, top: 2.1 }], name: 'Café Oasis', home: false, inside: [[0, 1], [0, -2]] });
     H.yTop = () => 3.52;
     // terrace awning out over the square, tables and chairs
-    K.box(14.2, 2.85, -12, 0.02, 2.9, 4.2, 0, 'd_awn1'); xadd(G.ubox, 'awn1', mat4(12.6, 2.6, -12, -PI / 2, 8.4, 0.02, 3.2, -0.12));
+    K.box(14.75, 2.85, -12, 0.02, 2.9, 4.2, 0, 'd_awn1'); xadd(G.ubox, 'awn1', mat4(12.95, 2.6, -12, -PI / 2, 8.4, 0.02, 3.7, 0.12));   // [hit] wall (2.82) down to the posts (2.38)
     for (const dz of [-4, 0, 4]) { xadd(G.ucyl, 'beam', mat4(11.2, 0, -12 + dz, 0, 0.1, 2.45, 0.1)); K.solid(11.2, -12 + dz, 0.06, 0.06, 0, 2.4, 'wood'); }
     for (const [x, z] of [[12.5, -14.5], [12.5, -11], [12.5, -8.5]]) { xadd(G.ucyl, 'metal', mat4(x, 0, z, 0, 0.7, 0.74, 0.7)); inst(G.teapot, 'brass', mat4(x, 0.74, z)); K.solid(x, z, 0.36, 0.36, 0, 0.75, 'metal', 0, { vault: true }); for (const s of [-1, 1]) { inst(G.ubox, 'greyWood', mat4(x + s * 0.7, 0, z, 0, 0.42, 0.45, 0.42)); K.solid(x + s * 0.7, z, 0.21, 0.21, 0, 0.45, 'wood', 0, { vault: true }); } }   // [fix100] chair colliders
     sign(['CAFÉ OASIS'], 14.75, 2.55, -14.2, -PI / 2, 2.6, 0.5, '#2e5c8c', '#f0e6cc');
@@ -558,21 +561,21 @@ export function buildMap(K) {
     const x = SPOTS.waterTower.x, z = SPOTS.waterTower.z, TY = 12;
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { xadd(G.ucyl, 'rust', mat4(x + sx * 2.3, 0, z + sz * 2.3, 0, 0.28, TY, 0.28, sz * 0.03, -sx * 0.03)); K.solid(x + sx * 2.3, z + sz * 2.3, 0.16, 0.16, 0, TY, 'metal'); }
     for (const y of [4, 8]) for (const [a, b] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) K.wbeam([x + a[0] * 2.3, y, z + a[1] * 2.3], [x + b[0] * 2.3, y, z + b[1] * 2.3], 0.08, 0.08, M.rust);
-    for (const [a, b] of [[[-1, -1], [1, 1]], [[1, -1], [-1, 1]]]) K.wbeam([x + a[0] * 2.3, 0.5, z + a[1] * 2.3], [x + b[0] * 2.3, 7.5, z + b[1] * 2.3], 0.04, 0.04, M.rust);
+    for (const [a, b] of [[[-1, -1], [1, 1]], [[1, -1], [-1, 1]]]) K.wbeam([x + a[0] * 2.3, 2.0, z + a[1] * 2.3], [x + b[0] * 2.3, 7.5, z + b[1] * 2.3], 0.04, 0.04, M.rust);
     K.deck(x, z, 3.4, 3.4, 0, TY, { mat: 'd_darkMetal', th: 0.12 });
-    xadd(G.tank, 'whiteMetal', mat4(x, TY, z, 0, 2.7, 4.2, 2.7)); xadd(G.cone, 'rust', mat4(x, TY + 4.2, z, 0, 2.85, 1.3, 2.85));
-    K.solid(x, z, 2.0, 2.0, 0, TY + 5.5, 'metal', TY); K.solid(x, z, 2.0, 2.0, PI / 4, TY + 5.5, 'metal', TY);
+    xadd(G.tank, 'whiteMetal', mat4(x, TY, z, 0, 2.3, 4.2, 2.3)); xadd(G.cone, 'rust', mat4(x, TY + 4.2, z, 0, 2.45, 1.3, 2.45));   // [hit] slimmer: it fits its collider
+    for (const a of [0, PI / 4, PI / 2, 3 * PI / 4]) K.solid(x, z, 2.3, 2.3 * Math.tan(PI / 8), a, TY + 5.5, 'metal', TY);   // [hit-i] an octagon: the walkway is open all the way round
     { const tm = new THREE.MeshStandardMaterial({ map: signTex(['ARROYO SECO'], 3.3, 0.7, '#e8e4d8', '#2a3a5a'), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 });
-      const tcg = new THREE.CylinderGeometry(2.74, 2.74, 0.7, 24, 1, true, -0.6, 1.2);
+      const tcg = new THREE.CylinderGeometry(2.34, 2.34, 0.7, 24, 1, true, -0.7, 1.4);
       const tsg = K.mesh(tcg, tm, x, TY + 2.6, z, 0); tsg.castShadow = false; }
     // the railing round the walkway (a gap for the ladder)
     for (const [lx, lz, hx, hz] of [[0, -3.35, 3.4, 0.05], [-3.35, 0, 0.05, 3.4], [3.35, 0, 0.05, 3.4], [-2.0, 3.35, 1.4, 0.05], [2.0, 3.35, 1.4, 0.05]]) { K.box(x + lx, TY + 1.0, z + lz, hx, TY + 1.08, hz, 0, 'd_rust'); K.solid(x + lx, z + lz, hx, hz, 0, TY + 1.1, 'metal', TY); }
     for (let a = -3.3; a <= 3.3; a += 1.1) for (const [px, pz] of [[a, -3.35], [-3.35, a], [3.35, a]]) inst(G.post, 'rust', mat4(x + px, TY, z + pz, 0, 0.4, 1.05, 0.4), false);
-    // the caged ladder: a very steep "stair" (W.ramps) from the ground to the walkway
-    for (const sx of [-0.3, 0.3]) xadd(G.ubox, 'rust', mat4(x + sx, 0, z + 3.75, 0, 0.05, TY + 1, 0.05));
-    for (let y = 0.3; y < TY; y += 0.3) xadd(G.ubox, 'rust', mat4(x, y, z + 3.75, 0, 0.6, 0.03, 0.03), false);
-    for (let y = 2.4; y < TY + 1; y += 0.9) xadd(new THREE.TorusGeometry(0.42, 0.02, 4, 14, PI).rotateX(PI / 2), M.rust, mat4(x, y, z + 3.75, PI), false);
-    K.stairs(x, z + 3.95, PI, 0.6, 0.7, 0, TY, 'd_rust', { open: true, rails: false });
+    // [hit-i] the way up: a steep steel stair from the sand to the walkway gap (the 12 m caged ladder was a ramp
+    // 0.7 m long: far too steep to step onto, so nobody could ever get up). Two stringers and a pair of legs carry it.
+    { const SL = 7.4, z0 = z + 3.3, zc = z0 + SL / 2;
+      K.stairs(x, zc, PI, 0.9, SL, 0, TY, 'd_darkMetal', { open: true });
+      for (const sx of [-0.47, 0.47]) { K.wbeam([x + sx, 0, z0 + SL], [x + sx, TY - 0.05, z0], 0.05, 0.13, M.rust); xadd(G.ucyl, 'rust', mat4(x + sx, 0, zc, 0, 0.1, TY / 2 - 0.1, 0.1)); } }
     note('tower', x - 2.5, z + 2.8, TY + 0.1); K.container('atticBox', x - 2.5, z + 2.8, 0.3, 'Somebody\'s stash', 0, null, { floorY: TY });   // [fix100]
   }
 
@@ -672,8 +675,8 @@ export function buildMap(K) {
     pa(G.ubox, 'planeStripe', 0, 0.62, 0.2, 1.36, 0.1, 5.0);                 // the side stripe
     // biplane wings: lower one crumpled into the sand on the left, upper one on four struts
     pa(G.ubox, 'plane', 0, 0.05, 1.2, 9.6, 0.1, 1.5);
-    pa(G.ubox, 'plane', 0, 1.75, 1.35, 10, 0.1, 1.6, 0, -0.03);
-    pa(G.ubox, 'planeStripe', 0, 1.86, 1.35, 10.02, 0.02, 0.5, 0, -0.03);
+    pa(G.ubox, 'plane', 0, 1.75, 1.35, 10, 0.1, 1.6);   // [hit] level
+    pa(G.ubox, 'planeStripe', 0, 1.85, 1.35, 10.02, 0.02, 0.5);
     { const [wx3, wz3] = Pp(0, 1.35); K.solid(wx3, wz3, 5.0, 0.8, pyaw, pY(1.35) + 1.8, 'metal', pY(1.35) + 1.7); K.solid(wx3, wz3, 4.8, 0.75, pyaw, pY(1.2) + 0.15, 'metal', 0, { vault: true }); }   // [fix100] upper wing (stand on it) + the crumpled lower wing
     for (const lx of [-3.4, -1.2, 1.2, 3.4]) for (const lz of [0.8, 1.9]) { const [sx3, sz3] = Pp(lx, lz); K.solid(sx3, sz3, 0.05, 0.05, 0, pY(lz) + 1.75, 'metal'); }   // [fix100] struts
     for (const lx of [-3.4, -1.2, 1.2, 3.4]) for (const lz of [0.8, 1.9]) pa(G.ucyl, 'darkMetal', lx, 0.12, lz, 0.05, 1.65, 0.05);
@@ -686,9 +689,9 @@ export function buildMap(K) {
     pa(G.ubox, 'black', 0, 1.22, 0.6, 0.7, 0.06, 1.0);
     pa(G.ubox, 'glass', 0, 1.2, 1.25, 0.72, 0.4, 0.05, -0.5);
     // the undercarriage: one wheel snapped off, the other still on its leg
-    { const [wx2, wz2] = Pp(1.1, 1.8); xadd(G.ucyl, 'darkMetal', mat4(wx2, 0.1, wz2, pyaw, 0.06, 0.7, 0.06)); inst(G.tire, 'rubber', mat4(wx2, 0.0, wz2, pyaw + PI / 2, 1.2, 1.2, 1.2, 0, PI / 2)); }
+    { const [wx2, wz2] = Pp(1.1, 1.8); xadd(G.ucyl, 'darkMetal', mat4(wx2, 0.1, wz2, pyaw, 0.06, 0.7, 0.06)); inst(G.tire, 'rubber', mat4(wx2, 0.45, wz2, pyaw + PI / 2, 1.2, 1.2, 1.2, 0, PI / 2)); }   // [hit] on the sand, at the leg's foot
     { const [wx2, wz2] = Pp(-2.2, 3.6); inst(G.tire, 'rubber', mat4(wx2, 0, wz2, 0.8, 1.2, 1.2, 1.2)); }
-    { const [dx, dz] = Pp(0, 1.35); K.solid(px, pz, 0.66, 3.2, pyaw, 1.6, 'metal', 0); K.deck(dx, dz, 5.0, 0.8, pyaw, 1.95, { draw: false, climb: true }); K.solid(dx, dz, 5.0, 0.75, pyaw, 1.95, 'metal', 1.75); }
+    { const [dx, dz] = Pp(0, 1.35); K.solid(...Pp(0, 0.2), 0.66, 3.45, pyaw, 1.6, 'metal', 0); K.deck(dx, dz, 5.0, 0.8, pyaw, pY(1.35) + 1.86, { draw: false, climb: true }); K.solid(dx, dz, 5.0, 0.75, pyaw, pY(1.35) + 1.86, 'metal', 1.75); }   // [hit] nose + prop covered; stand ON the level wing
   }
 
   // ================================================================ out beyond: mesas on the horizon

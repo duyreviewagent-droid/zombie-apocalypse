@@ -3421,7 +3421,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     for (let i = 0; i < 70; i++) { const [x, z] = onStreet(); inst(GEO.litter, MAT.leafLitter, mat4(x, 0.03 + gy(x, z), z, rnd() * 6, 0.8 + rnd() * 1.2, 1, 0.8 + rnd() * 1.2), false); }
     const mess = (x, z, fn) => { const cx = Math.floor(x / 20), cz = Math.floor(z / 20); chaos(cx * 20 + 10, cz * 20 + 10, fn, 'mess' + cx + ',' + cz); };
     for (let i = 0; i < 140; i++) { const [x, z] = onStreet(); mess(x, z, () => inst(GEO.paper, MAT.paperSheet, mat4(x, 0.03 + gy(x, z), z, rnd() * 6, 1, 1, 1, (rnd() - 0.5) * 0.15, (rnd() - 0.5) * 0.15), false)); }
-    for (let i = 0; i < 40; i++) { let [x, z] = onStreet(); if (rnd() < 0.6) { x = Math.sign(x || 1) * (Math.abs(x) > 6 ? Math.abs(x) : 5.2 + rnd()); } const s2 = 0.8 + rnd() * 0.5; mess(x, z, () => inst(GEO.bag, MAT.trashBag, mat4(x, gy(x, z), z, rnd() * 6, s2, s2, s2))); }
+    for (let i = 0; i < 40; i++) { let [x, z] = onStreet(); if (rnd() < 0.6) { x = Math.sign(x || 1) * (Math.abs(x) > 6 ? Math.abs(x) : 5.2 + rnd()); } const s2 = 0.8 + rnd() * 0.5; mess(x, z, () => { inst(GEO.bag, MAT.trashBag, mat4(x, gy(x, z), z, rnd() * 6, s2, s2, s2)); solid(x, z, 0.3 * s2, 0.3 * s2, 0, gy(x, z) + 0.75 * s2, 'cloth', 0, { vault: true }); }); }   // [hit] bags are solid (low: you climb over)  [hit-i] the size of the bag
     for (let i = 0; i < 14; i++) { const [x, z] = onStreet(); const up = rnd() < 0.3; mess(x, z, () => inst(GEO.suitcase, MAT['case' + (i % 3)], mat4(x, (up ? 0.26 : 0.11) + gy(x, z), z, rnd() * 6, 1, 1, 1, 0, up ? Math.PI / 2 : 0))); }
     for (let i = 0; i < 6; i++) { const [x, z] = onStreet(); mess(x, z, () => inst(GEO.bike, i % 2 ? MAT.bikeRed : MAT.bikeBlue, mat4(x, 0.03 + gy(x, z), z, rnd() * 6, 1, 1, 1, 0, 1.30))); }
     // scattered blood on the streets
@@ -3492,12 +3492,12 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     for (let k = 0; k < 9; k++) { const a = k / 9 * 6.28; inst(GEO.branch, MAT.bark, mat4(x0 - fx * 0.35 + px * Math.cos(a) * 0.9 * s, 1.0 * s + Math.sin(a) * 0.9 * s, z0 - fz * 0.35 + pz * Math.cos(a) * 0.9 * s, yaw + Math.PI + (Math.random() - 0.5), 1.4, 0.6 + Math.random() * 0.5, 1.4, 1.2 + Math.random() * 0.6, 0), false); }
     { const m = new THREE.Mesh(GEO.litter, MAT.dirt); m.position.set(x0 - fx * 1.1, 0.02, z0 - fz * 1.1); m.scale.set(2.4 * s, 1, 1.6 * s); m.rotation.y = yaw; m.receiveShadow = true; m.renderOrder = 1; level.add(m); }
     // limbs snapped off along the trunk, the crown crushed flat on the far end
-    for (let k = 0; k < 5; k++) { const [bx, bz] = at(0.35 + k * 0.1), sd = k % 2 ? 1 : -1; inst(GEO.branch, MAT.bark, mat4(bx, 0.5 * s, bz, yaw + sd * (0.7 + Math.random() * 0.5), 2.2 * s, (1.4 + Math.random()) * s, 2.2 * s, Math.PI / 2 - 0.15, 0)); }
+    for (let k = 0; k < 5; k++) { const [bx, bz] = at(0.35 + k * 0.1), sd = k % 2 ? 1 : -1, ba = yaw + sd * (0.7 + Math.random() * 0.5), bl = (1.4 + Math.random()) * s; inst(GEO.branch, MAT.bark, mat4(bx, 0.5 * s, bz, ba, 2.2 * s, bl, 2.2 * s, Math.PI / 2 - 0.15, 0)); solid(bx + Math.sin(ba) * bl * 0.5, bz + Math.cos(ba) * bl * 0.5, 0.22 * s, bl * 0.5, ba, 0.8 * s, 'wood', 0, { vault: true }); }   // [hit] each limb is a low climb-over
     for (let k = 0; k < 14; k++) { const t = 0.62 + Math.random() * 0.45, [cx, cz] = at(t), off = (Math.random() - 0.5) * 3.6 * s, sc = (0.9 + Math.random() * 0.6) * s; inst(GEO.clump, MAT.leaves, mat4(cx + px * off, 0.55 + Math.random() * 1.3 * s, cz + pz * off, Math.random() * 6, sc * 1.2, sc * 0.75, sc * 1.2)); if (k % 2 === 0) inst(GEO.clumpIn, MAT.leafCore, mat4(cx + px * off, 0.7, cz + pz * off, 0, sc, sc * 0.6, sc), false); }
     // you climb over the trunk (it's low), go round the crown and the roots
     { const [cx, cz] = at(0.33); solid(cx, cz, 0.42 * s, len * 0.28, yaw, 0.85 * s, 'wood', 0, { vault: true }); }
     { const [cx, cz] = at(0.845); solid(cx, cz, 2.6 * s, len * 0.24, yaw, 2.1 * s, 'leaves'); }   // the whole crushed crown, not just its middle
-    solid(x0 - fx * 0.25, z0 - fz * 0.25, 1.3 * s, 0.35 * s, yaw, 2.1 * s, 'dirt');
+    solid(x0 - fx * 0.7 * s, z0 - fz * 0.7 * s, 1.4 * s, 0.8 * s, yaw, 2.1 * s, 'dirt');   // [hit] the root plate and the roots sticking out the back of it
     W.treeSpots.push([...at(0.8), s]);
   }
   // ---- a vehicle built from boxes (local: length along x, width z, height y) and laid on its side ----
@@ -3512,11 +3512,12 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     // ---- 1. fallen trees: across the north sidewalk of Main St, across Maple Ave's sidewalks ----
     chaos(-60, -7, () => fallenTree(-60.5, -10.2, 0.38, 9.5, 1.05));
     chaos(9.5, 54, () => fallenTree(10.2, 55.0, -1.95, 9, 0.95));
-    chaos(-9.5, -71, () => fallenTree(-10.4, -71.5, 1.25, 8.5, 0.9));
+    chaos(-9.5, -71, () => fallenTree(-10.02, -72.64, 1.25, 8.5, 0.9));   // [hit-i] 1.2 m off the porch: its root plate swallowed the curbside bin
     // ---- 2. the gas station: a pump knocked crooked, fuel spreading over the forecourt, the far end of it alight ----
     chaos(16, 12, () => {
       const PX = 17.5, PZ = 14;
       WX(rb(0.86, 1.6, 0.56, 0.06), std({ color: 0x3a3d42, roughness: 0.4, metalness: 0.5 }), PX - 0.12, 0.96, PZ - 0.2, 0.25, 1, 1, 1, -0.12, 0.08);   // the dispenser, shoved off its base
+      solid(PX - 0.12, PZ - 0.2, 0.5, 0.42, 0.25, 1.8, 'metal');   // [hit] the crooked dispenser
       WX(bx(0.9, 0.05, 0.6), MAT.darkMetal, PX, 0.235, PZ, 0, 1, 1, 1, 0, 0, false);
       wbeam([PX - 0.3, 0.3, PZ - 0.5], [PX - 1.4, 0.03, PZ - 1.6], 0.035, 0.035, MAT.black);                // a hose torn out, its nozzle in the puddle
       WX(rb(0.07, 0.24, 0.12, 0.02), MAT.black, PX - 1.45, 0.06, PZ - 1.65, 0.7, 1, 1, 1, Math.PI / 2, 0);
@@ -3585,10 +3586,12 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       for (let k = 0; k < 9; k++) parts.push([bx(0.02, 0.04, Wt - 0.12), MAT.darkMetal, -4.56, 1.1 + k * 0.27, 0]);   // the roll-up door's slats
       for (const sz of [-1, 1]) { parts.push([new THREE.PlaneGeometry(4.6, 1.45), side, -1.2, 2.3, sz * (Wt / 2 + 0.006), 0, sz > 0 ? 0 : Math.PI, 0], [bx(1.1, 0.75, 0.02), K.darkGlass, 3.3, 2.05, sz * (Wt / 2 - 0.04)]); for (const wx of [3.0, -2.6, -3.4]) parts.push([wheel, K.tyre, wx, 0.48, sz * (Wt / 2 - 0.25)]); }
       sideways(2.2, -76, Math.PI / 2, Wt, parts.map(p => { const q = p.slice(); q[3] = p[3] - 1.75; return q; }));
-      solid(2.2, -75.8, 1.75, 4.6, 0, Wt + 0.05, 'metal');
+      solid(2.55, -74.65, 1.55, 3.3, 0, Wt + 0.05, 'metal');   // [hit] matches the truck body (was 0.55 m off to the west)
+      solid(1.95, -79.15, 0.95, 1.05, 0, Wt, 'metal');   // [hit-i] the cab is narrower than the box body
+      solid(0.75, -79.05, 0.3, 0.5, 0, 1.0, 'metal'); solid(0.75, -73.05, 0.3, 0.8, 0, 1.0, 'metal');   // [hit-i] the wheels on its underside
       // parcels: tumbled out of the open back, a low heap you can climb over
       for (let k = 0; k < 14; k++) { const w = 0.3 + Math.random() * 0.35; WX(GEO.ubox, k % 4 ? AK.card : AK.cardX, 1.0 + Math.random() * 2.8, w * 0.35, -71.2 + Math.random() * 2.2, Math.random() * 6, w, w * 0.7, w * 0.8, 0, (Math.random() - 0.5) * 0.4); }
-      solid(2.4, -70.2, 1.4, 1.0, 0, 0.5, 'cloth', 0, { vault: true });
+      solid(2.4, -70.25, 1.4, 1.1, 0, 0.5, 'cloth', 0, { vault: true });   // [hit-i] butts onto the truck (no gap to get wedged in)
     });
     // ---- 6. a detached garage that came down (on the calm morning it's standing) ----
     { const H = W.houses.find(h => h.x === -92 && h.z === -17);
@@ -3617,7 +3620,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
           for (let k = 0; k < 7; k++) gm(GEO.ubox, MAT.white, -0.4 + k * 0.08, 0.06 + k * 0.05, 3.6 + k * 0.1, 0.2 + k * 0.05, 2.38, 0.28, 0.04, Math.PI / 2 * 0.9, 0.1 * k);
           for (let k = 0; k < 12; k++) gm(towerKit().beam, AK.pine, (Math.random() - 0.5) * 3, 0.15 + Math.random() * 1.0, (Math.random() - 0.5) * 5, Math.random() * 6, 0.045, 0.09, 1 + Math.random() * 1.8, (Math.random() - 0.5) * 0.9, 0);
           for (let k = 0; k < 16; k++) gm(GEO.blob0, MAT.concrete, (Math.random() - 0.5) * 3.2, 0.08, (Math.random() - 0.5) * 5.2, Math.random() * 6, 0.15 + Math.random() * 0.2, 0.1 + Math.random() * 0.12, 0.15 + Math.random() * 0.2);
-          solid(gx, gz, 1.9, 2.9, yaw, 1.7, 'wood');
+          { const ox = -0.2; solid(gx + ox * Math.cos(yaw), gz - ox * Math.sin(yaw), 2.1, 2.9, yaw, 1.9, 'wood'); }   // [hit] out to the leaning wall's outer face
           const [dx2, dz2] = Pl(8.6, -0.7); solid(dx2, dz2, 1.2, 0.5, yaw, 0.45, 'metal', 0, { vault: true });
         }).onShow = on => { intact.visible = !on; for (const b of iBoxes) b.off = on; navPatch(iBoxes); };
       } }
@@ -3672,9 +3675,9 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     chaos(-24.5, -7.8, () => {
       const brick = MAT.brick;
       for (let k = 0; k < 3; k++) WX(GEO.ubox, brick, -26.2 + k * 0.9, 0.25 + (k === 1 ? 0.3 : 0), -8.9, 0.1 * k, 0.85, 0.5 + (k === 1 ? 0.6 : 0), 0.35, 0, (k - 1) * 0.15);   // what's left standing
-      for (let k = 0; k < 26; k++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * 1.8; WX(k % 3 ? GEO.blob0 : GEO.ubox, k % 3 ? MAT.concrete : brick, -24.5 + Math.cos(a) * d, 0.1 + (1.8 - d) * 0.3 * Math.random(), -7.8 + Math.sin(a) * d * 0.8, Math.random() * 6, 0.2 + Math.random() * 0.35, 0.12 + Math.random() * 0.25, 0.2 + Math.random() * 0.3, Math.random(), Math.random()); }
+      for (let k = 0; k < 26; k++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * 1.3; WX(k % 3 ? GEO.blob0 : GEO.ubox, k % 3 ? MAT.concrete : brick, -24.5 + Math.cos(a) * d, 0.1 + (1.8 - d) * 0.3 * Math.random(), -7.8 + Math.sin(a) * d * 0.8, Math.random() * 6, 0.2 + Math.random() * 0.35, 0.12 + Math.random() * 0.25, 0.2 + Math.random() * 0.3, Math.random(), Math.random()); }
       for (let k = 0; k < 4; k++) wbeam([-24.6 + k * 0.3, 0.2, -7.7], [-24.2 + k * 0.4, 1.1 + Math.random() * 0.4, -7.3 + Math.random() * 0.4], 0.016, 0.016, MAT.rust);   // rebar
-      solid(-24.6, -7.9, 1.3, 0.9, 0, 1.05, 'concrete');
+      solid(-24.95, -8.05, 1.75, 1.08, 0, 1.15, 'concrete');   // [hit-i] reaches the westmost standing brick too
       for (let k = 0; k < 8; k++) WX(GEO.ubox, brick, -22.5 + Math.random() * 1.2, 0.04, -6.6 + Math.random() * 1.8, Math.random() * 6, 0.2, 0.06, 0.1, 0, 0, false);
     });
     // ---- 12. shopping carts piled up in the Quick Stop lot (one on its side, one on top) ----
@@ -3684,7 +3687,11 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         h.position.set(0, 0.98, 0.5); b.add(h); m.add(b); m.position.set(x2, y, z2); m.rotation.set(rx, ry, rz, 'YXZ'); m.castShadow = true; level.add(m);
         // one solid per cart (a cart on its side is a low wide one), so you can walk the gaps in the pile
         const side = Math.abs(rz) > 1;
-        solid(x2, z2, side ? 0.5 : 0.3, 0.5, ry, side ? 0.65 : 1.05 + y, 'metal');
+        // [hit] a cart on its side: the box sits where the tipped cart actually lies (measured from the mesh, not the pivot)
+        let ox = 0, oz = 0, bhx = side ? 0.5 : 0.3, bhz = 0.5, top = side ? 0.65 : 1.05 + y;
+        if (side) { const ry0 = m.rotation.y; m.rotation.y = 0; m.position.set(0, y, 0); m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m, true); m.rotation.y = ry0; m.position.set(x2, y, z2); m.updateMatrixWorld(true);
+          ox = (bb.min.x + bb.max.x) / 2; oz = (bb.min.z + bb.max.z) / 2; bhx = Math.min(0.65, (bb.max.x - bb.min.x) / 2); bhz = Math.min(0.65, (bb.max.z - bb.min.z) / 2); top = Math.min(1.1, bb.max.y); }
+        solid(x2 + ox * Math.cos(ry) + oz * Math.sin(ry), z2 - ox * Math.sin(ry) + oz * Math.cos(ry), bhx, bhz, ry, top, 'metal');
       }
     });
     // ---- 13. a sinkhole in Main St: the asphalt broken in round the edge, a pit with water in the bottom, cones and tape ----
@@ -3716,9 +3723,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       towerKit();
       WX(GEO.ubox, MAT.dumpster, 14.5, 0.6, -24.8, 0.15, 1.9, 1.2, 1.15, 0, 0);
       WX(GEO.ubox, MAT.rubber, 14.45, 0.62, -24.15, 0.15, 1.85, 1.1, 0.04, 0.55, 0);   // the lid hanging open
-      for (let k = 0; k < 9; k++) { const s3 = 0.7 + Math.random() * 0.5; inst(GEO.bag, MAT.trashBag, mat4(13.6 + Math.random() * 2.4, 0, -23.7 + Math.random() * 1.6, Math.random() * 6, s3, s3, s3)); }
-      for (let k = 0; k < 6; k++) WX(GEO.ubox, AK.card, 13.5 + Math.random() * 2.6, 0.03, -23.4 + Math.random() * 1.5, Math.random() * 6, 0.5, 0.03, 0.4, 0, 0, false);
+      for (let k = 0; k < 9; k++) { const s3 = 0.7 + Math.random() * 0.5; inst(GEO.bag, MAT.trashBag, mat4(13.6 + Math.random() * 2.4, 0, -24.05 + Math.random() * 0.8, Math.random() * 6, s3, s3, s3)); }
+      for (let k = 0; k < 6; k++) WX(GEO.ubox, AK.card, 13.5 + Math.random() * 2.6, 0.03, -24.0 + Math.random() * 0.85, Math.random() * 6, 0.5, 0.03, 0.4, 0, 0, false);
       solid(14.5, -24.8, 1.0, 0.65, 0.15, 1.25, 'metal');
+      solid(14.8, -23.6, 1.3, 0.45, 0, 0.6, 'cloth', 0, { vault: true });   // [hit-i] stays outside the store's back wall  [hit] the heap of bags in front of it
     });
   }
   // more trees: big old ones along the green strip behind the back fences
@@ -4080,7 +4088,13 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       for (const ref of gone) for (const r2 of [ref, ref.top]) { const im = r2 && r2.L && r2.L.im; if (!im) continue; im.setMatrixAt(r2.i, on ? zeroM : r2.L.ms[r2.i]); im.instanceMatrix.needsUpdate = true; }
       if (W.storeNeon) W.storeNeon.emissiveIntensity = on ? 0 : 2.4;
       if (grillRef) grillRef.off = on;
-      if (cDoors) for (const k of [0, 5]) if (cDoors[k]) cDoors[k].o.rotation.y = on ? -cDoors[k].dir * 0.9 : 0;   // coolers left hanging open
+      if (cDoors) for (const k of [0, 5]) if (cDoors[k]) {
+        const d = cDoors[k]; d.o.rotation.y = on ? -d.dir * 0.9 : 0;   // coolers left hanging open
+        // [hit] a door hanging open is solid where it stands
+        if (on && !d.hangSol) { d.o.updateWorldMatrix(true, true); const gm2 = d.o.children.find(ch => ch.isMesh); const v = new THREE.Vector3(), q = new THREE.Quaternion(); gm2.getWorldPosition(v); d.o.getWorldQuaternion(q); const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+          d.hangSol = solid(v.x, v.z, 0.48, 0.03, Math.atan2(-ax.z, ax.x), 2.1, 'metal', 0.1, { navSkip: true }); if (grid) addToGrid(d.hangSol); }
+        if (d.hangSol) d.hangSol.off = !on;
+      }
     };
     trashBin(...P(-9, 6.5), yaw); trashBin(...P(9.2, 6.5), yaw);
   }
@@ -4140,7 +4154,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         }
       }
       // the pump itself and the four bollards are solid; the island kerb is a step you stand on
-      solid(...P(lx, 3), 0.45, 0.3, yaw, 2.25, 'metal');
+      solid(...P(lx, 3), 0.45, 0.45, yaw, 2.25, 'metal');   // [hit] deep enough for the nozzles and hose loops
       for (const lz of [0.9, 5.1]) for (const ox of [-0.4, 0.4]) solid(...P(lx + ox, lz), 0.09, 0.09, yaw, 1.25, 'metal');
       { const [ix, iz] = P(lx, 3); W.steps.push({ x: ix, z: iz, hx: 0.6, hz: 2.2, c: Math.cos(yaw), s: Math.sin(yaw), r2: 7, y: 0.22 }); }
       { const pc = container('pump', ...P(lx + 0.9, 3), 1.1, 'Gas pump', yaw); const [ox, oz] = P(lx + 0.35, 4.6), [ox2, oz2] = P(lx - 0.3, 1.5); addItems(pc, [['bottle', ox, 0.22, oz, 0, 1.3], ['can', ox2, 0.22, oz2, 0, 1.5], ['cloth', P(lx + 0.2, 1.7)[0], 0.22, P(lx + 0.2, 1.7)[1], 0, 0.6]]); }
@@ -4289,6 +4303,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     for (const lx of [-2, 0]) {
       for (const ox of [-0.22, 0.22]) pm(GEO.ucyl, MAT.darkMetal, lx + ox, 1.47, 0, 0, 0.016, 1.86, 0.016, 0, 0, false);
       pm(GEO.swingSeat, MAT.rubber, lx, 0.52, 0);
+      solid(...P(lx, 0), 0.25, 0.12, yaw, 0.62, 'metal', 0, { vault: true });   // [hit] the seat
     }
     // the slide: a platform on four posts, a ladder up the back, a chute with side walls that runs out flat
     pm(GEO.ubox, MAT.yellowPaint, 5, 1.5, -3, 0, 1.2, 0.06, 1.2);
