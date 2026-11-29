@@ -59,7 +59,7 @@ function orientBone(bone, fCur, sCur, fTgt, sTgt, w, blend = false) {
 // ---------------------------------------------------------------- per-model preparation (slow, done once)
 const ACTS = ['Idle_A', 'Jump_Start', 'Jump_air', 'Jump_Land', 'Crouch_Idle', 'Crouch_Walk', 'Death_D', 'Hit_Chest', 'Hit_Head',
   'Hit_Knockback', 'OverhandThrow', 'LayToIdle', 'Roll', 'Idle_ShakeOff', 'Interact', 'Zombie_Idle', 'Zombie_Walk', 'Zombie_Scratch',
-  'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Attack', 'Punch_Jab', 'Punch_Cross', 'Push', 'PickUp_Table', 'Chest_Open', 'Consume', 'Fixing_Kneeling', 'ClimbUp_1m_RM', 'Dance_Simple'];   // (Dance_Simple: the loading screen's dancing zombie)
+  'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Attack', 'Punch_Jab', 'Punch_Cross', 'Push', 'PickUp_Table', 'Chest_Open', 'Consume', 'Fixing_Kneeling', 'ClimbUp_1m_RM', 'Dance_Simple', 'Hit_Knockback_RM'];   // [extra] (Hit_Knockback_RM: a second captured way to die, see Death_K)   // (Dance_Simple: the loading screen's dancing zombie)
 const UPPER_ACTS = ['OverhandThrow', 'Hit_Chest', 'Hit_Head', 'Interact', 'Zombie_Scratch', 'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Attack', 'Punch_Jab', 'Punch_Cross', 'Push', 'Consume'];
 const UPPER = /Spine|Neck|Head|Shoulder|Arm|Hand/;
 // every body prepared (in load order: human, butler, coach, michelle) — looks.js borrows hair, beards and hats between them
@@ -125,6 +125,14 @@ export function prepareKind(gltf, motion, moves) {
       const p = root.worldToLocal(B.Hips.getWorldPosition(new THREE.Vector3())); a.stop(); return p;
     };
     info.ddEnd = at(ac.Death_D, ac.Death_D.duration - 0.05); info.layStart = at(ac.LayToIdle, 0);
+    // [extra] a second captured death: blown flat on the back (the knock-back cut at the moment the hips hit the floor;
+    // its slide across the room was on the root bone, which the retarget drops, so it goes down on the spot)
+    const kb = ac.Hit_Knockback_RM;
+    if (kb) {
+      let low = 0, ly = 1e9;
+      for (let i = 0; i <= 40; i++) { const t = i / 40 * kb.duration * 0.999; const p = at(kb, t); if (p.y < ly - 0.005) { ly = p.y; low = t; } }
+      if (low > 0.12) { ac.Death_K = kb.clone(); ac.Death_K.name = 'Death_K'; ac.Death_K.trim(0, low); info.dkLow = low; }
+    }
     mixer.uncacheRoot(root);
   }
   for (const [o, p, q, sc] of rest) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(sc); }   // back to the bind pose for fitting kit
@@ -196,6 +204,9 @@ export class Soldier {
     for (const [n, c] of [['jStart', 'Jump_Start'], ['jAir', 'Jump_air'], ['jLand', 'Jump_Land'], ['cIdle', 'Crouch_Idle'], ['cWalk', 'Crouch_Walk']]) { A[n] = mixer.clipAction(kind.clips[c]); A[n].play(); A[n].setEffectiveWeight(0); }
     this.acts = {};
     for (const n of FULL) { const a = mixer.clipAction(kind.clips[n]); a.play(); a.setEffectiveWeight(0); this.acts[n] = { a, w: 0, target: 0, t: 0, dur: kind.clips[n].duration, opt: {} }; }
+    // [extra] the second captured fall rides on the Death_D slot (everything else only ever asks for Death_D)
+    if (kind.clips.Death_K) { const a = mixer.clipAction(kind.clips.Death_K); a.play(); a.setEffectiveWeight(0); this.dk = { a, low: kind.info.dkLow || kind.clips.Death_K.duration }; }
+    this.dkOn = false;
     this.ups = {};
     for (const n in kind.upper) { const a = mixer.clipAction(kind.upper[n]); a.play(); a.setEffectiveWeight(0); this.ups[n] = { a, w: 0, target: 0, t: 0, dur: kind.upper[n].duration, opt: {} }; }
     this.vw = kind.vw; this.vr = kind.vr; this.vc = kind.vc;
@@ -351,6 +362,8 @@ export class Soldier {
           if (this.dir > 0 ? Math.abs(d) > 1.9 : Math.abs(d) > 1.55) this.dir = -1; else this.dir = 1;
           const dd = this.dir > 0 ? d : wrapPi(d + Math.PI);
           legT = this.aimYaw + clamp(dd, -1.6, 1.6);   // hips face the way you go; the spine twists back to the aim
+        } else if (cmd.move == null && Math.abs(wrapPi(this.moveA - this.yaw)) > 0.6) {   // [extra] shoved (a knock-back, a stagger, a flinch) with no will of its own to go anywhere: it keeps facing where it faced and stumbles back (the stride runs backwards) — no spinning round to walk off the way it was pushed, no moonwalk
+          this.dir = Math.cos(wrapPi(this.moveA - this.yaw)) < -0.2 ? -1 : 1; legT = null;
         } else { this.dir = 1; legT = this.moveA; }
       } else {
         this.dir = 1;
@@ -365,7 +378,11 @@ export class Soldier {
     this.yaw = wrapPi(this.yaw + this.turnRate * dt);
     if (this.dead || this.act) this.turnRate = 0;
     // dying: the body turns (gently, over the fall) to land the way combat.js picked — clear of walls and furniture
-    if (this.dead && this.fallYaw != null) { this.yaw = dampAngle(this.yaw, this.fallYaw, 3, dt); if (Math.abs(wrapPi(this.yaw - this.fallYaw)) < 0.01) this.fallYaw = null; }
+    if (this.dead && this.fallYaw != null) {   // [extra] only while it's still going over: a body already on the floor never sweeps round across it
+      const FD = this.acts.Death_D;
+      if (this.act === 'Death_D' && FD && FD.t / FD.dur < 0.5) { this.yaw = dampAngle(this.yaw, this.fallYaw, 3, dt); if (Math.abs(wrapPi(this.yaw - this.fallYaw)) < 0.01) this.fallYaw = null; }
+      else this.fallYaw = null;
+    }
 
     const gk = this.strideK || 1;   // [boss] a body scaled up takes longer strides: its legs move at speed / strideK (1 for everyone else)
     const running = smooth(k.vw, k.vr, this.speed / gk);
@@ -397,6 +414,14 @@ export class Soldier {
     for (const n in this.acts) actSum += this.stepAct(this.acts[n], n, dt, true);
     const actK = actSum > 1 ? 1 / actSum : 1, actTotal = Math.min(1, actSum);
     for (const n in this.acts) { const c = this.acts[n]; if (c.w > 0) c.a.setEffectiveWeight(c.e * actK); }   // [fix100] eased weight
+    if (this.dk) {   // [extra] blown flat: Death_D's stagger first, then the captured knock-down takes over, its hips meeting the floor on Death_D's beat (1.2 s in, where the thud is timed)
+      const DK = this.dk, D0 = this.acts.Death_D;
+      if (this.dkOn && D0.w > 0 && this.dead) {
+        const vt = DK.low + (D0.t - 1.2) / (this.deathRate || 1), b = smooth(0.02, 0.14, vt);
+        DK.a.time = clamp(vt, 0, DK.low - 0.001);
+        D0.a.setEffectiveWeight(D0.e * actK * (1 - b)); DK.a.setEffectiveWeight(D0.e * actK * b);
+      } else if (DK.a.weight !== 0) DK.a.setEffectiveWeight(0);
+    }
     const lw = (1 - J.w) * (1 - actTotal);   // all weights must add to 1 or the bind pose leaks in
     const st = 1 - this.crouchW;
     A.idle.setEffectiveWeight(wi * lw * st); A.walk.setEffectiveWeight(ww * lw * st); A.run.setEffectiveWeight(wr * lw * st);
@@ -438,7 +463,9 @@ export class Soldier {
       const wk = (ww + wr * 0.6) * lw * st, ph2 = (this.phase + k.offW) * Math.PI * 2;
       if (wk > 0.01) {
         this.fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-        addTurn(this.B.Hips, this.fwd, Math.sin(ph2) * 0.07 * wk);
+        const hr = Math.sin(ph2) * 0.07 * wk;
+        addTurn(this.B.Hips, this.fwd, hr);
+        if (this.B.LeftUpLeg) addTurn(this.B.LeftUpLeg, this.fwd, -hr); if (this.B.RightUpLeg) addTurn(this.B.RightUpLeg, this.fwd, -hr);   // [extra] the thighs undo the roll: the feet stay under her, not swinging out sideways
         if (this.B.Spine2) addTurn(this.B.Spine2, this.fwd, -Math.sin(ph2) * 0.045 * wk);
       }
     }
@@ -501,6 +528,8 @@ export class Soldier {
           if (DD.t > DD.dur * 0.3) this.deathVar = 0;
           else if (hv < 0.3) this.deathVar = this.spasm > 0 || Math.random() < 0.5 ? 3 : 0;
           else { const rel = wrapPi(Math.atan2(this.vel.x, this.vel.z) - this.yaw); this.deathVar = Math.abs(rel) > 2.3 ? 0 : rel > 0 ? 1 : 2; }
+          // [extra] shot from the front, about half go down the captured knock-down way instead (Death_D stays the fallback)
+          this.dkOn = !!this.dk && this.deathVar === 0 && DD.t < DD.dur * 0.3 && hv >= 0.3 && Math.random() < 0.5;
         }
         const dv = this.deathVar, f = DD.t / DD.dur, dw = DD.w;
         if (dv && dw > 0.01) {
@@ -534,7 +563,7 @@ export class Soldier {
         addTurn(B.Spine2, ax(B.Spine, B.Spine2).cross(UP).normalize(), j * 0.22);
         if (B.Head) addTurn(B.Head, UP, j * 0.3);
       }
-    } else if (!lying && !this.dead) { this.deadPose = null; this.deathVar = null; }   // [fix100]
+    } else if (!lying && !this.dead) { this.deadPose = null; this.deathVar = null; this.dkOn = false; }   // [fix100] [extra]
     // [fix100] feet on uneven ground (a kerb, a stair, a ramp): standing near the camera, each foot finds the floor under
     // it — the hips drop for the lower one and the higher one's knee bends (two-bone leg IK, the foot kept level)
     {
@@ -586,7 +615,8 @@ export class Soldier {
     else if (this.lookAt) {
       const dx = this.lookAt.x - this.pos.x, dz = this.lookAt.z - this.pos.z;
       lookT = clamp(wrapPi(Math.atan2(dx, dz) - this.yaw), -1.1, 1.1);
-      lookP = clamp(Math.atan2((this.lookAt.y ?? 1.6) - 1.6, Math.max(0.5, Math.hypot(dx, dz))), -0.45, 0.4);
+      const eyeY = this.pos.y + 1.6 * this.root.scale.x;   // [extra] from its own eyes (on a porch, a stair, a child's height)
+      lookP = clamp(Math.atan2((this.lookAt.y ?? eyeY) - eyeY, Math.max(0.5, Math.hypot(dx, dz))), -0.45, 0.4);
     } else if (this.speed > 0.3) lookT = clamp(wrapPi(this.moveA - this.yaw) * 0.5, -0.6, 0.6) * (this.dir > 0 ? 1 : 0);
     else if (alive) {   // standing about: the head never holds dead still — slow small glances and nods  [chars]
       this.idleHT = (this.idleHT ?? Math.random() * 50) + dt;

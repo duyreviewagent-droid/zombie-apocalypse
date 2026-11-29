@@ -20,7 +20,7 @@ function rng(seed) {   // the same seed, the same person, every run
   let a = (Math.imul((seed | 0) + 1013, 2654435761) >>> 0) || 1;
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
-const bodyOf = root => { let m = null; root.traverse(o => { if (!m && o.isSkinnedMesh && !o.userData.hair) m = o; }); return m; };
+const bodyOf = root => { let m = null; root.traverse(o => { if (!m && o.isSkinnedMesh && !o.userData.hair && !o.userData.eyes) m = o; }); return m; };   // [extra] (not her eyes)
 const boneIdx = (sk, re) => sk.bones.findIndex(b => re.test(b.name));
 
 // ---------------------------------------------------------------- taking the buns, headphones and glasses off (once)
@@ -461,7 +461,8 @@ export function addHair(s, seed = 0, { zombie = false, style = null, color = nul
   if (!body.geometry.userData.hairClean) cleanFemale(s.kind && s.kind.root || s.root);
   const R = rng(seed * 13 + 5);
   const st = style || STYLES[Math.floor(R() * STYLES.length)], cn = color || COL_PICK[Math.floor(R() * COL_PICK.length)];
-  const F = fitOf(body), key = body.geometry.uuid + ':' + st + (zombie ? ':z' : '');
+  try { eyesOn(s, body); } catch (e) { }   // [extra] her eyes: their own wet little mesh (the body's own taken out of her copy)
+  const F = fitOf(body), key = (EYEBASE.get(body.geometry) || body.geometry).uuid + ':' + st + (zombie ? ':z' : '');   // [extra] EYEBASE: the same hair for the eyeless copy
   if (!GEOS.has(key)) GEOS.set(key, buildStyle(F, st, { zombie }));
   const col = HAIR_COLS[cn] ?? cn, kind = st === 'curly' ? 'curl' : 'straight';
   const h = new THREE.SkinnedMesh(GEOS.get(key), matFor(col, kind, zombie));
@@ -485,6 +486,98 @@ export function addHair(s, seed = 0, { zombie = false, style = null, color = nul
   }
   s.hair = h;
   return h;
+}
+// ---------------------------------------------------------------- [extra] her eyes, wet and alive
+// Michelle's two eyeballs are separate pieces of the body (cleanFemale leaves them in): the two smallest pieces
+// carried by the head that sit low on the face (the other two are her brows). They come out of an index-only copy
+// of the body (same attributes: same skinning, same morphs, same caches) into a small skinned mesh of their own,
+// at their painted size (so the white still meets the lids), under a wet, glossy material with a
+// catch-light glint in the iris. One extra draw per woman; phones get a plain glossy standard material.
+const EYEBASE = new WeakMap(), EYESPLIT = new WeakMap(), EYEMAT = new Map();
+const PHONE = typeof navigator !== 'undefined' && (/iPhone|iPad|Android/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+function eyeSplit(geo, sk) {
+  if (EYESPLIT.has(geo)) return EYESPLIT.get(geo);
+  let res = null;
+  try {
+    const hi = boneIdx(sk, /Head$/), ti = boneIdx(sk, /HeadTop_End$/), ix = geo.index;
+    if (hi >= 0 && ix) {
+      const pa = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, n = pa.count;
+      const rep = new Int32Array(n), seen = new Map();
+      for (let i = 0; i < n; i++) { const k = pa.getX(i) + ',' + pa.getY(i) + ',' + pa.getZ(i); if (!seen.has(k)) seen.set(k, i); rep[i] = seen.get(k); }
+      const par = new Int32Array(n); for (let i = 0; i < n; i++) par[i] = i;
+      const find = a => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+      for (let t = 0; t < ix.count; t += 3) { const a = find(rep[ix.getX(t)]), b = find(rep[ix.getX(t + 1)]), c = find(rep[ix.getX(t + 2)]); par[a] = c; if (find(b) !== c) par[find(b)] = c; }
+      const used = new Uint8Array(n); for (let t = 0; t < ix.count; t++) used[ix.getX(t)] = 1;
+      const M = sk.boneInverses[hi], p = V(), st = new Map();
+      for (let i = 0; i < n; i++) {
+        if (!used[i]) continue;
+        let hw = 0; for (let j = 0; j < 4; j++) { const b = si.getComponent(i, j); if (b === hi || b === ti) hw += sw.getComponent(i, j); }
+        p.fromBufferAttribute(pa, i).applyMatrix4(M);
+        const r = find(rep[i]); let s = st.get(r); if (!s) st.set(r, s = { r, n: 0, hw: 0, x: 0, y: 0, z: 0, x0: 1e9, x1: -1e9, c: V() });
+        s.n++; s.hw += hw; s.x += p.x; s.y += p.y; s.z += p.z; s.x0 = Math.min(s.x0, p.x); s.x1 = Math.max(s.x1, p.x); s.c.add(V(pa.getX(i), pa.getY(i), pa.getZ(i)));
+      }
+      // small, all head, on the front of the face, one side or the other: two eyes and two brows; the eyes are lower
+      const C = [...st.values()].filter(s => s.n >= 20 && s.n < 1500 && s.hw / s.n > 0.9 && s.x1 - s.x0 < 8 && s.z / s.n > 2 && Math.abs(s.x / s.n) > 0.8 && Math.abs(s.x / s.n) < 8)
+        .sort((a, b) => a.y / a.n - b.y / b.n);
+      const L = C.find(s => s.x < 0), Rr = C.find(s => s.x > 0);
+      if (L && Rr && Math.abs(L.y / L.n - Rr.y / Rr.n) < 2) {
+        const eyeR = new Map([[L.r, L.c.divideScalar(L.n)], [Rr.r, Rr.c.divideScalar(Rr.n)]]);
+        const keep = [], eIx = [], map = new Int32Array(n).fill(-1), verts = [];
+        for (let t = 0; t < ix.count; t += 3) {
+          const a = ix.getX(t), b = ix.getX(t + 1), c = ix.getX(t + 2), r = find(rep[a]);
+          if (!eyeR.has(r)) { keep.push(a, b, c); continue; }
+          for (const v of [a, b, c]) { if (map[v] < 0) { map[v] = verts.length; verts.push(v); } eIx.push(map[v]); }
+        }
+        const eg = new THREE.BufferGeometry();
+        for (const name of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) {
+          const A = geo.attributes[name]; if (!A) continue;
+          const isz = A.itemSize, arr = new (A.isInterleavedBufferAttribute ? A.data.array.constructor : A.array.constructor)(verts.length * isz);
+          for (let k = 0; k < verts.length; k++) for (let j = 0; j < isz; j++) arr[k * isz + j] = A.getComponent(verts[k], j);
+          eg.setAttribute(name, new THREE.BufferAttribute(arr, isz, A.normalized));
+        }
+        // [extra-i] full painted size: shrinking the eyeball pulled its front off the lids (a dark hollow ring round every eye)
+        eg.setIndex(eIx);
+        const bg = new THREE.BufferGeometry();
+        for (const name in geo.attributes) bg.setAttribute(name, geo.attributes[name]);
+        bg.morphAttributes = geo.morphAttributes; bg.morphTargetsRelative = geo.morphTargetsRelative; bg.userData = geo.userData;
+        bg.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(keep) : new Uint16Array(keep), 1));
+        if (!geo.boundingSphere) geo.computeBoundingSphere(); if (!geo.boundingBox) geo.computeBoundingBox();
+        bg.boundingSphere = geo.boundingSphere; bg.boundingBox = geo.boundingBox; eg.boundingSphere = geo.boundingSphere; eg.boundingBox = geo.boundingBox;
+        EYEBASE.set(bg, geo); EYESPLIT.set(bg, null);
+        res = { body: bg, eyes: eg };
+      }
+    }
+  } catch (e) { res = null; }
+  EYESPLIT.set(geo, res); return res;
+}
+function eyeMat(map) {
+  const k = map ? map.uuid : '-'; if (EYEMAT.has(k)) return EYEMAT.get(k);
+  const m = PHONE ? new THREE.MeshStandardMaterial({ map, roughness: 0.1, metalness: 0, envMapIntensity: 1.2 })
+    : new THREE.MeshPhysicalMaterial({ map, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.2 });
+  m.name = 'EyeWet';
+  // the glint: a tiny hot catch-light, fixed to the view (as a window's reflection is), only on the dark iris
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{ float gL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+      float gG = pow(max(dot(normalize(normal), normalize(vec3(-0.38, 0.5, 0.78))), 0.0), 900.0) * (1.0 - smoothstep(0.25, 0.55, gL));
+      outgoingLight += vec3(1.6, 1.55, 1.45) * gG; }
+    #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'eyeWet' + (PHONE ? 'm' : '');
+  EYEMAT.set(k, m); return m;
+}
+function eyesOn(s, body) {
+  if (s.eyes && s.eyes.parent === body.parent) return;
+  if (s.eyes) s.eyes.removeFromParent();
+  const base = EYEBASE.get(body.geometry) || body.geometry, sp = eyeSplit(base, body.skeleton); if (!sp) return;
+  const map = (body.material && body.material.map) || (body.userData.hairSrc && body.userData.hairSrc.map) || null;
+  body.geometry = sp.body;
+  const e = new THREE.SkinnedMesh(sp.eyes, eyeMat(map));
+  e.name = 'Eyes'; e.userData.lkAcc = true; e.userData.lkSlot = 'eye'; e.userData.noShadow = true; e.userData.eyes = true;   // (looks.js leaves it be; zombies.js gives the dead their own eyes)
+  e.castShadow = false; e.receiveShadow = false;
+  body.parent.add(e); e.position.copy(body.position); e.quaternion.copy(body.quaternion); e.scale.copy(body.scale);
+  e.bind(body.skeleton, body.bindMatrix);
+  e.boundingSphere = body.boundingSphere; e.frustumCulled = body.frustumCulled;
+  s.eyes = e;
 }
 export function removeHair(s) {
   if (!s.hair) return;
@@ -511,6 +604,7 @@ const skinW = (hue, sat, lum, r, g, b) => (r >= g && g >= b ? 1 : 0) * smooth(0.
 // where things are in the texture, by the triangles that use it: the top (carried by the spine: not the hips, that's
 // the waistband), the head (never dyed as clothes), and round the eyes (painted dark where the sunglasses sat)
 function masks(geo, skel, sz) {
+  geo = EYEBASE.get(geo) || geo;   // [extra] the eyeless copy measures as the body it came from
   if (TORSO.has(geo)) return TORSO.get(geo);
   const ua = geo.attributes.uv, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, pa = geo.attributes.position, ix = geo.index;
   const sp = new Set(skel.bones.map((b, i) => /Spine\d?$|Shoulder$/.test(b.name) ? i : -1).filter(i => i >= 0)), hi = boneIdx(skel, /Head$/), M = skel.boneInverses[hi], p = V();

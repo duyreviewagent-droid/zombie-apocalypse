@@ -26,9 +26,9 @@ export const DEV = { touch, iOS, iPadOS, android, phone, tablet, lowMem, lowPowe
 // the quality profile. null on desktop (the desktop path in main.js stays exactly as it was).
 export const PROFILE = !DEV.mobile ? null : {
   // render resolution (CSS px × this). Phones are 3× screens: 1.5 is plenty under the film grain.
-  prStart: 1,
+  prStart: phone ? 1.25 : 1,   // [extra] phones start sharper
   prCap: Math.min(devicePixelRatio || 1, phone ? 1.5 : 1.25),   // [fix100] phones: 3x screens, 1.5 keeps edges crisp
-  prMin: phone ? 0.85 : 1,
+  prMin: 1,   // [extra] never below 1x CSS px (0.85 was visibly soft)
   overlayDpr: Math.min(devicePixelRatio || 1, 2),                  // the 2D crosshair / bubbles canvas
   shadow: phone || lowMem ? 1024 : 1024,                            // sun shadow map (desktop: 2048-4096)
   shadowMin: 512,
@@ -106,7 +106,7 @@ export function makeGovernor({ renderer, resize, world, getBloom }) {
       root.traverse(o => { if (!o.isMesh || !o.castShadow || o.isSkinnedMesh || o.userData.shadowProxy || !o.geometry) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const r = g.boundingSphere ? g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() : 9;
         if (r < (o.isInstancedMesh ? 0.6 : 1.2)) { o.castShadow = false; n++; } });
       return n ? 'small shadows off (' + n + ')' : null; },
-    () => { const s = sun(), root = s && s.parent; if (!root || S.torchOff) return null; S.torchOff = true; let n = 0; root.traverse(o => { if (o.isSpotLight && o.castShadow) { o.castShadow = false; n++; } }); return n ? 'torch shadow off' : null; },
+    () => { const s = sun(), root = s && s.parent; if (!root || S.torchOff) return null; S.torchOff = true; let n = 0; root.traverse(o => { if (o.isSpotLight && o.castShadow) { o.castShadow = false; o.distance = Math.min(o.distance || 12, 12); o.decay = 2; n++; } }); return n ? 'torch shadow off' : null; },
   ];
   function stepDown() {
     // sharpness first while it's still high; then the rest in order; then sharpness again down to the floor
@@ -114,9 +114,11 @@ export function makeGovernor({ renderer, resize, world, getBloom }) {
     for (const i of order) { const r = DOWN[i](); if (r) { S.level++; S.events.push('-' + r); return true; } }
     return false;
   }
+  // [extra] one jump straight to the cap (each resize is a hitch: do it once, not in +0.1 steps), never mid-tutorial / cinematic
+  const busy = () => { const t = document.getElementById('tut'); return !!((t && t.classList.contains('show')) || (C.G && C.G.heliCine)); };
   function stepUp() {
     const pr = renderer.getPixelRatio();
-    if (pr + 0.1 <= P.prCap) { renderer.setPixelRatio(Math.min(P.prCap, pr + 0.1)); resize(); S.events.push('+pixel ratio ' + renderer.getPixelRatio().toFixed(2)); return; }
+    if (pr + 0.05 < P.prCap) { renderer.setPixelRatio(P.prCap); resize(); S.events.push('+pixel ratio ' + P.prCap.toFixed(2)); return; }
   }
   S.tick = (dt, active) => {
     // shadows on a budget: the sun's map only re-renders every Nth frame
@@ -128,7 +130,7 @@ export function makeGovernor({ renderer, resize, world, getBloom }) {
     if (t < 1) return;
     const fps = n / acc; S.fps = fps; acc = n = t = 0;
     if (fps < 28) { bad++; good = 0; if (bad >= 3) { bad = 0; stepDown(); } }
-    else if (fps > 50) { good++; bad = 0; if (good >= 8) { good = 0; stepUp(); } }
+    else if (fps > 50) { good++; bad = 0; if (good >= 8 && !busy()) { good = 0; stepUp(); }   /* [extra] busy */ }
     else { bad = Math.max(0, bad - 1); good = 0; }
   };
   return S;

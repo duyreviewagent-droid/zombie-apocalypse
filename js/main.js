@@ -93,11 +93,12 @@ const FilmShader = {
     void main(){
       vec2 c = vUv - 0.5; float r2 = dot(c,c);
       vec2 wob = sick > 0.4 ? vec2(sin(vUv.y * 9.0 + time * 1.3), cos(vUv.x * 7.0 + time)) * 0.0025 * (sick - 0.4) : vec2(0.0);
-      vec2 off = c * r2 * (0.006 + hurt * 0.02);
       vec2 uv = vUv + wob;
-      vec3 col = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
+      vec3 col = texture2D(tDiffuse, uv).rgb;
+      if (hurt > 0.001) { vec2 off = c * r2 * hurt * 0.02; col.r = texture2D(tDiffuse, uv + off).r; col.b = texture2D(tDiffuse, uv - off).b; }   // [extra] colour fringes only when hurt
+      col = clamp(col, 0.0, 64.0); if (col.r != col.r || col.g != col.g || col.b != col.b) col = vec3(0.0);   // [extra] one bad (NaN / inf) pixel can't spread black through bloom or blow out white
       float l = dot(col, vec3(0.3, 0.59, 0.11));
-      col = mix(col, vec3(l), clamp(0.22 * (1.0 - life) + desat + hurt * 0.4, 0.0, 1.0));   // the world has lost its colour (not yet, that morning)
+      col = mix(col, vec3(l), clamp(0.12 * (1.0 - life) + desat + hurt * 0.4, 0.0, 1.0));   // the world has lost its colour (not yet, that morning)
       col = mix(col, col * vec3(0.94, 1.02, 0.98), 0.6 * (1.0 - life));            // cold, a little green
       col *= mix(vec3(1.0), vec3(1.05, 1.01, 0.93), life * 0.6);                   // ...the warm light of the Saturday before
       col = mix(col, col * vec3(0.8, 0.9, 1.15), night * 0.5);                    // blue at night
@@ -143,19 +144,22 @@ function buildComposer() {
   renderer.setPixelRatio(pr);
   // MSAA only on Ultra (it's the most expensive thing per pixel); Medium / High get FXAA instead
   const useAO = q >= 2 && !Q.has('noao');   // [fix100]
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q >= 3 && pr < 1.5 && !Q.has('nomsaa') ? 4 : 0, depthTexture: useAO ? new THREE.DepthTexture(1, 1) : null });   // [fix100] the scene pass's own depth feeds the AO (each of the composer's two targets gets its own copy)
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q >= 3 && pr < 1.5 && !Q.has('nomsaa') ? 4 : 0, depthTexture: new THREE.DepthTexture(1, 1) });   // [extra] always: the heat haze reads it too (no lazy re-allocation at noon)   // [fix100] the scene pass's own depth feeds the AO
   composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.renderTarget2.depthTexture = new THREE.DepthTexture(1, 1);   // [extra-i] rt.clone() shares the depth texture's Source (one GL texture on both targets): give target 2 its own
+  const sceneDepth = rt.depthTexture;   // [extra]
+  { const rp = new RenderPass(scene, camera), r0 = rp.render.bind(rp); rp.render = (rd, wb, rb, ...a) => { composer.sceneRT = rb; return r0(rd, wb, rb, ...a); }; composer.addPass(rp); }   // [extra] remember which buffer holds this frame's scene depth (the composer swaps them)
   aoPass = null;
-  if (useAO) {   // [fix100] ambient occlusion: full resolution on Ultra, half (8 samples) on High
+  if (useAO && sceneDepth) {   // [fix100] ambient occlusion: full resolution on Ultra, half (8 samples) on High
     const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
     if (q < 3) { const ss = ao.setSize.bind(ao); ao.setSize = (w, h) => ss(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2))); ao.setSize(innerWidth, innerHeight); }
-    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.6, thickness: 1.4, scale: 1.15, samples: q >= 3 ? 16 : 8 });   // [render] a wider reach: corners, eaves, under cars and furniture sit in their own soft shade
+    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: q >= 3 ? 1.6 : 1.2, thickness: 1.4, scale: 1.15, samples: q >= 3 ? 16 : 8 });   // [render] a wider reach: corners, eaves, under cars and furniture sit in their own soft shade
     // [fix100] no second scene draw for normals: GTAO reads the depth the RenderPass just wrote (normals rebuilt from depth)
     ao._renderGBuffer = false; ao.normalTexture = null;
     for (const m of [ao.gtaoMaterial, ao.pdMaterial]) { m.defines.NORMAL_VECTOR_TYPE = 0; m.defines.DEPTH_SWIZZLING = 'x'; m.uniforms.tNormal.value = null; m.needsUpdate = true; }
-    { const r0 = ao.render.bind(ao); ao.render = (rd, wb, rb, ...a) => { const d = rb && rb.depthTexture; if (d) { ao.gtaoMaterial.uniforms.tDepth.value = d; ao.pdMaterial.uniforms.tDepth.value = d; } return r0(rd, wb, rb, ...a); }; }
-    ao.blendIntensity = 0.95; composer.addPass(ao); aoPass = ao;
+    ao.gtaoMaterial.fragmentShader = ao.gtaoMaterial.fragmentShader.replace('ao = pow(ao, scale);', 'ao = pow(ao, scale); ao = mix(ao, 1., smoothstep(32., 44., -viewPos.z));');   // [extra] fade AO out past ~40 m (no dark smudges on far hills / dunes)
+    { const r0 = ao.render.bind(ao); ao.render = (rd, wb, rb, ...a) => { const d = (composer.sceneRT && composer.sceneRT.depthTexture) || sceneDepth; ao.gtaoMaterial.uniforms.tDepth.value = d; ao.pdMaterial.uniforms.tDepth.value = d; return r0(rd, wb, rb, ...a); }; }   // [extra] always the scene's depth
+    ao.blendIntensity = q >= 3 ? 0.95 : 0.7; composer.addPass(ao); aoPass = ao;
   }
   bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.5, 0.92); composer.addPass(bloomPass);   // [fix100] a higher threshold: lamp and tower halos glow, they don't wash out the screen
   composer.addPass(new OutputPass());
@@ -168,7 +172,7 @@ function buildComposer() {
 // that the governor (mobile.js) nudges up or down to hold the frame rate
 function buildComposerMobile() {
   if (composer) { try { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); for (const p of composer.passes) p.dispose && p.dispose(); } catch { } }
-  const q = save.quality, pr = Math.max(MOB.prMin, Math.min(MOB.prCap, MOB.prStart * [0.8, 0.9, 1, 1.1][clamp(q | 0, 0, 3)]));
+  const q = save.quality, pr = Math.max(MOB.prMin, Math.min(MOB.prCap, MOB.prStart * [0.85, 1, 1.1, 1.2][clamp(q | 0, 0, 3)]));
   renderer.setPixelRatio(pr);
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 0 });
   composer = new EffectComposer(renderer, rt);
@@ -200,6 +204,7 @@ fx.onBlood = (p, d, amt) => { if (Math.random() < 0.6 * amt) { const k = 0.4 + M
 // your flashlight
 const torch = new THREE.SpotLight(0xfff0dc, 0, 30, 0.42, 0.5, 1.5);
 torch.castShadow = !(MOB && DEV.lowPower); torch.shadow.mapSize.set(MOB ? 512 : 1024, MOB ? 512 : 1024); torch.shadow.bias = -0.0005; torch.shadow.camera.near = 0.2;
+if (!torch.castShadow) { torch.distance = 12; torch.decay = 2; }   // [extra] no shadow map: a short reach, so it doesn't light rooms through walls
 scene.add(torch, torch.target);
 // a small black flashlight on the vest (rebuilt onto each new body)
 const torchBodyM = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.45, metalness: 0.6 });
@@ -282,7 +287,8 @@ const loadGLB = (name, n = 4) => new Promise((res, rej) => loader.load(`models/$
 const tick = () => new Promise(r => setTimeout(r, 0));
 // [mapz] bigger maps, more of the dead: Maple ×2, Arroyo Seco ×3, Blackwater ×3, Rio Verde ×4, the stadium ×6 (the user's numbers).
 // The pool of bodies grows with it, capped so the game stays playable (desktop 120 bodies, phones/tablets fewer).
-const MAPZ = { maple: 2, desert: 3, prison: 3, jungle: 4, stadium: 6 }[MAP_ID] || 1;
+const MAPZ = { maple: 2, desert: 3, prison: 3, jungle: 4, stadium: 3.5 }[MAP_ID] || 1;   // [extra] stadium was 6: a wall of bodies
+const WANTCAP = Math.round(({ stadium: 60, jungle: 75 }[MAP_ID] || 999) * (MOB ? MOB.poolScale : 1));   // [extra] the most awake at once, by map
 const ZOMBIES = Q.has('zn') ? +Q.get('zn') : MOB ? Math.min(Math.round(34 * MOB.poolScale * MAPZ), Math.round(70 * MOB.poolScale)) : Math.min(34 * MAPZ, 120);
 let TIPS = ['Only the head kills for sure.', 'Gunshots bring the whole street.', 'Close a door behind you. They\'ll have to beat it down.', 'At night they can barely see you — unless your flashlight is on.', 'Rain covers the sound of your footsteps.', 'Grabbed? Mash Space before it bites.', 'A thrown bottle draws them away.', 'Bandage a cut before you bleed out.', 'The big ones don\'t stagger. Don\'t trade blows.', 'Crouch to move quietly.'];
 let tipI = 0; const tipTimer = setInterval(() => { const e = $('loadtip'); if (!e) return; e.style.opacity = 0; setTimeout(() => { e.textContent = TIPS[tipI++ % TIPS.length]; e.style.opacity = 1; }, 600); }, 3200);
@@ -2611,6 +2617,7 @@ function separate() {
   sepHash.clear(); const moved = new Set(), rad = u => (u.zombie ? 0.38 : 0.3) * (u.sizeK || 1);   // [fix100] a zombie's shoulders: 0.38 each
   const key = (cx, cz) => (cx + 2048) * 4096 + (cz + 2048);
   for (let i = 0; i < list.length; i++) { const p = list[i].s.pos, k = key(Math.floor(p.x / 2), Math.floor(p.z / 2)); let b = sepHash.get(k); if (!b) sepHash.set(k, b = []); b.push(i); }
+  for (let pass = 0; pass < (MOB ? 1 : 2); pass++)   // [extra] two passes on desktop: a packed crowd settles instead of jittering
   for (let i = 0; i < list.length; i++) {
     const a = list[i].s.pos, cx = Math.floor(a.x / 2), cz = Math.floor(a.z / 2);
     for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
@@ -2623,6 +2630,18 @@ function separate() {
           const wa = (list[i] === P ? 0.35 : 1) * (list[i].massK || 1), wb = (list[j] === P ? 0.35 : 1) * (list[j].massK || 1);   // [boss] massK: the big ones barely budge   // a crowd pushes you, you push it less
           a.x -= dx * p * wa; a.z -= dz * p * wa; b.x += dx * p * wb; b.z += dz * p * wb; moved.add(list[i]); moved.add(list[j]);
         }
+      }
+    }
+  }
+  // [extra] attack slots: only the ~5 nearest get to claw at you; the rest hold a 1.6-2.4 m ring (eased out, no pop)
+  if (P.alive && !G.vault && !G.inAmb) {
+    const pp = P.s.pos, ring = [];
+    for (const u of list) if (u.zombie && !u.heavy && !u.giant && !u.crawl) { const d = Math.hypot(u.s.pos.x - pp.x, u.s.pos.z - pp.z); if (d < 1.6 && Math.abs((u.s.pos.y || 0) - (pp.y || 0)) < 1.2) ring.push([d, u]); }
+    if (ring.length > 5) {
+      ring.sort((a, b) => a[0] - b[0]);
+      for (let i = 5; i < ring.length; i++) {
+        const [d, u] = ring[i], R = 1.6 + ((u.id ?? i) * 0.618 % 1) * 0.8, k = d > 1e-3 ? Math.min(0.09, R - d) / d : 0;
+        if (k > 0) { u.s.pos.x += (u.s.pos.x - pp.x) * k; u.s.pos.z += (u.s.pos.z - pp.z) * k; moved.add(u); }
       }
     }
   }
@@ -2647,8 +2666,8 @@ const sepV = V();
 function populate(dt, initial = false) {
   G.popT = (G.popT || 0) - dt; if (G.popT > 0 && !initial) return; G.popT = 1.2;
   const night = world.night > 0.5;
-  const ramp = G.phase === 'outbreak' ? clamp(0.3 + (G.t - G.obT) / (HOUR * 2.2), 0.3, 1) : 0;
-  const want = Math.max(1, Math.min(Z.pool.length - 4, Math.round(((night ? 26 : 12) + (G.day - 1) * 3 + (initial ? 4 : 0)) * DIFF.count * MAPZ * ramp * (1 + 0.4 * (MP.playerCount() - 1)))));   // MP: more players, more of them   // the night is when they come out
+  const ramp = G.phase === 'outbreak' ? clamp(0.3 + (G.t - G.obT) / (HOUR * 2.2 * (MAPZ >= 3 ? 1.7 : 1)), 0.3, 1) : 0;   // [extra] big maps fill up slower
+  const want = Math.max(1, Math.min(Z.pool.length - 4, WANTCAP, Math.round(((night ? 26 : 12) + (G.day - 1) * 3 + (initial ? 4 : 0)) * DIFF.count * MAPZ * ramp * (1 + 0.4 * (MP.playerCount() - 1)))));   // MP: more players, more of them   // the night is when they come out
   // put far-away ones back to sleep (not the ones after you, not Dale)
   for (const u of [...Z.list]) {
     const d = MP.on() ? MP.nearDist(u.s.pos, P) : u.s.pos.distanceTo(P.s.pos);   // MP: near anybody
@@ -2659,7 +2678,7 @@ function populate(dt, initial = false) {
   let n = Math.min(initial ? want : Math.max(2, Math.ceil(2 * DIFF.count)), want - alive);
   // they come in small groups, spread round the town (bigger groups the harder it is), never all in one place
   const [g0, g1] = GROUP[save.diff] || GROUP.medium;
-  let left = n;
+  let left = n, hunters = 0;   // [extra] at most ~12 new ones per tick come straight for you; the rest wander
   for (let tries = 0; left > 0 && tries < 8; tries++) {
     const spot = groupSpot(initial); if (!spot) break;
     const size = Math.min(left, g0 + Math.floor(Math.random() * (g1 - g0 + 1)));
@@ -2675,7 +2694,7 @@ function populate(dt, initial = false) {
       wake(u, x, z, { yaw: heading + rnd(-0.6, 0.6), big: Math.random() < DIFF.big, runner: night && Math.random() < (0.26 + G.day * 0.05) * (DIFF.runners ?? 1), state, indoor: spot.indoor, lying: !spot.indoor && Math.random() < 0.12 });
       u.z.wander = rnd(-0.4, 0.4); u.group = spot;
       if (!initial && night && k === 0 && Math.random() < 0.65) spot.hunt = P.s.pos.clone().add(V(rnd(-15, 15), 0, rnd(-15, 15)));
-      if (spot.hunt) { u.z.state = 'investigate'; u.z.goal = spot.hunt.clone().add(V(rnd(-2, 2), 0, rnd(-2, 2))); u.z.t = 30; }
+      if (spot.hunt && hunters++ < 12) { u.z.state = 'investigate'; u.z.goal = spot.hunt.clone().add(V(rnd(-2, 2), 0, rnd(-2, 2))); u.z.t = 30; }
       left--;
     }
   }
@@ -2940,7 +2959,7 @@ async function newGame(restore = null) {
     bigText(String(STORY.title || mapName()).toUpperCase(), `${String(STORY.subtitle || 'a normal day').toUpperCase()} · ${D.name}`, 4);
     const il = Array.isArray(STORY.intro) ? STORY.intro : [];
     if (il[1]) later(() => { if (G.phase === 'calm') think(il[1], 4.5); }, 2.5);
-    if (Q.has('skipcalm')) later(() => { G.hour = Math.max(G.hour, obHour()); startMapNews(); endMapNews(true); }, 0.1);
+    if (Q.has('skipcalm')) later(() => { G.hour = Math.max(G.hour, obHour()); startMapNews(); endMapNews(true, true); }, 0.1);   // [extra] quiet
     return;
   }
   bigText('SATURDAY', `A NORMAL DAY · ${D.name}`, 4);

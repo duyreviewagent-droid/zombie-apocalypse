@@ -1695,9 +1695,9 @@ function body(u, dt) {
   addTurn(B.Spine2, bL, -br); addTurn(B.Neck, bL, br * 0.6);
   if (B.LeftShoulder) { addTurn(B.LeftShoulder, bF, -br * 0.8); addTurn(B.RightShoulder, bF, br * 0.8); }
   // standing: the weight goes from one foot to the other
-  if (still && free > 0.5) { const sw = Math.sin(C.t * (0.35 + p.nervous * 0.3) + H.sw); addTurn(B.Hips, bF, 0.03 * sw * free); addTurn(B.Spine, bF, -0.035 * sw * free); }
+  if (still && free > 0.5) { const sw = Math.sin(C.t * (0.35 + p.nervous * 0.3) + H.sw); const hA = 0.03 * sw * free; addTurn(B.Hips, bF, hA); addTurn(B.LeftUpLeg, bF, -hA); addTurn(B.RightUpLeg, bF, -hA); addTurn(B.Spine, bF, -0.035 * sw * free); }   // [extra] legs counter-turned: the feet stay planted
   // hurt: one leg drags, the body dips over it
-  if (u.hp < 55 && S.speed > 0.3) { const ph = Math.sin(S.phase * Math.PI * 2), sd = u.pers.wound; addTurn(B.Hips, bF, 0.07 * ph * sd * free); addTurn(B.Spine1, bF, -0.06 * ph * sd * free); }
+  if (u.hp < 55 && S.speed > 0.3) { const ph = Math.sin(S.phase * Math.PI * 2), sd = u.pers.wound; const hA = 0.07 * ph * sd * free; addTurn(B.Hips, bF, hA); addTurn(B.LeftUpLeg, bF, -hA); addTurn(B.RightUpLeg, bF, -hA); addTurn(B.Spine1, bF, -0.06 * ph * sd * free); }   // [extra] no foot slide
   // scared: shoulders up, a hunch, hands that won't keep still
   if (H.fear > 0.3 && free > 0.5) {
     const f = (H.fear - 0.3) / 0.7;
@@ -1805,6 +1805,13 @@ export function peopleStep(dt, focus) {
     }
     const ox = S.pos.x, oz = S.pos.z;
     S.update(ddt, cmd);
+    if (S.speed > 0.2 && C.npcs && !u.sitting) for (const v of C.npcs) {   // [extra] two people on the move never walk through each other
+      if (v === u || !v.s || v.gone || !v.alive || v.sitting || v.st === 'down' || !(v.s.speed > 0.2)) continue;
+      const ox = S.pos.x - v.s.pos.x, oz = S.pos.z - v.s.pos.z; if (Math.abs(ox) > 0.55 || Math.abs(oz) > 0.55) continue;
+      const od = Math.hypot(ox, oz); if (od >= 0.55) continue;
+      const k = (0.55 - od) * 0.5 / (od || 1), nx = od > 1e-3 ? ox : Math.sin(u.i || 1), nz = od > 1e-3 ? oz : Math.cos(u.i || 1);
+      S.pos.x += nx * k; S.pos.z += nz * k; v.s.pos.x -= nx * k; v.s.pos.z -= nz * k;   // [extra]
+    }
     wounds(u, ddt);
     W.collide(S.pos, 0.3);
     // pushed somewhere nobody can stand (into a wall, through a fence): back to the last good spot, and a new route
@@ -1851,7 +1858,7 @@ function steer(u, gx, gz, speed, cmd, dt = 1 / 60) {
   // somebody in the way, coming at you: keep to the right and pass them (not shove through)
   const fx = Math.sin(cmd.move), fz = Math.cos(cmd.move), P = X.P(), x = S.pos.x, z = S.pos.z;
   let dodge = 0;
-  const ahead = (v) => { if (v === u || !v.s) return false; const ox = v.s.pos.x - x, oz = v.s.pos.z - z; if (Math.abs(ox) > 1.6 || Math.abs(oz) > 1.6) return false; const od = Math.hypot(ox, oz); if (od > 1.6 || od < 1e-3 || (ox * fx + oz * fz) / od < 0.7) return false; dodge = -0.5 * clamp((1.9 - od) / 0.8, 0.4, 1); return true; };
+  const ahead = (v) => { if (v === u || !v.s) return false; const ox = v.s.pos.x - x, oz = v.s.pos.z - z; if (Math.abs(ox) > 1.6 || Math.abs(oz) > 1.6) return false; const od = Math.hypot(ox, oz); if (od > 1.6 || od < 1e-3 || (ox * fx + oz * fz) / od < 0.3) return false; dodge = -0.5 * clamp((1.9 - od) / 0.8, 0.4, 1); return true; };
   if (C.npcs) for (const v of C.npcs) if (ahead(v)) break;
   if (!dodge && P && P.alive) ahead(P);
   // one of the dead in the way: give it a wide berth, to whichever side it isn't
@@ -2036,6 +2043,10 @@ function think(u, dt, P, W) {
   if (u.role === 'bro' && (u.called || u.left || PPL.phase !== 'calm')) return brother(u, dt, P, W, cmd, pd);
   if (u.kneelAt) kneelSoft(u, dt);   // [fix100]
   // ---------------- a normal Saturday ----------------
+  if (PPL.phase === 'calm' && ['walk', 'chat', 'eat', 'stand', 'kneel', 'grill', 'queue'].includes(u.st) && !u.doomed && u.role !== 'bro' && !scripted(u) && zNear(u, 8)) {   // [extra] one of the dead, right there on a calm day: they run
+    const zq = nearestZombie(u, 8);
+    if (zq && (zq.d < 5 || W.los(tmp.set(S.pos.x, 1.5, S.pos.z), V(zq.z.s.pos.x, 1.5, zq.z.s.pos.z)))) { if (S.act && !u.trip) S.stopAct(0.2); u.st = 'flee'; u.t = 0; u.threat = zq.z; u.path = null; u.errand = null; u.enter = null; if (!u.bubble) u.say(PANIC, 2); if (Math.random() < 0.5) scream(u, 1); }   // [extra]
+  }
   if (PPL.phase === 'calm' && ['walk', 'chat', 'eat', 'stand', 'kneel', 'grill', 'queue'].includes(u.st)) {
     // say hello as you go past
     u.greetT -= dt;

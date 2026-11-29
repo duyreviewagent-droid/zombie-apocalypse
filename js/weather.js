@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { tier } from './tex.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';   // [extra-i]
 
 // how soaked people out in the rain are, 0..1 (people.js / zombies.js: lower skin & cloth roughness by 0.3 * wetK.value)
 export const wetK = { value: 0 };
@@ -166,10 +167,31 @@ const HAZE = {
     }`,
 };
 class HazePass extends ShaderPass {
+  // [extra-i] the haze draws into its own private colour target (no depth attached), then that is copied back. The depth it
+  // samples is attached to the composer's targets, so drawing straight into one of them was a WebGL feedback loop
+  // (INVALID_OPERATION every frame, black screen at desert noon).
   render(renderer, writeBuffer, readBuffer, dt, mask) {
-    this.uniforms.tDepth.value = readBuffer.depthTexture || null;
-    super.render(renderer, writeBuffer, readBuffer, dt, mask);
+    const comp = this.comp, srt = comp && comp.sceneRT;   // [extra] the RenderPass's own target (after AO the read buffer's depth is just cleared)
+    this.uniforms.tDepth.value = (srt && srt.depthTexture) || readBuffer.depthTexture || null;
+    if (!this.uniforms.tDepth.value) { this.uniforms.k.value = 0; }   // [extra] no depth: no warp (never sample a missing texture)
+    const w = readBuffer.width, h = readBuffer.height;
+    if (!this.priv) this.priv = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+    else if (this.priv.width !== w || this.priv.height !== h) this.priv.setSize(w, h);
+    if (!this.cq) {
+      this.cmat = new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }' });
+      this.cq = new FullScreenQuad(this.cmat);
+    }
+    this.uniforms.tDiffuse.value = readBuffer.texture;
+    this.fsQuad.material = this.material;
+    renderer.setRenderTarget(this.priv); renderer.clear(); this.fsQuad.render(renderer);
+    this.cmat.uniforms.t.value = this.priv.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    if (!this.renderToScreen && this.clear) renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
+    this.cq.render(renderer);
   }
+  dispose() { super.dispose(); this.priv && this.priv.dispose(); this.cmat && this.cmat.dispose(); this.cq && this.cq.dispose(); }
 }
 
 // [sky] rain far off: two soft walls of falling streaks round the camera (18 m and 42 m out), so the street fades into
@@ -216,6 +238,7 @@ const quadGeo = (inst, attrName, arr, extraKind = false) => {
   g.instanceCount = inst;
   return [g, a];
 };
+const HAZE_OFF = { off: true };   // [extra-i]
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export function makeRain(scene, N = 9000) {
@@ -443,15 +466,24 @@ export function makeRain(scene, N = 9000) {
       // heat haze
       const comp = za && za.composer;
       if (comp && !LOW && (hk > 0.01 || haze)) {
-        if (!haze || hazeComposer !== comp) {
+        if (haze !== HAZE_OFF && (!haze || hazeComposer !== comp)) {   // [extra-i] HAZE_OFF: it broke once, never again
           hazeComposer = comp; haze = null;
           try {
-            // the scene depth, kept with each of the composer's buffers (re-allocated on the next render)
-            for (const rt of [comp.renderTarget1, comp.renderTarget2]) if (rt && !rt.depthTexture) { rt.depthTexture = new THREE.DepthTexture(1, 1); rt.dispose(); }
-            haze = new HazePass(HAZE); comp.insertPass(haze, Math.min(1, comp.passes.length));
+            // [extra] the composer is built with scene depth (main.js buildComposer); the haze goes right after the AO pass
+            if (comp.renderTarget1 && comp.renderTarget1.depthTexture) {
+              haze = new HazePass(HAZE); haze.comp = comp;
+              const ai = comp.passes.findIndex(p => p.gtaoMaterial || (p.constructor && p.constructor.name === 'GTAOPass'));
+              comp.insertPass(haze, ai >= 0 ? ai + 1 : Math.min(1, comp.passes.length));
+            }
           } catch (e) { haze = null; }
         }
-        if (haze) {
+        if (haze && haze !== HAZE_OFF && haze.enabled && (haze.chk = (haze.chk || 0) + 1) <= 4 && haze.chk >= 2) {   // [extra-i] safety net
+          try {
+            const gl = (comp.renderer || za.renderer).getContext();
+            if (gl.getError() === 1282) { comp.removePass(haze); haze.dispose(); haze = HAZE_OFF; R.hazeOff = true; }
+          } catch (e) { }
+        }
+        if (haze && haze !== HAZE_OFF) {
           haze.enabled = hk > 0.01;
           if (haze.enabled) {
             const camO = za.camera;

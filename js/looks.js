@@ -392,9 +392,16 @@ function poreTex() {
   PORES = new THREE.CanvasTexture(cv); PORES.wrapS = PORES.wrapT = THREE.RepeatWrapping; PORES.colorSpace = THREE.NoColorSpace; PORES.repeat.set(14, 14);
   return PORES;
 }
-const SKIN_GLSL = `{ float sl = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-    float sw = smoothstep(0.004, 0.05, sl) * (1.0 - smoothstep(0.1, 0.5, sl));
-    outgoingLight *= mix(vec3(1.0), vec3(1.16, 0.95, 0.86), sw * 0.75); }
+// [extra] the warm scatter sits on the light/shadow terminator (by N.L, not by how dark a pixel is), and gently — ears no longer go salmon
+const SKIN_GLSL = `{ float sw;
+  #if NUM_DIR_LIGHTS > 0
+    float ndl = dot(normal, directionalLights[0].direction);
+    sw = smoothstep(-0.2, 0.05, ndl) * (1.0 - smoothstep(0.05, 0.4, ndl));
+  #else
+    float sl = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+    sw = smoothstep(0.004, 0.05, sl) * (1.0 - smoothstep(0.1, 0.5, sl));
+  #endif
+    outgoingLight *= mix(vec3(1.0), vec3(1.08, 0.97, 0.92), sw * 0.75); }
   #include <opaque_fragment>`;
 function skinUp(m, face) {
   m.roughness = face ? 0.6 : 0.66;
@@ -422,12 +429,12 @@ function hatGeo(F, kind, over) {
     const brim = new THREE.CylinderGeometry(1, 1, 0.012 * H, 18, 1, false, -Math.PI / 2, Math.PI);
     brim.scale(F.sx * s * 0.9, 1, F.sz * 0.75); brim.rotateX(0.12); brim.translate(0, base + 0.01 * H, F.cz + F.sz * s * 0.55);
     const btn = new THREE.SphereGeometry(0.018 * H, 6, 4); btn.translate(0, F.top + (F.top - base) * 0.06, F.cz);
-    return mergeGeometries([dome, brim, btn].map(g => g.toNonIndexed()));
+    return mergeGeometries([dome, brim, btn].map(g => (g.index ? g.toNonIndexed() : g)));
   }
   if (kind === 'beanie') {
     const base = F.eye.y + 0.2 * F.d, dome = skullGeo(F, s + 0.03, base, 1.16);
     const band = new THREE.TorusGeometry(1, 0.045, 6, 24); band.rotateX(Math.PI / 2); band.scale(F.sx * (s + 0.05), H * 1.0, F.sz * (s + 0.05)); band.translate(0, base + 0.03 * H, F.cz - F.sz * 0.03);
-    return mergeGeometries([dome, band].map(g => g.toNonIndexed()));
+    return mergeGeometries([dome, band].map(g => (g.index ? g.toNonIndexed() : g)));
   }
   return null;
 }
@@ -440,7 +447,7 @@ function glassesGeo(F, kind, ears) {
       ring.translate(sx * F.eyeX, y, z); parts.push(ring);
       if (kind === 'sun') { const lens = new THREE.CircleGeometry(r * 0.98, 18); lens.translate(sx * F.eyeX, y, z - t * 0.2); const back = lens.clone().rotateY(Math.PI); back.translate(2 * sx * F.eyeX, 0, 2 * (z - t * 0.2)); parts.push(lens, back); }
       // the arm back to the ear
-      const ear = F.widthAt(y, F.d * 0.12), x0 = sx * (F.eyeX + r * 1.05), x1 = sx * (Math.abs(ear.x) + t * 1.5), z1 = Math.min(ear.z, F.cz);
+      const ear = F.widthAt(y, F.d * 0.12), x0 = sx * (F.eyeX + r * 1.05), x1 = sx * Math.abs(ear.x) * 0.98, z1 = Math.min(ear.z, F.cz);   // [extra] arm ends at the ear (x = ear.x*0.98), not past it
       const len = Math.hypot(x1 - x0, z1 - z), arm = new THREE.BoxGeometry(t * 1.4, t * 2.2, len);
       arm.rotateY(Math.atan2(x1 - x0, z1 - z)); arm.translate((x0 + x1) / 2, y + r * 0.25, (z + z1) / 2); parts.push(arm);
     }
@@ -517,7 +524,7 @@ export function applyLook(s, L, { zombie = false } = {}) {
     if (hg) accMesh(s, hg, shellMat(hairHex), 'LookHairShell', 'hair', false);
     // [fix100] the beard: its own mesh, a shade darker than the hair (as beards are), casting its own shadow
     const bg = L.facial !== 'none' && geoFor(K, 'beard:' + L.facial, () => { const b = facialGeo(F, L.facial); return b && b.index && b.index.count ? b : null; });
-    if (bg) accMesh(s, bg, shellMat(darker(hairHex, L.facial === 'stubble' ? 0.7 : 0.8)), 'LookBeard', 'hair', L.facial !== 'stubble');
+    if (bg) accMesh(s, bg, shellMat(darker(hairHex, 0.9)), 'LookBeard', 'hair', L.facial !== 'stubble');   // [extra] a beard a shade darker, not near-black
     // a hat
     if (L.hat === 'cowboy') { const d = donor(/Wolf3D_Headwear|^Mesh$/); if (d) accMesh(s, d.geo, donorMat(d, HATC[L.hatCol], false), 'LookHeadwear', 'cloth'); }
     else if (L.hat !== 'none') accMesh(s, geoFor(K, 'hat:' + L.hat + over, () => hatGeo(F, L.hat, over)), plainMat(HATC[L.hatCol], 0.9, 0, 'LookHeadwear'), 'LookHeadwear', 'cloth');

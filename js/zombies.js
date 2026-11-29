@@ -40,7 +40,7 @@ function zombify(src, slot, variant, mouthY = 1.57, amt = null) {
   m.roughness = slot === 'skin' ? 0.62 : slot === 'eye' ? 0.15 : slot === 'mixed' ? 0.8 : 0.95;
   const U = {
     zSlot: { value: SLOTN[slot] }, zSeed: { value: v * 7.31 + 1.7 },
-    zTint: { value: new THREE.Color([0x9aa48a, 0xa8a090, 0x8c9a90, 0xb0a890][v % 4]) },
+    zTint: { value: new THREE.Color([0x92a08c, 0x9ea094, 0x889a94, 0xa4a69a][v % 4]) },   // [extra] cooler grey-green
     zHue: { value: (vr(v, 1) - 0.5) * 0.7 }, zDirt: { value: boss ? 1 : 0.3 + vr(v, 2) * 0.7 }, zBlood: { value: boss ? 1.15 : 0.3 + vr(v, 3) * 0.8 },
     zPale: { value: 0.85 + vr(v, 4) * 0.3 }, zDry: { value: vr(v, 5) < 0.5 ? 1 : 0 }, zMouthY: { value: mouthY }, zAmt: amt || { value: 1 },
     zBoss: { value: boss ? 1 : 0 },   // [zReal]
@@ -85,13 +85,14 @@ ${LK ? LK.decl : ''}
         // splashes run downward (stretched tall), never round polka dots
         float splat = smoothstep(0.66, 0.72, zf(vec3(P.x * 0.7, P.y * 0.25, P.z * 0.7) + 11.0)) * zBlood;
         // --- dead skin: corpse-grey (dark skin lifted toward the same grey), veins, bruising
-        vec3 dead = mix(vec3(L), vec3(0.45), 0.35) * zTint * 1.25 * zPale;
+        vec3 dead = mix(vec3(L), vec3(0.45), 0.35) * zTint * min(zPale, 1.0);   // [extra] no 1.25 boost: grey, not glowing
         vec3 cs = mix(c, dead, 0.82);
         float vein = 1.0 - smoothstep(0.0, 0.035, abs(zf(P * 1.6) - 0.5));
         cs = mix(cs, vec3(0.22, 0.2, 0.28), vein * 0.45);
         float bruise = smoothstep(0.55, 0.75, zf(P * 0.5 + 5.0));
         cs = mix(cs, vec3(0.35, 0.28, 0.3), bruise * 0.45);
         cs *= 0.85 + zf(P * 3.0) * 0.25;
+        cs *= 1.0 - pow(1.0 - abs(zn(P * 22.0) * 2.0 - 1.0), 8.0) * 0.06 * smoothstep(1.3, 1.5, vBind.y);   // [extra-i] fine short wrinkles on the face/neck only (the old contour-line creases looked like worms)
         // [zReal] lividity: the blood has settled low in the body — legs and hands mottled purple-grey
         cs = mix(cs, cs * vec3(0.8, 0.62, 0.74), smoothstep(0.9, 0.15, vBind.y) * 0.45 * (0.55 + 0.45 * zf(P * 0.7 + 13.0)));
         // [zReal] open wounds: ragged gashes (torn along the body, not round), wet dark meat inside, a raw red edge
@@ -126,12 +127,13 @@ ${LK ? LK.decl : ''}
         cc = mix(cc, vec3(0.17, 0.13, 0.09), smoothstep(0.6, 0.05, vBind.y + (zf(P * 1.5 + 40.0) - 0.5) * 0.4) * 0.6 * zDirt);
         cc = mix(cc, vec3(0.12, 0.09, 0.06), smoothstep(0.12, 0.0, vBind.y) * 0.55);
         float zRC = (zf(vec3(P.x * 2.5, P.y * 0.9, P.z * 2.5)) - 0.5) * 0.004 + tearE * 0.0015 - tear * 0.0025;
-        float bc = max(drip * zBlood, smoothstep(0.6, 0.68, zf(vec3(P.x * 0.55, P.y * 0.2, P.z * 0.55) + 21.0)) * 0.85 * zBlood);
+        float bc = max(drip * zBlood, smoothstep(0.6, 0.68, zf(vec3(P.x * 0.55, P.y * 0.45, P.z * 0.55) + 21.0) + (zn(P * 12.0) - 0.5) * 0.08) * 0.85 * zBlood * smoothstep(0.35, 0.55, vBind.y));   // [extra] ragged, shorter, fades below the knee
         // --- hair: matted, greyed, dull
         vec3 ch = mix(c, vec3(L) * 0.7, 0.6);
         float zRel = 0.0, zWet = 0.0;   // [zReal] relief height (m) and wet flesh
+        float clothW = 0.0;   // [extra] blood soaks INTO cloth (multiply): white goes maroon, never pink
         if (zSlot < 0.5) { c = cs; blood = bs; zRel = zRS; zWet = wound; }
-        else if (zSlot < 1.5) { c = cc; blood = bc; zRel = zRC; }
+        else if (zSlot < 1.5) { c = cc; blood = bc; zRel = zRC; clothW = 1.0; }
         else if (zSlot < 2.5) { c = mix(c, vec3(0.78, 0.76, 0.66), 0.85); }      // eyes: milky, clouded over
         else if (zSlot < 3.5) { c = c * vec3(0.8, 0.68, 0.45); blood = 0.5; }     // teeth: yellow-brown, bloody
         else if (zSlot < 4.5) { c = ch; hairW = 1.0; }
@@ -143,7 +145,7 @@ ${LK ? LK.decl : ''}
           float clothM = max(0.0, 1.0 - skinM - hairM);
           c = cs * skinM + cc * clothM + ch * hairM;
           blood = bs * skinM + bc * clothM;
-          hairW = hairM;
+          hairW = hairM; clothW = clothM;   // [extra]
           zRel = zRS * skinM + zRC * clothM; zWet = wound * skinM;
         }
         // old blood is near black-red; dried brown on some of them (never round the mouth: that's fresh)
@@ -153,7 +155,7 @@ ${LK ? LK.decl : ''}
         // [zReal] a stain dries from the edge in: a brown crust round the rim, still wet and dark in the middle
         bcol = mix(bcol, vec3(0.22, 0.05, 0.028), (1.0 - smoothstep(0.3, 0.85, blood)) * 0.55 * (1.0 - mouth));
         zWet = max(zWet, smoothstep(0.5, 0.95, blood) * (1.0 - zDry * 0.7));
-        c = mix(c, bcol, blood * 0.9);
+        c = mix(c, mix(bcol, c * bcol * 2.6, clothW), blood * 0.9);   // [extra] cloth: multiplied
         c = mix(c0, c, zAmt);
         diffuseColor.rgb *= c;
         diffuseColor.a *= texel.a;`)
@@ -432,7 +434,7 @@ function canSee(u, P, G) {
   const a = Math.atan2(P.s.pos.x - S.pos.x, P.s.pos.z - S.pos.z);
   const off = Math.abs(wrapPi(a - S.yaw));
   if (off > 1.15 && d > 2.2) return false;
-  eye.set(S.pos.x, 1.6, S.pos.z); tgt.set(P.s.pos.x, 1.3 - P.s.crouchW * 0.4, P.s.pos.z);
+  eye.set(S.pos.x, S.pos.y + (u.crawl ? 0.35 : 1.6 * (u.sizeK || 1)), S.pos.z); tgt.set(P.s.pos.x, P.s.pos.y + 1.3 - P.s.crouchW * 0.4, P.s.pos.z);   // [extra] real heights (stairs, roofs, crawlers)
   return W.los(eye, tgt);
 }
 // can it see somebody else (a neighbour, a survivor)?
@@ -442,7 +444,7 @@ function canSeeH(u, h) {
   if (d > range) return false;
   const off = Math.abs(wrapPi(Math.atan2(h.s.pos.x - S.pos.x, h.s.pos.z - S.pos.z) - S.yaw));
   if (off > 1.3 && d > 3) return false;
-  eye.set(S.pos.x, 1.6, S.pos.z); tgt.set(h.s.pos.x, 1.3, h.s.pos.z);
+  eye.set(S.pos.x, S.pos.y + (u.crawl ? 0.35 : 1.6 * (u.sizeK || 1)), S.pos.z); tgt.set(h.s.pos.x, h.s.pos.y + 1.3, h.s.pos.z);   // [extra]
   return W.los(eye, tgt);
 }
 // noises the dead can hear: { x, z, t, loud (radius in m) }
@@ -862,6 +864,18 @@ export function zombiePose(u, P, dt) {
   }
   // [zReal] shot in the head: it snaps back on its neck, then the head swings forward again
   if (Zb.headJ > 0) { Zb.headJ = Math.max(0, Zb.headJ - dt * 3); const j = Zb.headJ * Zb.headJ; addTurn(B.Neck, lft, -0.45 * j); addTurn(B.Head, lft, -0.35 * j); addTurn(B.Head, UPV, (Zb.headJS || 0) * 0.3 * j); }
+  // [extra] face up: a fixed lift while it walks so you see its face, and in a chase the chin comes up more and more
+  // as it closes in, eyes on your head (split between neck and head)
+  { const ww = clamp(S.speed / Math.max(0.3, S.vw || 1), 0, 1);
+    addTurn(B.Head, lft, -0.15 * ww);
+    const T = Zb.tgt || P;
+    if (Zb.state === 'chase' && T && T.s && B.Head) {
+      const hp = B.Head.getWorldPosition(tv), d = Math.hypot(T.s.pos.x - hp.x, T.s.pos.z - hp.z);
+      const ty = T === P && P.head ? P.head.y : T.s.pos.y + 1.55;
+      const k = clamp(1 - (d - 1) / 8, 0, 1), up = clamp(Math.atan2(ty - hp.y, Math.max(0.3, d)) + (Zb.lean || 0) * 0.6 + 0.12 * runW, -0.2, 0.7) * k;
+      Zb.chinW = damp(Zb.chinW || 0, up, 4, dt);
+    } else Zb.chinW = damp(Zb.chinW || 0, 0, 3, dt);
+    if (Zb.chinW) { addTurn(B.Neck, lft, -Zb.chinW * 0.55); addTurn(B.Head, lft, -Zb.chinW * 0.45); } }
   // the head lolls to one side
   Zb.sway += dt * 0.7;
   const roll = Zb.tilt + Math.sin(Zb.sway) * 0.05;
