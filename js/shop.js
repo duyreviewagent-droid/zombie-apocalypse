@@ -211,11 +211,11 @@ const facing = (px, pz, yaw, x, z, lim = 1.4) => { const a = Math.atan2(x - px, 
 export function context(px, pz, yaw) {
   if (!E) return null;
   const G = E.G, n = G.inv.zlux || 0;
-  for (const c of piles) if (!c.searched && Math.hypot(c.x - px, c.z - pz) < 1.3) return { label: 'Pick up the zLux', sub: `Z ${c.cash} Lux on the ground`, go: () => E.startSearch(c) };
+  for (const c of piles) if (!c.searched && Math.hypot(c.x - px, c.z - pz) < 1.3) return { at: { x: c.x, y: (c.floorY || 0) + 0.3, z: c.z }, key: c, label: 'Pick up the zLux', sub: `Z ${c.cash} Lux on the ground`, go: () => E.startSearch(c) };
   for (const S of SHOPS) {
     const who = keeperOK(S);
-    if (who && Math.hypot(S.cust.x - px, S.cust.z - pz) < 1.5 && facing(px, pz, yaw, S.x, S.z)) return { label: `Buy from ${who}`, sub: `${S.title.replace(/zLUX/, 'zLux')} · you have Z ${n} Lux`, go: () => openShop(S, 'keeper') };
-    const V = S.vendAt; if (V && Math.hypot(V.x - px, V.z - pz) < 1.3 && facing(px, pz, yaw, V.cx, V.cz)) return { label: V.kind === 'box' ? 'The zLux honesty box' : 'zLux vending machine', sub: `takes zLux · you have Z ${n} Lux`, go: () => openShop(S, 'vend') };
+    if (who && Math.hypot(S.cust.x - px, S.cust.z - pz) < 1.5 && facing(px, pz, yaw, S.x, S.z)) return { at: { x: S.x, y: (S.y || 0) + 1.2, z: S.z }, key: S, label: `Buy from ${who}`, sub: `${S.title.replace(/zLUX/, 'zLux')} · you have Z ${n} Lux`, go: () => openShop(S, 'keeper') };
+    const V = S.vendAt; if (V && Math.hypot(V.x - px, V.z - pz) < 1.3 && facing(px, pz, yaw, V.cx, V.cz)) return { at: { x: V.cx, y: (V.y || 0) + 1.1, z: V.cz }, key: V, label: V.kind === 'box' ? 'The zLux honesty box' : 'zLux vending machine', sub: `takes zLux · you have Z ${n} Lux`, go: () => openShop(S, 'vend') };
   }
   return null;
 }

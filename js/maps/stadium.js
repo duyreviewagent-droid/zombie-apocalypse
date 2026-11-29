@@ -313,6 +313,10 @@ export function buildMap(K) {
     sbox(st, uc - 4.25, st.back - 5.62, uc - 1.05, st.back - 5.6, 1.15, 1.95, { [pf(st)]: 'chrome', [bf(st)]: 'chrome', side: 'darkMetal' }, { solid: false });   // the mirror over the basins
     sbox(st, uc - 0.75, st.back - 5.6, uc - 0.4, st.back - 5.42, 1.1, 1.4, 'chrome', { solid: false });   // a hand dryer
     const [sx, sz] = P(st, uc - 2.5, st.back - 5.8); sign(label, sx, 2.5, sz, yaw, 1.6, 0.4, '#1a4a7a');
+    // [act] the stalls and the basins are usable (js/act/common.js): sit, flush (the lever on the tank), drink / wash
+    if (W.furnRec) { const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      for (let k = 0; k < 3; k++) { const [ux, uz] = P(st, uc + 1.4 + k * 1.1, st.back - 0.95); W.furnRec('toilet', ux, uz, 0.42, yaw, { house: H, lever: [ux + rx * 0.17 - fx * 0.22, uz + rz * 0.17 - fz * 0.22], leverY: 0.74 }); }
+      for (let k = 0; k < 4; k++) { const [ux, uz] = P(st, uc - 3.9 + k * 0.8, st.back - 5.35); W.furnRec('sink', ux, uz, 0.84, yaw, { house: H, tap: [ux + fx * 0.17, uz + fz * 0.17], tapY: 1.0 }); } }   // [act]
     return H;
   }
   // a block of turnstiles in a gate opening (u0..u1 along the back wall at st.back): units every 1.2 m

@@ -1,0 +1,72 @@
+Activity sounds (js/act). All public domain recordings from Wikimedia Commons, trimmed and normalised.
+flush_0.mp3  - "Toilet flush2.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Toilet_flush2.ogg
+flush_1.mp3  - "Flushing the toilet.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Flushing_the_toilet.ogg
+creak_0/1.mp3 - "Creaky wooden swivel chair.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Creaky_wooden_swivel_chair.ogg
+# [act] jungle.js (Rio Verde: campfire, fishing, rope swing, swimming). Real recordings by Joseph Sardin, BigSoundBank.com
+# (free of rights / CC0-style: "free for any use, commercial or not"), trimmed and normalised.
+j_match_0.mp3 - "Match #1" BigSoundBank #0004 https://bigsoundbank.com/match-1-s0004.html
+j_match_1.mp3 - "Match #2" BigSoundBank #1271 https://bigsoundbank.com/match-2-s1271.html
+j_reel.mp3 - "Fishing reel, fast" BigSoundBank #1435
+j_sizzle.mp3 - "Frying pan #2" BigSoundBank #0144
+j_fire.mp3 - "Big branching fire #1" BigSoundBank #0987
+j_stroke_0/1/2.mp3 - "Rowing slowly" BigSoundBank #1514 (paddle strokes, used for swim strokes)
+j_splash_0.mp3 - "Splash, big #1" BigSoundBank #1519 ; j_splash_1.mp3 - "Splash, big #2" BigSoundBank #1520
+j_plop_0.mp3 - "Splash, small #3" BigSoundBank #1531 ; j_plop_1.mp3 - "Splash, small #6" BigSoundBank #1534
+j_slosh.mp3 - "Swirl in the water" BigSoundBank #0192
+j_rope_0/1.mp3 - "Rope #1", "Rope #2" BigSoundBank #3420, #3421 ; j_ropeslide.mp3 - "Sliding rope #1" BigSoundBank #1818
+[stadium] sd_whistle.mp3 - "218318 splicesound referee-whistle-blow-gymnasium.wav" by splicesound (via Freesound), CC0 https://commons.wikimedia.org/wiki/File:218318_splicesound_referee-whistle-blow-gymnasium.wav
+[stadium] sd_kick.mp3 - "Dull thud.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Dull_thud.ogg
+[stadium] sd_shower.mp3 - "Shower.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Shower.ogg
+[stadium] sd_chime.mp3 - "Airplane Chime Sound Effect.ogg" (CC0) https://commons.wikimedia.org/wiki/File:Airplane_Chime_Sound_Effect.ogg
+[stadium] sd_hurray.mp3 - "Hurray.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Hurray.ogg
+[stadium] sd_ohh.mp3 - "Ohhh ahhh.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Ohhh_ahhh.ogg
+[stadium] sd_beep.mp3, sd_beep_long.mp3 - "Beep example.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Beep_example.ogg
+[more.js — m_*] all CC0 (public domain), from OpenGameArt.org, trimmed / normalised:
+m_strum.mp3      - "Guitar" (strumming a single chord) by AntumDeluge, CC0 https://opengameart.org/content/guitar-0
+m_gtune.mp3      - "Guitar Tune" by AntumDeluge, CC0 https://opengameart.org/content/guitar-tune
+m_shutter_0/1.mp3 - "202 More Sound Effects" (Camera_01/02, recorded at home), CC0 https://opengameart.org/content/202-more-sound-effects
+m_shutter_2.mp3  - "Camera" shutter (from archive.org CameraShutterSound, CC0), CC0 https://opengameart.org/content/camera
+m_scrape_0..5.mp3 - "Scrapes" (an object dragged across cinder block, Stendhal), CC0 https://opengameart.org/content/scrapes
+m_hiss_0..2.mp3  - "Steam release sounds" by bart, CC0 (high-passed into an aerosol hiss) https://opengameart.org/content/steam-release-sounds
+m_applause.mp3   - "Applause in a large hall or church", CC0 https://opengameart.org/content/applause-in-a-large-hall-or-church
+m_disco.mp3      - "Funky disco beats to boogie/woogie to" (first 48 s), CC0 https://opengameart.org/content/funky-disco-beats-to-boogiewoogie-to
+# [act] desert.js (Arroyo Seco: chapel bell, hand pump, jukebox). Public domain recordings, trimmed / normalised:
+d_bell_0/1/2.mp3 - single strikes from "Bastendorf, Kirche, Glocke 11 Uhr" (radio aporee), Public Domain Mark https://archive.org/details/aporee_14369_16722
+d_pump_0/1/2.mp3 - "Poznan, Ostrow Tumski - manual water pump" (rusty hand pump handle; radio aporee), Public Domain Mark https://archive.org/details/aporee_29486_33934
+d_pour.mp3       - "Šlavantai, Lithuania - Water spring running through a pipe" (radio aporee), Public Domain Mark, looped https://archive.org/details/aporee_50132_57204
+d_juke_0.mp3     - "Panama" - New Orleans Rhythm Kings (1922), public domain https://commons.wikimedia.org/wiki/File:Panama_-_New_Orleans_Rhythm_Kings_(1922).mp3
+d_juke_1.mp3     - "Cielito lindo" - Trío González (1919), Library of Congress National Jukebox, Public Domain Mark https://archive.org/details/loc-jukebox-32729-cielito-lindo
+d_juke_2.mp3     - "La golondrina : Vals" - Prince's Dance Orchestra (1922), Library of Congress National Jukebox, Public Domain Mark https://archive.org/details/loc-jukebox-668919-la-golondrina-la-golondrina-vals
+d_juke_3.mp3     - "Dill pickles rag" - Guido Deiro, accordion (1911), Library of Congress National Jukebox, Public Domain Mark https://archive.org/details/loc-jukebox-747603-dill-pickles-rag
+(desert.js also reuses jungle's j_splash / j_stroke for the swimming tank, and creak_* for rope and hammock creaks)
+# [act] common.js (sleep, read, knock / doorbell, microwave). Trimmed / normalised:
+snore.mp3        - "Ulupınar Mahallesi ... Kemer/Antalya, Turkey - Snoring" (radio aporee), Public Domain Mark https://archive.org/details/aporee_37487_42947
+page_0/1/2.mp3   - "10 Book Page Flips" by starninjas, CC0 https://opengameart.org/content/10-book-page-flips
+knock.mp3        - "Knocking on wood or door.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Knocking_on_wood_or_door.ogg
+doorbell_0.mp3   - "Doorbell-classic-dingdong.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Doorbell-classic-dingdong.ogg
+doorbell_1.mp3   - "Doorbell-cheap-dingdong.ogg" (public domain) https://commons.wikimedia.org/wiki/File:Doorbell-cheap-dingdong.ogg
+microwave.mp3    - microwave door close/open, machine hum loop and bell from "100 CC0 SFX" by rubberduck, CC0 https://opengameart.org/content/100-cc0-sfx
+(common.js also reuses sd_shower (showers), d_pour (taps), j_sizzle (the stove) and d_juke_* (the radio's oldies station))
+# [act] prison.js (Blackwater: weights, court, handball, chow, laundry, searchlight, PA, cell doors). Also reuses maple's
+# mp_bounce / mp_rim / mp_board / mp_chain (the ball, the rim, the backboard, the chain net) and stadium's sd_chime (the PA).
+p_washer.mp3 - "Lower Chautauqua, Boulder, CO 80302, USA - Laundry" (radio aporee; a machine running in a laundry room), Public Domain Mark https://archive.org/details/aporee_16706_19413 — 20 s cut, crossfaded into a loop
+p_buzzer.mp3 - "buzzer" (Sfx-Buzzer), Public Domain https://archive.org/details/buzzer
+# [act] maple.js — mp_* (Maple Hollow: hoops, playground, grills, garages, mower, hoses, mailboxes, piano, skateboards, trampolines).
+# Public domain / CC0 recordings only, trimmed and normalised:
+mp_piano_0..12.mp3 - University of Iowa Electronic Music Studios, "Piano.mf.C4 … C5" (Steinway, mf), freely available for any use without restriction https://theremin.music.uiowa.edu/MISpiano.html
+mp_bounce_0..3.mp3 - "Sanzhong District, New Taipei City - Play basketball" (radio aporee), Public Domain Mark https://archive.org/details/aporee_19130_22216
+mp_mower.mp3     - "Niederrieden, Deutschland - Lawn mower" (radio aporee), Public Domain Mark https://archive.org/details/aporee_15127_17650
+mp_skate.mp3     - "Hausleitnerweg 105, Linz - Skateboard heaven" (radio aporee), Public Domain Mark https://archive.org/details/aporee_51037_58248
+mp_tramp_0..3.mp3 - "kids on trampoline" (radio aporee), Public Domain Mark https://archive.org/details/aporee_23018_26735
+mp_mail_0/1.mp3  - "Sollefteå, Sverige - Posting a letter" (radio aporee), Public Domain Mark https://archive.org/details/aporee_14131_16460
+mp_tap.mp3       - "Srem - plastic stopcock for a garden hose" (radio aporee), Public Domain Mark https://archive.org/details/aporee_14664_17103
+mp_spray.mp3     - "Sasino, Polska - sprinkler nozzle" (radio aporee), Public Domain Mark https://archive.org/details/aporee_61713_70992
+mp_garage.mp3    - "Garage Door Opening Sound From Outside" by D. D. Teoli Jr., Public Domain Mark https://archive.org/details/garage-door-opening-sound-from-outside-d.-d.-teoli-jr.
+mp_chain_0..3.mp3 - "Rusty metal door clasp.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Rusty_metal_door_clasp.ogg
+mp_creak.mp3     - "Squeaky door.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Squeaky_door.ogg
+mp_sizzle.mp3    - "Zzrrrp sizzle.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Zzrrrp_sizzle.ogg
+mp_fry.mp3       - "Sauteing leeks.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Sauteing_leeks.ogg
+mp_springs.mp3   - "Metal box springs open.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Metal_box_springs_open.ogg
+mp_paper.mp3     - "Turning a page.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Turning_a_page.ogg
+mp_rim_0/1, mp_board_0/1, mp_seesaw, mp_lid_0/1.mp3 - Kenney "Impact Sounds" (impactMetal_light, impactWood_heavy, impactWood_medium, impactMetal_medium), CC0 https://kenney.nl/assets/impact-sounds
+(maple.js also plays more.js's m_scrape for the slide and the shared r/ voice and rummage clips)

@@ -44,6 +44,7 @@ import * as LOOKS from './looks.js';   // [looks] everyone their own look, you i
 import * as SHOP from './shop.js';   // [zLux] money + a store on every map (shop.js, money.js)
 import * as BOSS from './bosses.js';   // [boss] mini bosses, bosses and THE ZOMBIE (bosses.js; zombies.js rolls them)
 import { whoInfoHTML, WHO_INFO_CSS } from './whoinfo.js';
+import * as ACT from './act/core.js';   // [act] activities + the one-button chooser (js/act/README.md)
 import * as ACC from './access.js';   // [acc] accessibility: damage numbers, zombie counter, health bars, danger arrows, bigger text   // [who] the file on the person you pick
 // line icons into the static markup
 for (const e of document.querySelectorAll('[data-ic]')) e.outerHTML = icon(e.dataset.ic);
@@ -356,6 +357,7 @@ async function load() {
   SWINGS = analyseSwings(KINDS.human); Z.swings = SWINGS;
   $('loadtext').textContent = 'building ' + MAPS[MAP_ID].name; await tick(); await tick();
   world.KINDS = KINDS;   // [stadium] the map builders can pose the real character models (the stadium's fans and players)
+  ACT.init({ scene, world, camera, renderer, canvas, G, C, Z, P: () => P, SND, MP, PEOPLE, STATS, fx, keys, TOUCH, MAP_ID: () => MAP_ID, toast, think, noise, later, addItem, damage });   // [act] (before the build: activities add their things to the map)
   MAPINFO = await world.buildAsync(MAP_ID); C.mapInfo = MAPINFO;
   if (world.mapId !== MAP_ID) MAP_ID = world.mapId || 'maple';
   // (Chrome sometimes cancels this dynamic import right after the heavy world build — net::ERR_ABORTED — and caches the
@@ -880,6 +882,7 @@ function playerStep(dt) {
   if (grabbed && (HANDS.busy() || G.packAnim)) { HANDS.flush(); G.pickAct = false; if (G.packAnim) closeBag(); }
   if (G.clickReq && HANDS.busy() && !swapping && !G.pickAct) HANDS.flush();   // you drop what you're doing to fight
   if (G.search) move = null;
+  if (ACT.holding()) { if (move != null || G.clickReq || G.jumpReq || G.shoveReq || G.mouse.left) ACT.leave('move'); move = null; G.clickReq = G.jumpReq = G.shoveReq = false; G.mouse.left = false; }   // [act] sat / lying / on a machine: moving or attacking gets you up
   const gun = !!A.cur;
   const aim = gun && G.mouse.right && rdrag.d < 12 && G.state === 'play' && !grabbed;   // hold right still to aim; drag with it to look around
   const trigger = gun && G.mouse.left && G.state === 'play' && !grabbed && !busy;
@@ -890,7 +893,7 @@ function playerStep(dt) {
   const combat = FP() || aim || trigger || G.t - G.lastShot < (gun ? 1.6 : 0.5) || !!MEL.swing || (A.reloadT >= 0 && G.t - G.lastShot < 4) ? 1 : 0;
   // how fast you can go: hurt, starving, exhausted all slow you down
   const weak = clamp(1 - Math.max(0, 40 - P.hp) / 80 - (G.food < 10 ? 0.12 : 0) - (G.water < 10 ? 0.12 : 0) - (G.winded ? 0.15 : 0), 0.55, 1);
-  let speed = (G.crouch ? S.vc * 1.05 : aim ? S.vw * 1.05 : sprint ? S.vr * 1.22 : S.vr * 0.92) * weak;
+  let speed = (G.crouch ? S.vc * 1.05 : aim ? S.vw * 1.05 : sprint ? S.vr * 1.22 : S.vr * 0.92) * weak * ACT.mul('speed');   // [act] ACT.mul: a timed boost
   if (G.stick && !sprint && G.stick.m < 0.6) speed = Math.min(speed, S.vw * 1.05 * weak * (0.4 + 0.6 * smooth(0.12, 0.6, G.stick.m)));   // a light push on the touch stick walks — the lighter, the slower (a creep at the edge of the dead zone)
   const eye = P.head || V().set(S.pos.x, 1.6, S.pos.z);
   let dx = G.aimPoint.x - eye.x, dy = G.aimPoint.y - eye.y, dz = G.aimPoint.z - eye.z, hd = Math.hypot(dx, dz);
@@ -1027,7 +1030,7 @@ function meleeLand(aimYaw) {
     if (!down && (W.heavy || sw.name === 'Sword_Attack') && u.sph && u.sph[0] && sh.distanceTo(u.sph[0].c) - u.sph[0].r < reach) part = 'head';   // overhead blows come down on the head
     if (part === 'arms' || !part) part = 'body';
     const k = (i === 0 ? 1 : 0.6) * power * rnd(0.85, 1.15) * (down ? 1.8 : 1);
-    const dmg = W.dmg * (part === 'head' ? W.head : 1) * k;
+    const dmg = W.dmg * (part === 'head' ? W.head : 1) * k * ACT.mul('strength');   // [act] (a workout's strength boost)
     const dir = V(u.s.pos.x - S.pos.x, 0, u.s.pos.z - S.pos.z).normalize();
     refreshHitShapes(u);
     const pt = u.sph ? sphereSurface(part === 'head' ? u.sph[0] : (spx && spx.part === part ? spx : spx && spx.part !== 'head' ? spx : u.sph[2]), sh, V()) : u.s.pos;
@@ -1047,20 +1050,31 @@ function meleeLand(aimYaw) {
 }
 
 // ---------------------------------------------------------------- searching, doors, the truck
+// [act] ONE use button: everything usable in reach is a candidate ({ label, sub, go, at, key, bias }); the shared chooser
+// in js/act/core.js picks the one you point at (the cursor / the middle of a touch screen / a tap on it), outlines it,
+// and when two are really on top of each other E opens a little pick list instead of guessing
 function context() {
   if (!P.alive || G.search) return null;
-  const S = P.s, px = S.pos.x, pz = S.pos.z;
-  let best = null, bd = 1e9;
-  { const sh = SHOP.context(px, pz, S.yaw); if (sh) return sh; }
-  { const mc = MP.context(px, pz); if (mc) return mc; }   // MP: help a friend up, bandage them, give them supplies, ride in their car   // [zLux] the shop counter, the vending machine, money on the floor
-  // containers in front of you
-  { const Ln = LANTERN.nearest(px, pz, 1.3); if (Ln) return { label: 'Pick up the lantern', sub: `${Math.round(Ln.charge)}% battery`, go: () => { LANTERN.pickUp(Ln); G.inv.lantern = (G.inv.lantern || 0) + 1; SND.mech && SND.mech('switch'); } }; }
+  return ACT.choose(contextCands());
+}
+function contextCands() {
+  const S = P.s, px = S.pos.x, pz = S.pos.z, gy = S.gy || 0, out = [];
+  if (ACT.holding()) return out;   // [act] sat down / lying / on a machine: the chooser offers "get up" itself
+  const front = (k = 0.8, y = 1.0) => ({ x: px + Math.sin(S.yaw) * k, y: gy + y, z: pz + Math.cos(S.yaw) * k });
+  const add = (o, at, key, bias = 0) => { if (!o) return null; o.at = o.at || at || front(); o.key = o.key || key || o.label; o.bias = (o.bias || 0) + bias; out.push(o); return o; };
+  add(SHOP.context(px, pz, S.yaw), null, 'shop');   // [zLux] the shop counter, the vending machine, money on the floor
+  add(MP.context(px, pz), null, 'mp', -0.25);   // MP: help a friend up, bandage them, give them supplies, ride in their car
+  { const Ln = LANTERN.nearest(px, pz, 1.3); if (Ln) add({ label: 'Pick up the lantern', sub: `${Math.round(Ln.charge)}% battery`, go: () => { LANTERN.pickUp(Ln); G.inv.lantern = (G.inv.lantern || 0) + 1; SND.mech && SND.mech('switch'); } }, { x: Ln.x, y: gy + 0.3, z: Ln.z }, Ln); }
   const noteNear = world.containers.some(c => c.mapNote && !c.searched && !c.hidden && Math.hypot(c.x - px, c.z - pz) < 1.6 && Math.abs((S.gy || 0) - cFl(c)) < 1.4);   // [fix100] an unread story note beats the car you're standing by
-  if (!noteNear) { const dv = DRIVE.canUse(px, pz, P); if (dv) return dv.locked ? { label: dv.label, sub: dv.sub, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }; }
-  if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) { const nd = (END() && END().needs || []).find(id => !((G.inv[id] || 0) > 0)); if (nd) { const nmI = (ITEMS[nd] && ITEMS[nd].name || nd).replace(/^(the|a|an) /i, ''); return { label: (END().prompt) || 'Climb into the ' + rideName(), sub: 'I need the ' + nmI, go: () => think(`I can't go yet. I need the ${nmI}.`, 3) }; } }
-  if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) return { label: MAPLE() ? 'Climb into the helicopter' : (END() && END().prompt) || 'Climb into the ' + rideName(), sub: `${Math.ceil(HELI.timeLeft())} s left`, go: boardHeli };
-  { const A = ambulanceBack(); if (A) return { label: 'Get in the ambulance', sub: `${Math.ceil(A.openT)} s · ${Math.round(PH.chance * 100)}% chance they can help`, go: () => boardAmbulance(A) }; }
-  { const n = PEOPLE.talkable(px, pz); if (n) { const d = Math.hypot(n.s.pos.x - px, n.s.pos.z - pz); const a = Math.abs(wrapPi(Math.atan2(n.s.pos.x - px, n.s.pos.z - pz) - S.yaw)); if (a < 1.4) { bd = d + a * 0.4 - 0.4; best = { n }; } } }
+  if (!noteNear) { const dv = DRIVE.canUse(px, pz, P); if (dv) add(dv.locked ? { label: dv.label, sub: dv.sub, at: dv.at, key: dv.key, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }, null, 'drive'); }
+  if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) {
+    const dp = HELI.doorPos(), at = { x: dp.x, y: Math.max(gy + 1, dp.y), z: dp.z };
+    const nd = (END() && END().needs || []).find(id => !((G.inv[id] || 0) > 0));
+    if (nd) { const nmI = (ITEMS[nd] && ITEMS[nd].name || nd).replace(/^(the|a|an) /i, ''); add({ label: (END().prompt) || 'Climb into the ' + rideName(), sub: 'I need the ' + nmI, go: () => think(`I can't go yet. I need the ${nmI}.`, 3) }, at, 'heli', -0.3); }
+    else add({ label: MAPLE() ? 'Climb into the helicopter' : (END() && END().prompt) || 'Climb into the ' + rideName(), sub: `${Math.ceil(HELI.timeLeft())} s left`, go: boardHeli }, at, 'heli', -0.3);
+  }
+  { const A = ambulanceBack(); if (A) add({ label: 'Get in the ambulance', sub: `${Math.ceil(A.openT)} s · ${Math.round(PH.chance * 100)}% chance they can help`, go: () => boardAmbulance(A) }, { x: A.pos.x - Math.sin(A.g.rotation.y) * 3.1, y: gy + 1.1, z: A.pos.z - Math.cos(A.g.rotation.y) * 3.1 }, A, -0.2); }
+  { const n = PEOPLE.talkable(px, pz); if (n) { const a = Math.abs(wrapPi(Math.atan2(n.s.pos.x - px, n.s.pos.z - pz) - S.yaw)); if (a < 1.4 || ACT.pinned(n)) add({ label: 'Talk to ' + (n.name ? nm(n.name) : PEOPLE.firstOf ? PEOPLE.firstOf(n) : n.role === 'surv' ? 'the survivor' : 'your neighbour'), sub: n.role === 'surv' ? 'another survivor' : G.phase === 'calm' ? 'a neighbour' : '', go: () => talkTo(n) }, { x: n.s.pos.x, y: (n.s.gy || n.s.pos.y || 0) + 1.35, z: n.s.pos.z }, n); } }
   for (const c of world.containers) {
     if (c.hidden) continue;
     const cf = cFl(c);   // [fix100] (a container up a tower with no floorY: its floor is under it)
@@ -1068,24 +1082,26 @@ function context() {
     const d = Math.hypot(c.x - px, c.z - pz); if (d > (c.kind === 'escape' ? 3.2 : 1.75)) continue;
     if (c.unit && (c.unit.alive || !c.unit.active)) continue;
     if (c.kind !== 'escape' && !(c.kind === 'corpse' && d < 1.2) && !reachable(c.x, c.y - (c.floorY != null ? 0 : cf), c.z, cf, c)) continue;   // never through a wall
-    const a = Math.abs(wrapPi(Math.atan2(c.x - px, c.z - pz) - S.yaw));
-    const score = d + a * 0.6 + (c.searched ? 0.8 : 0) - (c.kind === 'corpse' && !c.searched ? 0.6 : 0) - (c.unit && c.unit.dale ? 1 : 0) - (c.kind === 'radio' && G.stage === 0 ? 1 : 0) - (c.kind === 'tv' && G.phase === 'calm' ? 0.6 : 0);   // [fix100] the TV beats the door in the prologue
-    if (score < bd) { bd = score; best = { c }; }
+    // (what used to win a tie: unsearched first, a body, Dale, the radio before the broadcast, the TV in the prologue)
+    const bias = (c.searched ? 0.1 : 0) - (c.kind === 'corpse' && !c.searched ? 0.05 : 0) - (c.unit && c.unit.dale ? 0.15 : 0) - (c.kind === 'radio' && G.stage === 0 ? 0.15 : 0) - (c.kind === 'tv' && G.phase === 'calm' ? 0.08 : 0);   // [fix100] the TV beats the door in the prologue
+    const ry = c.y - (c.floorY != null ? 0 : cf), top = ownTop(c, cf);
+    add(containerUse(c), { x: c.x, y: Math.max(cf + clamp(ry, 0.35, 1.4), top != null ? top + 0.05 : -99), z: c.z }, c, bias);
   }
-  // locked gates (the prison's keycard doors): before the ordinary doors
-  { const gt = world.gateNear && world.gateNear(px, pz); if (gt && !gt.open) { const need = ITEMS[gt.needs] || { name: 'key' }, has = (G.inv[gt.needs] || 0) > 0; return { label: 'Open ' + (gt.name || 'the gate'), sub: has ? 'you have the ' + need.name : 'Needs the ' + need.name, go: () => { if (has) { world.openGate(gt); SND.mech && SND.mech('switch'); toast((gt.name || 'The gate') + ' — open', 'good', 'check'); } else think('Locked. It needs the ' + need.name + '.', 2.5); } }; } }
+  // locked gates (the prison's keycard doors)
+  { const gt = world.gateNear && world.gateNear(px, pz); if (gt && !gt.open) { const need = ITEMS[gt.needs] || { name: 'key' }, has = (G.inv[gt.needs] || 0) > 0; add({ label: 'Open ' + (gt.name || 'the gate'), sub: has ? 'you have the ' + need.name : 'Needs the ' + need.name, go: () => { if (has) { world.openGate(gt); SND.mech && SND.mech('switch'); toast((gt.name || 'The gate') + ' — open', 'good', 'check'); } else think('Locked. It needs the ' + need.name + '.', 2.5); } }, { x: gt.x, y: gy + 1.1, z: gt.z }, gt, -0.05); } }
   // doors
   for (const D of world.doors) {
     if (D.broken) continue;
     const d = Math.hypot(D.x - px, D.z - pz); if (d > 1.6) continue;
     if (!world.los(V(px, 1.2, pz), V(D.x + (px - D.x) * 0.3, 1.2, D.z + (pz - D.z) * 0.3))) continue;
-    const score = d + 0.3;
-    if (score < bd) { bd = score; best = { D }; }
+    const open = D.want > 0.5;
+    add({ label: open ? 'Close the door' : 'Open the door', go: () => useDoor(D, !open) }, { x: D.x, y: (D.pivot ? D.pivot.position.y : gy) + 1.05, z: D.z }, D, 0.03);
   }
-  if (!best) return null;
-  if (best.n) { const n = best.n; return { label: 'Talk to ' + (n.name ? nm(n.name) : PEOPLE.firstOf ? PEOPLE.firstOf(n) : n.role === 'surv' ? 'the survivor' : 'your neighbour'), sub: n.role === 'surv' ? 'another survivor' : G.phase === 'calm' ? 'a neighbour' : '', go: () => talkTo(n) }; }
-  if (best.D) { const D = best.D; const open = D.want > 0.5; return { label: open ? 'Close the door' : 'Open the door', go: () => useDoor(D, !open) }; }
-  const c = best.c;
+  ACT.contextAt(px, pz, S.yaw, out);   // [act] the activities (js/act): sit, switch a lamp on, flush...
+  return out;
+}
+// what E does with a container (a cupboard, a body, the radio, Dale's truck...)
+function containerUse(c) {
   if (c.light) return c.lit ? { label: 'The oil drum', sub: 'burning', go: () => think('It\'s burning nicely. Keep away from it.', 2.5) } : { label: 'Light the oil drum', sub: 'a fire the pilot can see — the dead will too', go: () => lightDrum(c) };   // [fix100]
   if (c.floodSwitch) {   // [fix100] the stadium's floodlight panel: a key and a breaker, never "Search"
     const on = /breaker UP\)/.test(c.label), key = !on && /turn the key/i.test(c.label);
@@ -1697,6 +1713,7 @@ function packStep(dt) {
   PACK.setCarried(title ? [] : MELEE_ORDER.filter(id => G.melee && G.melee[id] != null && id !== heldMel), title ? null : ['shotgun', 'sniper'].find(id => P.arms.guns[id] && P.arms.cur !== id) || null, !title && (G.inv.water || 0) - (G.transit.get('water') || 0) > 0);
   for (const o of PACK.P.mounts.children) o.visible = !G.transit.has(o.userData.id || o.userData.gun);
   PACK.update(dt, title ? 0.45 : packFill());
+  { const lie = ACT.posed() === 'lie' && ACT.eyeDrop() > 0.45; if (lie !== !!G.packOffLie) { G.packOffLie = lie; PACK.holder.visible = !lie; } }   // [act-i] lying in bed: the backpack's off
   // both hands on the pack while it's off your back
   const on = !!G.packAnim && P.alive, A2 = G.packAnim;
   G.pkWR = damp(G.pkWR || 0, on ? 1 : 0, 10, dt); G.pkWL = damp(G.pkWL || 0, on && PACK.swing > 0.55 ? 1 : 0, 8, dt);
@@ -2003,15 +2020,17 @@ function renderPhone() {
     if (PH.call) { const C2 = PH.call; h += `<div class="pcall"><div class="pav">${C2.who === '911' ? '🚑' : CONTACTS[C2.who].av}</div><div class="pname">${C2.who === '911' ? '911' : CONTACTS[C2.who].name}</div><div class="pstat">${C2.state}</div><div class="pline">${C2.line || ''}</div><div class="popts">${(C2.opts || []).map(([t], i) => `<button class="popt" data-copt="${i}">${t}</button>`).join('')}</div><button class="pend">End call</button></div>`; }
     else h += `<div class="phead"><button class="pback">‹</button>Phone</div>` + [...phKeys().map(k => [k, CONTACTS[k].av, CONTACTS[k].name]), ['911', '🚑', '911 · Emergency']].map(([k, av, nm]) => `<button class="prow" data-callto="${k}"><i>${av}</i><span><b>${nm}</b><small>${k === '911' ? (PH.ambs ? `${PH.ambs}/3 ambulances sent` : 'police · fire · ambulance') : CONTACTS[k].sub}</small></span><em class="pdial">📞</em></button>`).join('');
   }
+  else if (PH.app === 'camera' && window.ZA_CAM) h += `<div class="phead"><button class="pback">‹</button>Camera</div>` + window.ZA_CAM.html();   // [act] the Camera app + Photos (js/act/more.js)
   else { const nm = { weather: 'Weather', settings: 'Settings', store: 'App Store', camera: 'Camera' }[PH.app]; h += `<div class="phead"><button class="pback">‹</button>${nm}</div><div class="perr"><div>⚠️</div><b>${nm} isn't responding</b><small>Error 0x8E1 — the app has malfunctioned and can't open. ${PH.app === 'weather' ? 'Location services unavailable.' : PH.app === 'store' ? 'Cannot connect to the App Store.' : 'Try again later.'}</small></div>`; }
   el.innerHTML = h;
   const ch = $('pchat'); if (ch) ch.scrollTop = ch.scrollHeight;
-  for (const b of el.querySelectorAll('[data-app]')) b.onclick = () => { PH.app = b.dataset.app; if (!['home', 'msgs', 'call'].includes(PH.app)) SND.phoneErr && SND.phoneErr(); renderPhone(); };
+  for (const b of el.querySelectorAll('[data-app]')) b.onclick = () => { PH.app = b.dataset.app; if (!['home', 'msgs', 'call'].includes(PH.app) && !(PH.app === 'camera' && window.ZA_CAM)) SND.phoneErr && SND.phoneErr(); renderPhone(); };   // [act] (the camera works)
   for (const b of el.querySelectorAll('.pback')) b.onclick = () => { PH.app = PH.app === 'chat' ? 'msgs' : 'home'; renderPhone(); };
   for (const b of el.querySelectorAll('[data-thread]')) b.onclick = () => { PH.app = 'chat'; PH.thread = b.dataset.thread; renderPhone(); };
   for (const b of el.querySelectorAll('[data-opt]')) b.onclick = () => { const k = PH.thread, S = SCRIPT[k][PH.step[k]], [t, n] = S.opts[+b.dataset.opt]; reply(k, t, n); };
   for (const b of el.querySelectorAll('[data-callto]')) b.onclick = () => startCall(b.dataset.callto);
   for (const b of el.querySelectorAll('[data-copt]')) b.onclick = () => { const o = PH.call.opts[+b.dataset.copt]; PH.call.opts = []; o[1](); renderPhone(); };
+  if (PH.app === 'camera' && window.ZA_CAM) window.ZA_CAM.wire(el, { close: closePhone, render: renderPhone });   // [act]
   const pe = el.querySelector('.pend'); if (pe) pe.onclick = () => { PH.call = null; SND.phoneTap && SND.phoneTap(); renderPhone(); };
 }
 // calls: it rings, they pick up, the words are on screen (no voices)
@@ -2589,14 +2608,14 @@ function zombiesStep(dt) {
     u._mv = false;
     refreshHitShapes(u);   // after every push: shots test the body you see
   }
-  if (P.alive && !G.vault && !DRIVE.active()) { world.collide(P.s.pos, 0.33); DRIVE.pushBodies(P.s.pos, 0.33); world.keepSide(G.safe ||= { x: P.s.pos.x, z: P.s.pos.z, set: true }, P.s.pos); }
+  if (P.alive && !G.vault && !DRIVE.active() && !ACT.holding()) { world.collide(P.s.pos, 0.33); DRIVE.pushBodies(P.s.pos, 0.33); world.keepSide(G.safe ||= { x: P.s.pos.x, z: P.s.pos.z, set: true }, P.s.pos); }   // [act-i] (not while posed: a pose puts you on the seat / the mat)
   else if (G.vault) G.safe = null;
   G.chasing = chasing; G.closeN = closeN;
 }
 // MP: on a client the dead are the host's (puppets, moved by net.js); you still bump into them and the walls
 function clientZombies(dt) {
   MP.NETMOD.zombiesStep(dt); separate();
-  if (P.alive && !G.vault && !DRIVE.active()) { world.collide(P.s.pos, 0.33); DRIVE.pushBodies(P.s.pos, 0.33); world.keepSide(G.safe ||= { x: P.s.pos.x, z: P.s.pos.z, set: true }, P.s.pos); }
+  if (P.alive && !G.vault && !DRIVE.active() && !ACT.holding()) { world.collide(P.s.pos, 0.33); DRIVE.pushBodies(P.s.pos, 0.33); world.keepSide(G.safe ||= { x: P.s.pos.x, z: P.s.pos.z, set: true }, P.s.pos); }   // [act-i] (not while posed: a pose puts you on the seat / the mat)
   else if (G.vault) G.safe = null;
 }
 // bodies never overlap, out to the draw distance: a 2 m spatial hash, each pair tested once
@@ -3179,12 +3198,13 @@ function updateCamera(dt) {
   const inAttic = !!(S && inside && inside.yUnder && inside.hatch && upHigh);   // (a real attic — not a prison's / stadium's upper floor)
   G.roofK = jumpCut ? (onRoof ? 1 : 0) : damp(G.roofK || 0, onRoof ? 1 : 0, 3, dt); G.atticK = jumpCut ? (inAttic ? 1 : 0) : damp(G.atticK || 0, inAttic ? 1 : 0, 3, dt);   // [fix100] snap on a jump cut
   // the pivot at your real eye height (measured off your own head while you stand still-ish: Michelle's shorter than Ben)
-  if (S && S.B && S.B.Head && S.crouchW < 0.1 && !(S.jump.y > 0.02) && P.alive && !DRIVE.active()) {
+  if (S && S.B && S.B.Head && S.crouchW < 0.1 && !(S.jump.y > 0.02) && P.alive && !DRIVE.active() && !ACT.eyeDrop()) {   // [act] (not while sat down)
     const hy = S.B.Head.getWorldPosition(V()).y - gy0;
     if (hy > 1.2 && hy < 2.0) G.eyeH = G.eyeH ? damp(G.eyeH, hy, 0.8, dt) : hy;
   }
   const eyeH = clamp((G.eyeH || 1.62) - 0.1, 1.3, 1.75);
   const tgt = V(S ? S.pos.x : 0, (S ? eyeH - S.crouchW * 0.42 + S.jump.y * 0.6 + gy0 : 1.5), S ? S.pos.z : 0);
+  if (S) ACT.cam(tgt);   // [act] sat / lying down: the camera goes where your head really is
   // on the attic ladder your head is up through the hatch: the camera stays in the kitchen and looks at the rest of you
   if (S && inside && inside.hatch && !inAttic && !upHigh && gy0 > 0.25) tgt.y = Math.min(tgt.y, 2.3);
   if (inAttic) tgt.y = Math.min(tgt.y, Math.max(gy0 + 1.0, inside.yUnder(houseLZ(inside, S.pos.x, S.pos.z)) - 0.45));
@@ -3548,7 +3568,7 @@ function step(dt) {
   // nothing can hurt you until you're actually playing (title, difficulty picker, intro, menus)
   C.godMode = !['play', 'bag', 'note', 'escaping', 'phone'].includes(G.state) || !!G.boarded || !!G.inAmb;
   C.calm = G.state === 'title' || G.state === 'intro' || G.state === 'loading';
-  if ((G.state === 'pause' && !MP.on()) || (G.state === 'shop' && !MP.on()) || G.state === 'bag' && false) return;   // [zLux] the shop screen pauses too   // MP: online, the world never stops for one player's pause menu
+  if ((G.state === 'pause' && !MP.on()) || (G.state === 'shop' && !MP.on()) || (G.state === 'minigame' && !MP.on()) || G.state === 'bag' && false) return;   // [zLux] the shop screen pauses too   // MP: online, the world never stops for one player's pause menu
   if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.2; }
   if (G.locked && !LOOK_STATES.includes(G.state)) unlockMouse();
   const bagOpen = G.state === 'bag' || G.state === 'note' || G.state === 'phone';
@@ -3572,6 +3592,7 @@ function step(dt) {
   else if (G.state === 'intro') { P.s.update(dt, {}); }
   else if (G.state === 'news') { P.s.update(dt, {}); MEL.pose(true); newsStep(dt); G.noCull = !!(G.news && G.news.tv); PEOPLE.PPL.noCull = G.noCull; }
   else if (G.state !== 'result' && G.state !== 'pause' && !MP.riding(dt)) playerStep(dt);   // MP: a passenger in a friend's car goes where it goes
+  ACT.update(dt);   // [act] poses, hands, the outline on what E would use, boosts, the activities' own clocks
   if (G.state === 'play') updateEscape(dt);   // [fix100] the truck ending: watch for the pickup at the east roadblock
   if (G.state !== 'result') packStep(rdt);
   // the open bag's header (HP, food, water, bleeding) stays live; its Eat/Drink buttons come back when your hands are free

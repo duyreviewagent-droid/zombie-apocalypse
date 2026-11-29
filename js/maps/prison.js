@@ -306,6 +306,20 @@ export function buildMap(K) {
     loot('bin', cx + 5.5, cz + 39.2, 0.5, 'Trash can', Math.PI, H);
     loot('shelf', cx - 13.4, cz + 38, 1.2, 'Mop closet shelf', Math.PI / 2, H);
     lt(cx, 6.8, cz, 0xe8f0ff, 10, 26); lt(cx, 6.6, cz - 26, 0xe8f0ff, 7, 22); lt(cx, 6.6, cz + 26, 0xe8f0ff, 7, 22);
+    // [act] what you can use in here (js/act/common.js): every cell's lower bunk (lie down, sit on its edge), the steel
+    // toilet-sink (sit, flush, drink / wash), the dayroom TV up on the end wall and the three payphones
+    if (W.furnRec) {
+      for (const r of [-1, 1]) for (const y0 of [0, 3.4]) for (let k = 0; k < 24; k++) {
+        if (!(y0 > 0) && r === yr && k === DOORK) continue;
+        const z0 = cz + zb(k), o = { floorY: y0, house: H }, tx = cx + r * 13.78, tz = z0 + 2.25, fy = -r;   // the toilet-sink faces into the cell (−r along x)
+        W.furnRec('bunk', cx + r * 11.95, z0 + 0.58, 0.53, Math.PI / 2, { ...o, w: 0.78, l: 1.95, name: 'the bunk', edge: [cx + r * 11.95 + 0.25, z0 + 1.02] });
+        W.furnRec('chair', cx + r * 11.95 - 0.62, z0 + 0.98, 0.53, 0, { ...o, name: 'the edge of the bunk' });
+        W.furnRec('toilet', tx + fy * 0.42, tz, 0.41, fy > 0 ? Math.PI / 2 : -Math.PI / 2, { ...o, name: 'the steel toilet', lever: [tx + fy * 0.32, tz - 0.25 * r], leverY: 0.75 });
+        W.furnRec('sink', tx + fy * 0.22, tz, 0.97, fy > 0 ? -Math.PI / 2 : Math.PI / 2, { ...o, tap: [tx + fy * 0.08, tz + 0.12 * r], tapY: 1.0 });
+      }
+      W.furnRec('tv', cx, cz - 39.68, 2.6, Math.PI, { house: H, sx: cx, sy: 4.55, sz: cz - 39.68, syaw: 0, sw: 1.9, sh: 0.62, name: 'the dayroom TV' });
+      for (let i = 0; i < 3; i++) W.furnRec('phone', cx - 6 + i * 1.1, cz + 39.4, 1.42, 0, { house: H, ex: cx - 6 + i * 1.1, ez: cz + 39.6, pay: true });
+    }   // [act]
     return H;
   };
   const HA = cellBlock(BLD.blockA, 'A', 1);
@@ -348,9 +362,13 @@ export function buildMap(K) {
     arc(-18, 20, 1.8, 0, Math.PI * 2, 20);
     // the weight pile: rubber mats, benches, a dumbbell rack, a pull-up / dip station
     K.slab(8, 10, 24, 24, 'pRubber', 'concrete');
-    for (const [wx, wz, wy] of [[11, 13, 0], [15, 13, 0], [19, 13, 0], [11, 19, 0.3], [15, 19, -0.2], [20, 19.5, 0.1]]) weightBench(K, wx, wz, wy);
+    // [act] the loaded bars on the benches and the dumbbells on the rack are LIVE (instanced, they move: js/act/prison.js
+    // lifts them), so the benches are built here without their chrome / iron and the rack's dumbbells aren't merged
+    { const benches = [[11, 13, 0], [15, 13, 0], [19, 13, 0], [11, 19, 0.3], [15, 19, -0.2], [20, 19.5, 0.1]], xa = K.xadd;
+      K.xadd = (g, m, ...r) => (m === MAT.chrome || m === MAT.pIron ? null : xa(g, m, ...r));
+      try { for (const [wx, wz, wy] of benches) weightBench(K, wx, wz, wy); } finally { K.xadd = xa; }
+      W.actIron = { benches, bells: Array.from({ length: 10 }, (_, i) => [9.4 + i * 0.75, 0.78, 22.75]) }; }   // [act]
     bs(9, 0, 22.3, 17, 0.7, 23.2, 'pIron', 'metal', { vault: true });
-    for (let i = 0; i < 10; i++) { const dx = 9.4 + i * 0.75; K.xadd(G.pipe, MAT.chrome, K.mat4(dx, 0.78, 22.75, 0, 0.02, 0.35, 0.02, 0, Math.PI / 2)); for (const e of [-0.17, 0.17]) K.xadd(G.disc, MAT.pIron, K.mat4(dx + e, 0.78, 22.75, 0, 0.05, 0.08, 0.08)); }
     for (const px of [21, 23.6]) { K.xadd(G.pipe, MAT.pBars, K.mat4(px, 0, 22, 0, 0.05, 2.5, 0.05)); K.xadd(G.pipe, MAT.pBars, K.mat4(px, 0, 23.4, 0, 0.05, 2.5, 0.05)); K.solid(px, 22.7, 0.1, 0.75, 0, 2.5, 'metal', 0, { window: true }); }
     bx(20.95, 2.4, 22.68, 23.65, 2.46, 22.74, 'chrome');
     // aluminium bleachers (climb them: each row a step)

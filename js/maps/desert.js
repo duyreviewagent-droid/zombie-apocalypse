@@ -253,6 +253,15 @@ export function buildMap(K) {
       xadd(G.ucyl, 'greyWood', mat4(cx, 0, cz, 0, 0.9, 0.32, 0.9)); inst(G.teapot, 'brass', mat4(cx, 0.32, cz, r() * 6, 1.2, 1.2, 1.2)); K.solid(cx, cz, 0.45, 0.45, 0, 0.32, 'wood', 0, { vault: true }); }
     { const [nx, nz] = P(-ss * (w / 2 - 0.25), zs + 0.5); xadd(G.ubox, 'beam', mat4(nx, 1.2, nz, yaw, 0.3, 0.05, 0.7)); K.container(r() < 0.35 ? 'medicine' : 'cabinet', nx, nz, 1.25, r() < 0.35 ? 'First-aid tin' : 'Wall niche', yaw, H); inst(G.ubox, 'darkMetal', mat4(nx, 1.25, nz, yaw, 0.25, 0.16, 0.3)); }
     if (o.kid) { const [kx2, kz2] = P(0, -d / 2 + 0.45); K.box(kx2, 0.03, kz2, 0.45, 0.04, 0.25, yaw, f => f === 'top' ? 'd_fabricA' : null); note('kid', ...P(-ss * (w / 2 - 1.3), -d / 2 + 0.72), 0.5); }
+    // [act] what you can use in here (js/act/common.js): the bed, the hob and the sink in the kitchen run, the majlis cushions
+    if (W.furnRec) {
+      const dirY = (lx, lz) => { const [ax, az] = P(0, 0), [bx, bz] = P(lx, lz); return Math.atan2(bx - ax, bz - az); };
+      W.furnRec('bed', bed[0], bed[1], 0.52, dirY(-ss, 0), { house: H, w: 1.0, l: 2.06, name: 'the bed' });
+      const [kcx, kcz] = P(kx, zs + 1.6), c = Math.cos(ky), s2 = Math.sin(ky), KF = (lx, lz) => [kcx + lx * c + lz * s2, kcz - lx * s2 + lz * c];
+      W.furnRec('stove', ...KF(0, 0.02), 1.15, ky + PI, { house: H, gas: true, hobY: 0.9 });
+      W.furnRec('sink', ...KF(0.8, 0.02), 0.9, ky + PI, { house: H, tap: KF(0.64, -0.26), tapY: 1.12 });
+      for (const i of [0, 2]) if (zs + 0.7 + i * 0.7 < d / 2 - 0.5) W.furnRec('seat', ...P(mx + ss * 0.05, zs + 0.7 + i * 0.7), 0.4, dirY(ss, 0), { house: H, name: 'the cushions' });
+    }   // [act]
     H.court = yd > 0 ? P(doorLx, d / 2 + yd / 2) : P(doorLx, d / 2 + 1);
     H.gate = P(doorLx, d / 2 + yd + 1.2);
     return H;
@@ -430,11 +439,9 @@ export function buildMap(K) {
     // the belfry floor (a hole over the last east flight), the bell, Father Tomás's things
     K.deck(tx - 0.7, tz, 1.6, I, 0, TOPY, { mat: 'd_sandstone', th: 0.25 });
     K.deck(tx + 1.6, tz + 1.8, 0.7, 0.5, 0, TOPY, { mat: 'd_sandstone', th: 0.25 });
-    const bellG = new THREE.LatheGeometry([[0, 0.95], [0.18, 0.92], [0.3, 0.75], [0.36, 0.4], [0.5, 0.06], [0.54, 0], [0.48, 0.02], [0.3, 0.38], [0.24, 0.75], [0, 0.82]].map(p => new THREE.Vector2(p[0], p[1])), 24);
-    xadd(bellG, 'brass', mat4(tx - 0.2, TOPY + 2.05, tz, 0, 1, 1, 1));
+    // [act] the bell itself (and its rope) hang in js/act/desert.js now: a real swinging bell on an axle, a clapper, a lever and rope
     K.container('shelf', tx - 0.2, tz, 1.2, 'The chapel bell', 0, null, { bell: true, floorY: TOPY });   // [fix100] floorY: searchable up in the belfry
     xadd(G.ubox, 'beam', mat4(tx - 0.2, TOPY + 3.0, tz, 0, 4.6, 0.2, 0.22));
-    K.wbeam([tx - 0.2, TOPY + 2.1, tz + 0.3], [tx - 1.8, TOPY + 0.3, tz + 1.6], 0.012, 0.012, M.fabricC);
     inst(G.cushion, 'fabricB', mat4(tx - 1.6, TOPY, tz - 1.6, 0.3, 1, 1, 1.4)); inst(G.lantern, 'lanternOn', mat4(tx - 1.9, TOPY + 0.25, tz - 1.0), false);
     lampAt(tx - 1.9, TOPY + 0.6, tz - 1.0, { pool: 1.4, gy: TOPY, pow: 0.25, dist: 6 });
     K.container('nightstand', tx - 1.6, tz - 1.6, 0.3, 'Father Tomás\'s blanket', 0, null, { floorY: TOPY }); note('chapel', tx - 1.6, tz - 1.4, TOPY + 0.1);   // [fix100i] note back out of the comment

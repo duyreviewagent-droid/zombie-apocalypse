@@ -269,7 +269,11 @@ export function initTouch(A) {
     const se = e => { e.preventDefault(); for (const t of e.changedTouches) { const q = sl.get(t.identifier); sl.delete(t.identifier); if (q && !q.moved && q.n > 0 && e.type === 'touchend') press('Digit' + q.n); } };
     $('slots').addEventListener('touchend', se, { passive: false }); $('slots').addEventListener('touchcancel', se, { passive: false }); }
   { const bg = $('bag'); if (bg) bg.addEventListener('touchstart', e => { if (e.target === bg && G.state === 'bag') { e.preventDefault(); press('Tab'); } }, { passive: false }); }   // tap beside the backpack: zip it up
-  $('prompt').addEventListener('touchstart', e => { if (!$('prompt').classList.contains('tap')) return; e.preventDefault(); press('KeyE'); }, { passive: false });
+  $('prompt').addEventListener('touchstart', e => { if (!$('prompt').classList.contains('tap')) return; e.preventDefault();
+    // [act-i] the prompt sits over the 3D view: a tap on a usable thing behind it selects that thing (tap again to use), like a tap anywhere else
+    const t = e.changedTouches && e.changedTouches[0], AC = window.ZA_ACT;
+    if (t && AC && AC.tapHit && AC.tapHit(t.clientX, t.clientY)) { AC.tapSelect(t.clientX, t.clientY); return; }
+    press('KeyE'); }, { passive: false });
 
   // ---- the stick (left) and looking (right) on the open screen
   const ST = { id: null, ox: 0, oy: 0, x: 0, y: 0, m: 0, t0: 0, lastEnd: 0, lastTap: false, lock: false, idleAt: 0 };

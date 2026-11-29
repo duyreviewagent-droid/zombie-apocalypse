@@ -99,16 +99,21 @@ let lastP = null;
 export function canUse(px, pz, P = null) {
   if (P) lastP = P;
   if (!E || cur) return null;
-  let best = null, bd = 1.5;
+  let best = null, bd = 1.5, bestDoor = null;
   for (const B of bikes) { const d = Math.hypot(B.x - px, B.z - pz); if (d < bd) { bd = d; best = B; } }
-  if (best) return { label: 'Ride the bicycle', sub: 'W pedal · S brake · A / D steer · Shift sprint · Space jump · E get off', go: () => enter(lastP || (E.getP && E.getP()), best) };
+  if (best) return { at: { x: best.x, y: 0.9, z: best.z }, key: best, label: 'Ride the bicycle', sub: 'W pedal · S brake · A / D steer · Shift sprint · Space jump · E get off', go: () => enter(lastP || (E.getP && E.getP()), best) };
   bd = 1.35;
   for (const V of cars) {
     if (V.C.hidden || (V.truck && !truckReady())) continue;   // (till then the truck is main.js's: fuel, keys, the escape)
     const door = toWorld(V, V.hx + 0.45, V.spec.cab.front + 0.35);
-    const d = Math.hypot(door.x - px, door.z - pz); if (d < bd) { bd = d; best = V; }
+    const d = Math.hypot(door.x - px, door.z - pz); if (d < bd) { bd = d; best = V; bestDoor = door; }
   }
   if (!best) return null;
+  const r = canUseCar(best);   // [act] where to point at it (the driver's door) for the one-button chooser
+  if (r) { r.at = { x: bestDoor.x, y: (best.y || 0) + 1.0, z: bestDoor.z }; r.key = best; }
+  return r;
+}
+function canUseCar(best) {
   const V = best, name = V.truck ? 'Dale\'s pickup' : V.C.police ? 'police cruiser' : V.type === 'suv' ? 'SUV' : V.type === 'pickup' ? 'pickup' : V.type === 'van' ? 'van' : 'car';
   if (V.truck) return { label: `Drive ${name}`, sub: 'tank full, keys in your hand · W / S drive · A / D steer · Space handbrake · E get out', go: () => enter(lastP || (E.getP && E.getP()), V) };
   // locked: try the handle; then (E again) put an elbow through the window and hotwire it — loud, and it takes a few seconds

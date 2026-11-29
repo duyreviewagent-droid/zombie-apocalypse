@@ -825,6 +825,12 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     return null;
   }
   W.solid = solid;
+  // [act] furniture you can use (sit on, switch on, flush...): one record each, for js/act (core.js finders).
+  // kind · x, z (world) · y: the height of the thing you use above its floor (a seat's top, a lamp's switch) · yaw: the
+  // way you FACE when using it · o: extra ({ house, floorY, w, l, ... })
+  W.furn = [];
+  function furnRec(kind, x, z, y, yaw, o = {}) { const r = { kind, x, z, y, yaw, floorY: 0, ...o }; W.furn.push(r); return r; }
+  W.furnRec = furnRec;
 
   // ---------------- decals on walls (spray paint, X marks, handprints) ----------------
   const MESSAGES = [[['HELP US'], '#b01810'], [['INFECTED', 'INSIDE'], '#b01810'], [["DON'T", 'OPEN'], '#151515'], [['GONE TO', 'RIDGEFIELD'], '#e8e4da'], [['DEAD', 'INSIDE'], '#b01810'], [['GOD', 'FORGIVE US'], '#151515'], [['4 ALIVE', 'NEED FOOD'], '#e8e4da'], [['THEY HEAR', 'YOU'], '#b01810'], [['NO', 'LOOTERS'], '#151515'], [['SHOOT', 'THE HEAD'], '#b01810']];
@@ -2306,6 +2312,16 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     const fab = 'fabric' + Math.floor(r() * 5), fab2 = 'fabric' + Math.floor(r() * 5);
     const RB = (w, h, d, rad = 0.04, seg = 2) => { const k = 'rb' + [w, h, d, rad, seg].map(v => v.toFixed(3)).join(); if (!FURN.has(k)) FURN.set(k, new RoundedBoxGeometry(w, h, d, seg, Math.min(rad, w / 2.05, h / 2.05, d / 2.05))); return FURN.get(k); };
     const leg = (x, z, y1, w = 0.035, m = MAT.walnut) => hbox(x - w / 2, 0, z - w / 2, x + w / 2, y1, z + w / 2, m, false);
+    // [act] this house's usable furniture (house-local x, z; fx, fz: the local way you face using it)
+    { const FR = (kind, lx, lz, y, fx, fz, o = {}) => { const [x, z] = P(lx, lz), [x2, z2] = P(lx + fx, lz + fz); return furnRec(kind, x, z, y, Math.atan2(x2 - x, z2 - z), { house: H, ...o }); };
+      for (const k of [-1, 0, 1]) FR('sofa', -5.3, 2.6 + k * 0.66, 0.49, 1, 0, { seat: k + 1 });
+      FR('chair', -2.2, -2.4, 0.47, 0, 1); FR('chair', -2.2, -0.8, 0.47, 0, -1);
+      FR('toilet', 3.2, -4.47, 0.44, 0, 1, { lever: P(3.06, -4.7), leverY: 0.75 });
+      FR('bed', 4.3, 3.4, 0.7, 0, 1, { w: 1.9, l: 2.95 });   // (yaw: the way the head lies)
+      FR('lamp', -5.5, 1.0, 1.25, -1, 0, { kindOf: 'floor', shade: P(-5.5, 1.0), shadeY: 1.48 });
+      FR('lamp', 2.92, 4.68, 0.95, 0, 1, { kindOf: 'table', shade: P(2.92, 4.68), shadeY: 1.0 });
+      FR('sink', -0.9, -4.58, 0.9, 0, -1); FR('basin', 5.6, -0.55, 0.85, 1, 0); FR('shower', 5.25, -3.3, 0.58, 1, 0);
+      FR('stove', -5.6, -0.6, 0.9, -1, 0); FR('microwave', -5.64, -1.55, 1.05, -1, 0); FR('table', -2.2, -1.6, 0.77, 0, 1); }
     // living room (front left: x -6..1, z 0.4..5)
     { // the couch: a base on short legs, three seat cushions, three back cushions leaning back, rounded arms
       const fm = MAT[fab];
@@ -3104,6 +3120,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         { const [bx, bz] = P(-1.6, 0); solid(bx, bz, 0.06, 0.55, yaw, y0 + 2.3, 'metal'); }
         { const [bx, bz] = P(1.6, 0); solid(bx, bz, 0.04, 0.5, yaw, y0 + 2.3, 'glass', 0, { window: true }); }
         { const [bx, bz] = P(0.3, -0.3); solid(bx, bz, 0.95, 0.17, yaw, y0 + 0.48, 'wood', 0, { vault: true }); }
+        for (const ox of [-0.2, 0.8]) { const [qx, qz] = P(ox, -0.26), [fx2, fz2] = P(ox, 0.74); furnRec('bench', qx, qz, y0 + 0.49, Math.atan2(fx2 - qx, fz2 - qz)); }   // [act] the bus stop bench's seats
         { const [rx, rz] = P(2.3, 0.75); X(GEO.ucyl, MAT.metal, rx, 1.4, rz, 0, 0.06, 2.8, 0.06); X(GEO.uplane, D.busSign, rx, 2.5, rz, yaw + Math.PI / 2, 0.45, 0.45, 1, 0, 0, false); solid(rx, rz, 0.05, 0.05, 0, 2.8, 'metal'); }
         paint(...P(0, -0.2), 1.6, 'dirt', 0.25);
         W.anims.push(() => { D.adMat.emissiveIntensity = W.daylight < 0.45 ? 0.55 : 0; });   // the ad is backlit at night
@@ -4326,6 +4343,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       for (const ex of [-0.85, 0.85]) pm(Y.benchEnd, MAT.darkMetal, lx + ex, 0, lz);
       for (const sz2 of [-0.19, -0.065, 0.06, 0.185]) pm(GEO.ubox, MAT.plank, lx, 0.462, lz + sz2, 0, 1.9, 0.034, 0.1);
       for (const by of [0.6, 0.72, 0.84]) pm(GEO.ubox, MAT.plank, lx, by, lz + 0.235 + (by - 0.66) * 0.22, 0, 1.9, 0.09, 0.03, 0.22, 0);
+      for (const ox of [-0.45, 0.45]) { const [qx, qz] = P(lx + ox, lz - 0.02), [fx2, fz2] = P(lx + ox, lz - 1); furnRec('bench', qx, qz, 0.48, Math.atan2(fx2 - qx, fz2 - qz)); }   // [act] its two seats (facing out, away from the back)
       solid(bx, bz, 0.9, 0.25, yaw, 0.5, 'wood', 0, { vault: true }); addItems(container('bench', bx, bz + 0.4, 0.5, 'Under the bench', yaw), [['bottle', bx + 0.3, 0.01, bz + 0.05], ['cloth', bx - 0.25, 0.01, bz]]); }
     { const [sx, sz] = P(-6, -5); B.box(sx, 0, sz, 1.6, 0.25, 1.6, yaw, f => f === 'top' ? 'dirt' : 'plank', TILE); }
     for (const [lx, lz] of [[-9, -9], [8, -9], [9, 4]]) tree(...P(lx, lz), 1.1, 0);
@@ -4718,6 +4736,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   }
 
   function finish() {
+    for (const f of W.onFinish || []) { try { f(K); } catch (e) { console.error('[act] build', e); } }   // [act] js/act builders add their things (merged with the rest)
     const n0 = level.children.length;   // [perf2] (the merged town chunks made here: static for good, see shadowProxies)
     B.finish(level, MAT);
     for (const L of instLists.values()) {

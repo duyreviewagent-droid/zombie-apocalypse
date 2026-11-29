@@ -83,6 +83,7 @@ export function buildMap(K) {
     { const [a, b] = Q(0, -0.12); K.box(a, top, b, hx - 0.05, top + 0.08, hz - 0.2, yaw, bag); }
     { const [a, b] = Q(0, hz - 0.2); K.box(a, top, b, hx - 0.08, top + 0.1, 0.14, yaw, 'white'); }
     if (solidIt) K.solid(x, z, hx, hz, yaw, top, 'metal', y0, { vault: true });
+    if (W.furnRec) W.furnRec('cot', x, z, 0.5, yaw, { floorY: y0, w: hx * 2, l: hz * 2, name: label === 'Cot' ? 'the cot' : 'the bunk' });   // [act] lie down on it (js/act/common.js); the head is at local +z
     return Q;
   };
   // lab glassware along a bench top: beakers, flasks, a test-tube rack, a microscope, a sample tray

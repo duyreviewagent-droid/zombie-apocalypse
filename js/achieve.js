@@ -46,6 +46,7 @@ export const LIST = [
   { id: 'paramedic', t: 'medium', name: 'Call 911', how: 'Get patched up by a paramedic in an ambulance.' },
   { id: 'scavenger', t: 'medium', name: 'Scavenger', how: 'Search 50 places.', goal: 50, p: 'searched' },
   { id: 'highGround', t: 'medium', name: 'High Ground', how: 'Get up on a roof or a tower.' },
+  { id: 'yardIron', t: 'medium', name: 'Yard Iron', how: 'Do a full workout in the prison yard: bench, pull-ups and curls.' },   // [act-i]
   { id: 'hero', t: 'medium', name: 'Hero', how: 'Save 3 survivors.', goal: 3, p: 'saved' },
   { id: 'roadTrip', t: 'medium', name: 'Road Trip', how: 'Drive or ride 2 km.', goal: 2000, p: 'driveM', unit: 'm' },
   // VERY HARD (7)
