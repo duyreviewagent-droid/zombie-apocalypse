@@ -318,7 +318,12 @@ export function prisonMats(K) {
   add('pMat', std({ map: vinylTex([44, 70, 120], 11), roughness: 0.5 }), 1);                // blue vinyl mattress
   add('pWool', std({ map: woolTex([110, 108, 100], 12), roughness: 1 }), 1);                // grey blanket
   add('pOrange', std({ map: woolTex([226, 110, 30], 13), roughness: 0.95 }), 1);            // jumpsuits
-  add('pRubber', std({ color: 0x1a1a1c, roughness: 0.85 }), 1);
+  // [mat] interlocking rubber gym tiles (1 m squares): charcoal with coloured fleck, worn paler where the lifters stand,
+  // dark seams — was a flat near-black block that read as a hole in the yard
+  add('pRubber', std({ map: cv(256, 256, (g, w, h) => { const r = rng(31); g.fillStyle = '#3a3b3e'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) { g.fillStyle = r() < 0.12 ? `rgba(${120 + r() * 60 | 0},${40 + r() * 30 | 0},${30 + r() * 20 | 0},0.55)` : r() < 0.5 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.18)'; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); }
+    const gr = g.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.6); gr.addColorStop(0, 'rgba(255,255,255,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 3; g.strokeRect(1, 1, w - 2, h - 2); g.strokeStyle = 'rgba(255,255,255,0.06)'; g.lineWidth = 1; g.strokeRect(4, 4, w - 8, h - 8); }), roughness: 0.92 }), 1);
   add('pIron', std({ color: 0x3c3f44, roughness: 0.45, metalness: 0.75 }), 1);
   add('pGraffiti', std({ map: graffitiTex(), transparent: true, depthWrite: false, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 1);   // tags on the handball wall
   add('pScreen', std({ map: cctvTex(), emissive: 0xffffff, emissiveMap: cctvTex(), emissiveIntensity: 0.55, roughness: 0.2 }), 1);
