@@ -224,7 +224,7 @@ function glowOn(obj) {
   if (glowObj === obj) return; glowOff(); if (!obj) return;
   const mats = []; let n = 0;
   obj.traverse(o => { if (!o.isMesh || n > 40 || !o.material || Array.isArray(o.material) || !('emissive' in o.material)) return; n++;
-    const m = o.material.clone(); m.emissive = (m.emissive ? m.emissive.clone() : new THREE.Color()).lerp(new THREE.Color(0xffc870), 0.5); m.emissiveIntensity = Math.max(0.35, m.emissiveIntensity || 0);
+    const m = o.material.clone(); m.emissive = (m.emissive ? m.emissive.clone() : new THREE.Color()).lerp(new THREE.Color(0xfff2d8), 0.22); m.emissiveIntensity = Math.max(0.18, m.emissiveIntensity || 0);
     mats.push([o, o.material]); o.material = m; });
   glowObj = obj; glowMats = mats;
 }
@@ -233,7 +233,7 @@ function updateMarker() {
   if (!marker) marker = makeMarker();
   const G = E.G, show = curBest && chooseFrame >= frameN - 1 && G.state === 'play' && !PZ && !G.search && !(E.save && E.save.noOutline);
   if (!show) { marker.visible = false; glowOff(); return; }
-  const at = curBest.at; marker.visible = true; marker.position.set(at.x, at.y, at.z);
+  const at = curBest.at; marker.visible = false; marker.position.set(at.x, at.y, at.z);   // [act] no floating circle (the user disliked it): the object glows softly and its name shows in the prompt
   const d = E.camera.position.distanceTo(marker.position);
   marker.scale.setScalar(clamp(d * 0.075, 0.14, 0.42) * (1 + Math.sin(performance.now() / 260) * 0.06));
   glowOn(curBest.obj || null);

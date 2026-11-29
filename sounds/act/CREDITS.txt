@@ -70,3 +70,4 @@ mp_springs.mp3   - "Metal box springs open.ogg" (pdsounds.org, public domain) ht
 mp_paper.mp3     - "Turning a page.ogg" (pdsounds.org, public domain) https://commons.wikimedia.org/wiki/File:Turning_a_page.ogg
 mp_rim_0/1, mp_board_0/1, mp_seesaw, mp_lid_0/1.mp3 - Kenney "Impact Sounds" (impactMetal_light, impactWood_heavy, impactWood_medium, impactMetal_medium), CC0 https://kenney.nl/assets/impact-sounds
 (maple.js also plays more.js's m_scrape for the slide and the shared r/ voice and rummage clips)
+[stadium] sd_horn_0/1.mp3 - two honks from "Car Horn.wav" by 15HPanska_Ruttner_Jan, CC0 https://commons.wikimedia.org/wiki/File:Car_Horn.wav
