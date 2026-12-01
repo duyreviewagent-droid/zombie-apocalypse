@@ -24,6 +24,7 @@ import games from './games.js';
 import more from './more.js';
 
 const BUILDERS = [['common', common], ['maple', maple], ['desert', desert], ['prison', prison], ['jungle', jungle], ['stadium', stadium], ['games', games], ['more', more]];
+import items from './items.js'; BUILDERS.push(['items', items]);   // [all] every single thing on a shelf / in a drawer (js/act/items.js)
 let E = null;            // the game: { scene, world, camera, G, C, Z, P(), SND, MP, toast, think, noise, later, ... }
 const SPOTS = [];        // registered definitions
 const BUILDS = [];       // [{ map, fn }] — run while the map is built (before it's merged and gridded)
@@ -170,8 +171,8 @@ function runUse(I) {
 
 // ---------------------------------------------------------------- THE CHOOSER
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), cV = V();
-let lastKey = null, lastCands = [], pinnedKey = null, pinnedT = 0, chooseFrame = -1, frameN = 0, curBest = null;
-const AMBIG = 0.175, AMBIG_GAP = 0.07;   // both within ~10° of the aim and within ~4° of each other: ask
+let lastKey = null, lastCands = [], pinnedKey = null, pinnedT = 0, chooseFrame = -1, frameN = 0, curBest = null, chooseT = 0;
+const AMBIG = 0.175, AMBIG_GAP = 0.04;   // [all-i] both within ~10° of the aim and within ~2.3° of each other (by score: a bias that wins the tie also stops the question): ask
 function aimRay(sx = null, sy = null) {
   const G = E.G, cam = E.camera;
   if (sx != null) ndc.set(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1);
@@ -184,7 +185,7 @@ export function pinned(key) { return pinnedKey === key && performance.now() < pi
 // cands → the one thing E does now (or null). main.js context() calls this every frame (the prompt) and on E.
 export function choose(cands) {
   if (!E) return cands[0] || null;
-  chooseFrame = frameN;
+  chooseFrame = frameN; chooseT = performance.now();
   if (PZ) { curBest = null; return posedPrompt(); }
   if (PICK) { curBest = null; return null; }   // (the pick list is the prompt now)
   lastCands = cands;
@@ -200,7 +201,7 @@ export function choose(cands) {
   cands.sort((a, b) => a.score - b.score);
   const best = cands[0];
   lastKey = best.key; curBest = best;
-  const near = cands.filter(c => c.ang < AMBIG && c.ang - best.ang < AMBIG_GAP && !(pinnedKey === c.key && now < pinnedT));
+  const near = cands.filter(c => c.ang < AMBIG && c.ang - best.ang < AMBIG_GAP && c.score - best.score < AMBIG_GAP && !(pinnedKey === c.key && now < pinnedT));   // [all-i]
   const ambiguous = !(pinnedKey === best.key && now < pinnedT) && best.ang < AMBIG && near.length > 1;
   if (!ambiguous) return best;
   const list = near.slice(0, 4);
@@ -231,7 +232,8 @@ function glowOn(obj) {
 function glowOff() { if (glowMats) for (const [o, m] of glowMats) { const g = o.material; o.material = m; if (g && g !== m) g.dispose(); } glowObj = null; glowMats = null; }
 function updateMarker() {
   if (!marker) marker = makeMarker();
-  const G = E.G, show = curBest && chooseFrame >= frameN - 1 && G.state === 'play' && !PZ && !G.search && !(E.save && E.save.noOutline);
+  const G = E.G, show = curBest && (chooseFrame >= frameN - 1 || performance.now() - chooseT < 250) &&   /* [all-i] (choose() runs on the 0.1 s HUD tick: no strobing) */ G.state === 'play' && !PZ && !G.search && !(E.save && E.save.noOutline);
+  if (PICK && G.state === 'play') { marker.visible = false; const c = PICK.list[PICK.hi]; glowOn((c && c.obj) || null); return; }   // [all-i] the pick list: the row you're on glows on the object (no yellow circles)
   if (!show) { marker.visible = false; glowOff(); return; }
   const at = curBest.at; marker.visible = false; marker.position.set(at.x, at.y, at.z);   // [act] no floating circle (the user disliked it): the object glows softly and its name shows in the prompt
   const d = E.camera.position.distanceTo(marker.position);
@@ -246,12 +248,13 @@ function openPick(list) {
   const S = P().s, el = document.createElement('div'); el.id = 'actPick';
   el.innerHTML = `<div class="hd">${E.TOUCH ? 'Tap the one you mean' : 'Which one? Press a number'}</div>` + list.map((c, i) => `<button data-i="${i}"><b>${i + 1}</b><span>${c.label}${c.sub ? `<em>${c.sub}</em>` : ''}</span></button>`).join('') + `<button data-i="-1" class="x"><b>Esc</b><span>Never mind</span></button>`;
   document.body.appendChild(el);
-  const badges = list.map((c, i) => { const b = document.createElement('div'); b.className = 'actBadge'; b.textContent = i + 1; b.dataset.i = i; document.body.appendChild(b); return b; });
+  const badges = [];   // [all-i] no numbered yellow circles on the objects (the user disliked them): the hovered row glows its object softly instead
   const pickI = i => { const L = PICK && PICK.list; closePick(); if (i >= 0 && L && L[i]) { lastKey = L[i].key; pinnedKey = L[i].key; pinnedT = performance.now() + 2500; L[i].go(); } };
   const onTap = e => { const t = e.target.closest && e.target.closest('[data-i]'); if (!t) return; e.preventDefault(); e.stopPropagation(); pickI(+t.dataset.i); };
   el.addEventListener('click', onTap); el.addEventListener('touchend', onTap, { passive: false });
-  for (const b of badges) { b.addEventListener('click', onTap); b.addEventListener('touchend', onTap, { passive: false }); }
-  PICK = { list, el, badges, t: 0, x: S.pos.x, z: S.pos.z, pickI };
+  const onHov = e => { const t = e.target.closest && e.target.closest('[data-i]'); if (t && PICK && +t.dataset.i >= 0) PICK.hi = +t.dataset.i; };
+  el.addEventListener('mouseover', onHov); el.addEventListener('touchstart', onHov, { passive: true });
+  PICK = { list, el, badges, t: 0, x: S.pos.x, z: S.pos.z, pickI, hi: 0 };
 }
 function closePick() { if (!PICK) return; PICK.el.remove(); for (const b of PICK.badges) b.remove(); PICK = null; }
 const pV = V();
@@ -259,7 +262,7 @@ function updatePick(dt) {
   if (!PICK) return;
   const S = P() && P().s; PICK.t += dt;
   if (!S || E.G.state !== 'play' || PICK.t > 10 || Math.hypot(S.pos.x - PICK.x, S.pos.z - PICK.z) > 0.9 || E.G.grabbedBy) { closePick(); return; }
-  PICK.list.forEach((c, i) => { pV.set(c.at.x, c.at.y, c.at.z).project(E.camera); const b = PICK.badges[i]; const on = pV.z < 1; b.style.display = on ? '' : 'none'; if (on) { b.style.left = ((pV.x + 1) / 2 * innerWidth) + 'px'; b.style.top = ((1 - pV.y) / 2 * innerHeight) + 'px'; } });
+  // [all-i] (no badges to place any more)
 }
 
 // ---------------------------------------------------------------- input: the pick list's keys, the mini game's keys, tap-to-select

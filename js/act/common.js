@@ -27,6 +27,10 @@ export default function setup(A) {
   const powerOut = W => W && W.powerOn === 0;
   // onBuild runs before the route map exists (world.walkable would throw): hide it from findFree meanwhile
   const build = (map, fn) => A.onBuild(map, K => { const W = A.world, wk = W.walkable; W.walkable = null; try { fn(K); } finally { W.walkable = wk; } });
+  // [all] first of all (once the map's ready): every designed piece the builders recorded (an oven, a sink, a locker...)
+  // becomes a usable thing — furniture records for the kinds below (stove, sink, microwave), the rest for section 16
+  const ALL = { W: null, raw: [], fridges: [], things: [] };
+  A.registerSpot({ id: 'all.prep', map: '*', where: W => { prepAll(W); return []; }, use() { } });
 
   // ================================================================ 1 · SIT (chairs, the couch, toilets, benches, bleachers)
   // One spot on every seat the world recorded (world.furn: sofa, chair, toilet, bench, stool). E sits you down: the real body
@@ -40,7 +44,9 @@ export default function setup(A) {
     // (containers of these kinds are cupboards under benches: not seats. A townsperson already sat there: not for you)
     canUse: (G, P, c) => !c.c && !(c.C.npcs || []).some(u => u.sitting && Math.hypot(u.sitting.x - c.rec.x, u.sitting.z - c.rec.z) < 0.45),
     // patio chairs (the breakable kind 'chair' on Maple lawns): a seat while they're standing
-    where: W => (W.breakables || []).filter(b => b.kind === 'chair' && b.mode === 'tip').map(b => ({ x: b.x, z: b.z, y: 0.44, yaw: b.yaw + Math.PI, floorY: b.floor || 0, rec: { kind: 'chair', x: b.x, z: b.z, brk: b, name: 'the garden chair' } })),
+    where: W => [...(W.breakables || []).filter(b => b.kind === 'chair' && b.mode === 'tip').map(b => ({ x: b.x, z: b.z, y: 0.44, yaw: b.yaw + Math.PI, floorY: b.floor || 0, rec: { kind: 'chair', x: b.x, z: b.z, brk: b, name: 'the garden chair' } })),
+      // [all] the dugout benches and the bench seats that are only recorded as "under the bench" cupboards: a seat on top too
+      ...W.containers.filter(c2 => c2.kind === 'bench' && /dugout|bench|bleacher/i.test(c2.label) && !(W.furn || []).some(f => (f.kind === 'bench' || f.kind === 'bleacher') && Math.hypot(f.x - c2.x, f.z - c2.z) < 1.2)).map(c2 => ({ x: c2.x, z: c2.z, y: 0.46, yaw: c2.stand ? c2.stand.yaw + Math.PI : (c2.yaw || 0), floorY: c2.floorY ?? 0, rec: { kind: 'bench', x: c2.x, z: c2.z, name: /dugout/i.test(c2.label) ? 'the dugout bench' : 'the bench' } }))],
     use(c) {
       if (c.rec.brk && c.rec.brk.broken) { c.think('It\'s knocked over.', 2); return; }
       const k = c.rec.kind, soft = k === 'sofa';
@@ -336,27 +342,28 @@ export default function setup(A) {
   A.registerSpot({
     id: 'fridge', map: '*', radius: 1.6,
     // (the container itself is "Search the fridge", at its middle: this is the handle, up on the door — aim picks)
-    where: W => W.containers.filter(c => c.kind === 'fridge' && !/sample/i.test(c.label)).map(c => ({ x: c.x, z: c.z, y: Math.min(1.7, Math.max(0.8, c.y || 1) + 0.42), yaw: c.stand ? c.stand.yaw : c.yaw || 0, floorY: c.floorY ?? (c.y > 2.4 ? c.y - 1.2 : 0), c })),
-    label: c => /drink|bar/i.test(c.c.label) ? 'Grab a cold drink' : 'Grab a bite from the fridge',
-    sub: c => /drink|bar/i.test(c.c.label) ? 'something cold' : c.state.ate ? 'nothing left worth eating' : outbreak(c.G) && c.G.day > 1 ? 'if anything\'s still good' : 'leftovers',
+    where: W => [...W.containers.filter(c => c.kind === 'fridge' && !/sample/i.test(c.label)).map(c => ({ x: c.x, z: c.z, y: Math.min(1.7, Math.max(0.8, c.y || 1) + 0.42), yaw: c.stand ? c.stand.yaw : c.yaw || 0, floorY: c.floorY ?? (c.y > 2.4 ? c.y - 1.2 : 0), c })), ...(prepAll(W), ALL.fridges)],   // [all] (+ every other fridge in the world)
+    label: c => /drink|bar/i.test(fridgeLabel(c)) ? 'Grab a cold drink' : 'Grab a bite from the fridge',
+    sub: c => /drink|bar/i.test(fridgeLabel(c)) ? 'something cold' : c.state.ate ? 'nothing left worth eating' : outbreak(c.G) && c.G.day > 1 ? 'if anything\'s still good' : 'leftovers',
     canUse: (G, P, c) => c.state.ate ? 'Nothing left in there I\'d eat.' : (G.food > 92 && G.water > 92 ? 'I\'m not hungry.' : true),
     use(c) {
       const p = c.at, cc = c.c; c.face(p.x, p.z);
       const hp = { x: p.x, y: p.y + 0.15, z: p.z };
       c.hands(1, hp, { inT: 0.35, hold: 0.6, out: 0.35, curl: 0.85 });
-      c.later(() => { if (cc && c.world.open(cc)) { c.SND.opening && c.SND.opening('fridge', V3(cc.x, cc.y, cc.z)); } }, 0.35);
+      c.later(() => { if (cc && c.world.open(cc)) { c.SND.opening && c.SND.opening('fridge', V3(cc.x, cc.y, cc.z)); } else if (!cc) c.SND.opening && c.SND.opening('fridge', V3(p.x, p.y, p.z)); }, 0.35);   // [all]
       c.later(() => {
         const spoiled = outbreak(c.G) && c.G.day > 2 && Math.random() < 0.4;
         c.state.ate = true;
         if (spoiled) { c.think('Ugh. Everything in here has gone off.', 2.5); c.sound('r/v_cough_m', null, { n: 4, gain: 0.4 }); return; }
         c.anim('Consume', { up: true });
-        if (/drink|bar/i.test(c.c.label)) { c.later(() => { c.SND.drink && c.SND.drink(); c.G.water = Math.min(100, c.G.water + 30); c.G.stam = Math.min(100, (c.G.stam || 0) + 15); }, 0.8); c.toast(pick(['An ice-cold soda. Still cold!', 'A bottle of water, cold as anything.', 'Orange soda. Warm, but wet.']), 'good', 'water'); return; }
+        if (/drink|bar/i.test(fridgeLabel(c))) { /* [all] */ c.later(() => { c.SND.drink && c.SND.drink(); c.G.water = Math.min(100, c.G.water + 30); c.G.stam = Math.min(100, (c.G.stam || 0) + 15); }, 0.8); c.toast(pick(['An ice-cold soda. Still cold!', 'A bottle of water, cold as anything.', 'Orange soda. Warm, but wet.']), 'good', 'water'); return; }
         c.later(() => { c.SND.eat && c.SND.eat(); c.G.food = Math.min(100, c.G.food + 16); c.G.water = Math.min(100, c.G.water + 8); }, 0.8);
         c.toast(pick(['Cold pizza. Still good.', 'Half a sandwich and some milk.', 'Yogurt and a cold chicken leg.', 'Leftover pasta, straight from the box.']), 'good', 'food');
       }, 1.1);
       c.noise(c.at, 2);
     },
   });
+  function fridgeLabel(c) { return (c.c && c.c.label) || (c.rec && c.rec.label) || ''; }   // [all]
   const CANS = ['soup', 'beans'];
   const haveCan = G => CANS.find(k => (G.inv[k] || 0) > 0);
   function cookMeal(c, how) {
@@ -594,6 +601,7 @@ export default function setup(A) {
       if (W.mapId === 'maple') for (const H of furnHouses()) {
         { const [x, z] = HP(H, -5.05, 4.5); out.push({ x, z, y: 1.6, yaw: HY(H, 0, 1), floorY: 0, rec: { kind: 'book', name: 'a book' } }); }
         { const [x, z] = HP(H, -3.7, 2.4); out.push({ x, z, y: 0.47, yaw: HY(H, -1, 0), floorY: 0, rec: { kind: 'magazine', name: 'the magazine' } }); }
+        { const [x, z] = HP(H, 2.8, 4.44); out.push({ x, z, y: 0.64, yaw: HY(H, 0, 1), floorY: 0, rec: { kind: 'book', name: 'the book on the nightstand' } }); }   // [all]
       }
       for (const r of A.find.furn(['books', 'magazine', 'paper'])) out.push({ x: r.x, z: r.z, y: r.y, yaw: r.yaw, floorY: r.floorY || 0, rec: { kind: r.kind === 'books' ? 'book' : r.kind, name: r.name } });
       for (const n of NEWS) out.push({ x: n.x, z: n.z, y: 0.12, yaw: n.yaw, floorY: n.fy || 0, obj: n.mesh, rec: { kind: 'paper', name: 'the newspaper' } });
@@ -637,6 +645,7 @@ export default function setup(A) {
   const loGeo = {
     ball: new THREE.SphereGeometry(0.11, 18, 12), soccer: new THREE.IcosahedronGeometry(0.11, 2),
     can: new THREE.CylinderGeometry(0.033, 0.033, 0.12, 14), bottle: new THREE.CylinderGeometry(0.035, 0.035, 0.26, 12),
+    toy: new THREE.SphereGeometry(0.11, 16, 12),   // [all] the kids' rubber balls
   };
   { // the bottle: a lathed neck (one geometry for all of them)
     const pts = [[0, -0.13], [0.035, -0.13], [0.037, -0.12], [0.037, 0.04], [0.03, 0.07], [0.014, 0.1], [0.013, 0.13], [0, 0.13]].map(([x, y]) => new THREE.Vector2(x, y));
@@ -656,10 +665,12 @@ export default function setup(A) {
       soccer: new THREE.MeshStandardMaterial({ map: ballTex('soccer'), roughness: 0.5 }),
       can: [0, 1, 2, 3].map(() => new THREE.MeshStandardMaterial({ map: ballTex('can'), roughness: 0.35, metalness: 0.6 })),
       bottle: [0x3d6b2a, 0x6b3a12, 0x9fb7a8].map(c2 => new THREE.MeshPhysicalMaterial({ color: c2, roughness: 0.15, metalness: 0, transparent: true, opacity: 0.8 })),
+      toy: [0xd8342c, 0x2f6fd0, 0xf2c230].map(c2 => new THREE.MeshStandardMaterial({ color: c2, roughness: 0.45 })),   // [all]
     };
     const m = loMats[kind]; return Array.isArray(m) ? pick(m) : m;
   };
-  const LOI = { ball: { r: 0.11, bounce: 0.72, name: 'the basketball', noise: 9 }, soccer: { r: 0.11, bounce: 0.6, name: 'the football', noise: 8 }, can: { r: 0.04, bounce: 0.35, name: 'the can', noise: 14 }, bottle: { r: 0.04, bounce: 0.2, name: 'the bottle', noise: 22 } };
+  const LOI = { ball: { r: 0.11, bounce: 0.72, name: 'the basketball', noise: 9 }, soccer: { r: 0.11, bounce: 0.6, name: 'the football', noise: 8 }, can: { r: 0.04, bounce: 0.35, name: 'the can', noise: 14 }, bottle: { r: 0.04, bounce: 0.2, name: 'the bottle', noise: 22 }, toy: { r: 0.11, bounce: 0.78, name: 'the rubber ball', noise: 5 } };   // [all]
+  const BALLISH = k => k === 'ball' || k === 'soccer' || k === 'toy';
   function spawnLoose(kind, x, z, fy, opt = {}) {
     const mesh = new THREE.Mesh(loGeo[kind], loMat(kind)); mesh.castShadow = true;
     const I = LOI[kind], o = { kind, mesh, pos: V3(x, fy + (kind === 'bottle' || kind === 'can' ? I.r : I.r), z), vel: V3(), fy, rest: true, gone: false, spin: V3(), q: new THREE.Quaternion(), r: I.r, home: [x, z, fy], dyn: !!opt.dyn };
@@ -675,6 +686,10 @@ export default function setup(A) {
   build('*', () => {
     for (const o of LO.list) o.mesh.removeFromParent(); LO.list.length = 0; LO.held = null; LO.world = A.world;
     const W = A.world, m = W.mapId, place = (kind, x, z, r = 0.9) => { const f = A.findFree(x, z, r, 3); if (!f) return; const fy = W.groundY ? W.groundY(f.x, f.z, 0.3, true) : 0; spawnLoose(kind, f.x, f.z, fy); };
+    // [all] every ball the builders left lying about (the one under each driveway hoop, the kids' rubber balls on the
+    // lawns, in the playground, on the living-room rug) is a real one: kick it, pick it up, throw it, shoot it
+    for (const b of W.actBalls || []) { const fy = 0; spawnLoose(b.kind, b.x, b.z, fy); }
+    W.actBalls = [];
     if (m === 'maple') {
       const hs = W.houses.filter(H => H.rooms && H.rooms.length > 2);
       hs.forEach((H, i) => { if (i % 3 === 0) { const [x, z] = HP(H, -3 + (i % 5), -8.5); place(i % 2 ? 'soccer' : 'ball', x, z); } if (i % 4 === 1) { const [x, z] = HP(H, 4.5, 9.2); place(i % 8 === 1 ? 'bottle' : 'can', x, z, 0.6); } });
@@ -700,20 +715,20 @@ export default function setup(A) {
       o.pos.y = g + o.r; o.fy = g;
       if (o.vel.y < -0.6) { const v = -o.vel.y; landFx(o, v); o.vel.y = v * LOI[o.kind].bounce; if (o.kind === 'bottle' && v > 4) { smash(o); return; } }
       else o.vel.y = 0;
-      const fr = o.kind === 'ball' || o.kind === 'soccer' ? 0.6 : 2.5; const sp = Math.hypot(o.vel.x, o.vel.z);
+      const fr = BALLISH(o.kind) ? 0.6 : 2.5; /* [all] */ const sp = Math.hypot(o.vel.x, o.vel.z);
       if (sp > 0) { const k = Math.max(0, sp - fr * dt) / sp; o.vel.x *= k; o.vel.z *= k; }
       if (sp < 0.05 && Math.abs(o.vel.y) < 0.3) { o.vel.set(0, 0, 0); o.rest = true; if (o.kind === 'can' || o.kind === 'bottle') { o.mesh.rotation.set(Math.PI / 2, 0, o.mesh.rotation.z); } }
     }
     W.collide && (tmpV.set(o.pos.x, o.fy, o.pos.z), W.collide(tmpV, o.r), (Math.abs(tmpV.x - o.pos.x) + Math.abs(tmpV.z - o.pos.z) > 1e-4 && (o.vel.x *= -0.5, o.vel.z *= -0.5, o.pos.x = tmpV.x, o.pos.z = tmpV.z)));
     // roll / tumble
     const sp = Math.hypot(o.vel.x, o.vel.z);
-    if (sp > 0.01) { tmpV.set(o.vel.z, 0, -o.vel.x).normalize(); o.mesh.rotateOnWorldAxis(tmpV, sp * dt / o.r * (o.kind === 'ball' || o.kind === 'soccer' ? 1 : 0.3)); }
+    if (sp > 0.01) { tmpV.set(o.vel.z, 0, -o.vel.x).normalize(); o.mesh.rotateOnWorldAxis(tmpV, sp * dt / o.r * (BALLISH(o.kind) ? 1 : 0.3)); }   // [all]
     o.mesh.position.copy(o.pos);
   }
   function landFx(o, v) {
     if (v < 0.8) return;
     const p = o.pos, g = Math.min(1, v / 7);
-    if (o.kind === 'ball' || o.kind === 'soccer') A.sound('r/hit_punch', p, { n: 24, gain: 0.25 * g + 0.08, rate: o.kind === 'ball' ? 0.75 : 0.9, ref: 2 });
+    if (BALLISH(o.kind)) A.sound('r/hit_punch', p, { n: 24, gain: 0.25 * g + 0.08, rate: o.kind === 'ball' ? 0.75 : o.kind === 'toy' ? 1.15 : 0.9, ref: 2 });   // [all]
     else if (o.kind === 'can') A.sound('r/metal_fall', p, { n: 5, gain: 0.25 * g + 0.1, rate: 1.7, ref: 2 });
     else A.sound('r/glass', p, { n: 7, gain: 0.15 * g, rate: 1.6, ref: 2 });
     if (v > 2.5) A.noise(V3(p.x, p.y, p.z), LOI[o.kind].noise * g + 3);
@@ -744,7 +759,7 @@ export default function setup(A) {
         const B = S.B.RightHand; if (B) { B.getWorldPosition(handP); o.pos.copy(handP); o.pos.y -= 0.02; o.mesh.position.copy(o.pos); }
         continue;
       }
-      if (o.kind === 'ball' || o.kind === 'soccer' || o.kind === 'can') autoKick(o, S);
+      if (BALLISH(o.kind) || o.kind === 'can') autoKick(o, S);   // [all]
       if (!o.rest) { const sub = Math.ceil(dt / 0.02); for (let i = 0; i < sub && !o.gone; i++) stepLoose(o, dt / sub); }
     }
     if (LO.held && (!A.P.alive || ZA().DRIVE && ZA().DRIVE.active && ZA().DRIVE.active())) dropHeld();
@@ -758,7 +773,7 @@ export default function setup(A) {
     id: 'loose', map: '*', radius: 1.25,
     where: () => LO.list.map(o => ({ x: o.pos.x, z: o.pos.z, y: o.pos.y - o.fy, yaw: 0, floorY: o.fy, obj: o.mesh, rec: { o } })),
     label: c => 'Pick up ' + LOI[c.rec.o.kind].name,
-    sub: c => c.rec.o.kind === 'ball' || c.rec.o.kind === 'soccer' ? (c.touch ? 'or just run into it' : 'or just run into it to kick it') : 'throw it to make a noise somewhere else',
+    sub: c => BALLISH(c.rec.o.kind) ? (c.touch ? 'or just run into it' : 'or just run into it to kick it') : 'throw it to make a noise somewhere else',
     canUse: (G, P, c) => { const o = c.rec.o; return !!o && !o.gone && !LO.held && o.vel.lengthSq() < 4; },
     los: true,
     use(c) {
@@ -793,7 +808,7 @@ export default function setup(A) {
       c.later(() => {
         if (LO.held !== o) return;
         LO.held = null; c.hands(1, null);
-        const S = c.S, sp = o.kind === 'ball' || o.kind === 'soccer' ? 9 : 13;
+        const S = c.S, sp = BALLISH(o.kind) ? 9 : 13;   // [all]
         o.pos.set(S.pos.x + Math.sin(S.yaw) * 0.35, (S.gy || 0) + 1.7, S.pos.z + Math.cos(S.yaw) * 0.35);
         o.vel.set(dir.x * sp, dir.y * sp + 2.6, dir.z * sp); o.rest = false;
         c.SND.throwWhoosh && c.SND.throwWhoosh();
@@ -1111,6 +1126,325 @@ export default function setup(A) {
     sub: c => outbreak(c.G) ? 'is anyone still out there?' : 'call someone',
     canUse: (G, P, c) => G.phase === 'news' ? false : true,
     use(c) { usePhone(c, c.rec); },
+  });
+
+  // ================================================================ 16 · EVERYTHING ELSE [all]
+  // "Everything matches": every instance of a kind works the same, on every map. What the builders recorded as they drew
+  // (js/maps/decor.js notes every designed piece: an oven, a sink, a locker, a menu board...; world.js the balls) is
+  // turned into usable things here, once, when the map is ready (no per-frame scans). Each one: the real body walks its
+  // hand to the handle / the button / the page, a real sound, and something true happens.
+  const CFL = c => c.floorY ?? (c.y > 2.4 ? c.y - 1.2 : 0);
+  // decor cell → what it is (the kinds the other sections already handle become furniture records: stove, sink, microwave)
+  const CELL = {
+    hob: 'stove', oven: 'stove', cooker: 'stove', sink: 'sink', microwave: 'microwave', fridge: 'fridge', fridgeOld: 'fridge', drinks: 'fridge',
+    cab2: 'cupboard', cabWood2: 'cupboard', steelDoor: 'cupboard', drawers3: 'drawers', locker: 'locker', footlocker: 'chest', chest: 'chest', wardrobe: 'wardrobe',
+    toolchest: 'toolchest', medcab: 'medcab', gunCab: 'guncab', filing: 'filing', dishwasher: 'dishwasher', coffee: 'coffee', console: 'console', breaker: 'breaker',
+    menu: 'menu', notice: 'notice', map: 'map', tactics: 'tactics', eyechart: 'eyechart', retablo: 'retablo', barBack: 'barback', tools: 'tools', gym: 'gymposter',
+    merch: 'merch', labBench: 'labbench', fryer: 'fryer',   // (the stadium's shirts on their pegs are stadium.js's kit)
+  };
+  function prepAll(W) {
+    if (ALL.W === W) return; ALL.W = W; ALL.fridges = []; ALL.things = [];
+    const raw = W.actRec || []; W.actRec = [];
+    const fl = (x, z, y) => { try { return W.groundY ? W.groundY(x, z, y + 0.3) : 0; } catch { return 0; } };
+    const nearF = (ks, x, z, fy, r) => (W.furn || []).some(f => ks.includes(f.kind) && Math.hypot(f.x - x, f.z - z) < r && Math.abs((f.floorY || 0) - fy) < 1.5);
+    const nearC = (x, z, fy, r, f = null) => W.containers.some(c => Math.hypot(c.x - x, c.z - z) < r && Math.abs(CFL(c) - fy) < 1.6 && (!f || f(c)));
+    const nearT = (k, x, z, fy, r) => ALL.things.some(t => t.rec.kind === k && Math.hypot(t.x - x, t.z - z) < r && Math.abs(t.floorY - fy) < 1.5);
+    const hobs = raw.filter(R => R.cell === 'hob');
+    for (const R of raw) {
+      const k = CELL[R.cell]; if (!k) continue;
+      const fx = Math.sin(R.yaw), fz = Math.cos(R.yaw), uy = R.yaw + Math.PI;   // (the front faces R.yaw: you face the other way)
+      const fy = fl(R.x, R.z, R.y0), top = R.how === 'top';
+      const fxw = R.x + fx * (R.hz + 0.02), fzw = R.z + fz * (R.hz + 0.02);   // the middle of the front face
+      if (k === 'stove') {
+        if (!top && hobs.some(h => Math.hypot(h.x - R.x, h.z - R.z) < 0.5)) continue;   // (the hob on top of it is the stove)
+        if (nearF(['stove'], R.x, R.z, fy, 0.9)) continue;
+        const hy = (top ? R.y0 : R.y1) - fy; W.furnRec('stove', R.x, R.z, hy, uy, { floorY: fy, hobY: hy, gas: R.cell !== 'oven', all: 1 });
+      } else if (k === 'sink') {
+        if (nearF(['sink', 'basin'], R.x, R.z, fy, 0.8)) continue;
+        const d = Math.max(0.1, R.hz - 0.07); W.furnRec('sink', R.x, R.z, R.y0 - fy, uy, { floorY: fy, tap: [R.x - fx * d, R.z - fz * d], tapY: R.y0 - fy + 0.24, all: 1 });
+      } else if (k === 'microwave') {
+        if (nearF(['microwave'], R.x, R.z, fy, 0.6)) continue;
+        W.furnRec('microwave', fxw, fzw, R.y0 - fy + 0.15, uy, { floorY: fy, all: 1 });
+      } else if (k === 'fridge') {
+        if (nearC(R.x, R.z, fy, 1.0, c => c.kind === 'fridge' || c.kind === 'cooler' || c.kind === 'pharmacy')) continue;
+        ALL.fridges.push({ x: fxw, z: fzw, y: clamp((R.y1 - fy) * 0.62, 0.8, 1.6), yaw: uy, floorY: fy, rec: { kind: 'fridge', label: R.cell === 'drinks' ? 'Drinks fridge' : 'Fridge' } });
+      } else {
+        // cupboards, drawers, lockers, chests: the searchable ones already are (E: Search) — these are the ones that weren't
+        if (['cupboard', 'drawers', 'locker', 'chest', 'wardrobe', 'toolchest', 'medcab', 'guncab', 'filing', 'labbench'].includes(k) && nearC(R.x, R.z, fy, 1.1)) continue;
+        if (R.how === 'boxN' && ['cupboard', 'drawers'].includes(k)) continue;   // (the back of a counter: its doors face the other side)
+        const y = clamp((R.how === 'face' ? (R.y0 + R.y1) / 2 : Math.min(R.y1 - 0.15, R.y0 + (R.y1 - R.y0) * 0.6)) - fy, 0.35, 1.75);
+        if (nearT(k, fxw, fzw, fy, k === 'shirt' ? 0.5 : 0.75)) continue;   // (a run of the same: one every ~0.8 m)
+        const out = ['cupboard', 'drawers', 'dishwasher', 'fryer'].includes(k) ? 0.14 : 0;   // [all-i] under a counter: the point stands proud of the doors (never inside the counter's box, so every copy can be reached)
+        ALL.things.push({ x: fxw + fx * out, z: fzw + fz * out, y, yaw: uy, floorY: fy, rec: { kind: k, cell: R.cell, x: fxw, z: fzw, w: R.hx } });
+      }
+    }
+    if (W.mapId === 'maple') mapleHouse(W);
+  }
+
+  // ---- what each thing is, says and does ------------------------------------------------------------------------------
+  const T = {
+    cupboard: { label: 'Open the cupboard', sub: 'see what\'s in there', open: 'door', lines: ['Plates and bowls, stacked neat.', 'Pots and pans. Nothing to eat.', 'Bleach, sponges, rubber gloves.', 'Tupperware. So much Tupperware.', 'Empty. Somebody cleared it out already.', 'Mugs. One says WORLD\'S BEST DAD.'] },
+    drawers: { label: 'Open the drawers', sub: 'rummage through them', open: 'slide', lines: ['Knives, forks, spoons. A bottle opener.', 'Takeout menus, rubber bands, dead batteries.', 'Tea towels, folded.', 'Foil, cling film, a roll of tape.', 'Junk. Keys to nothing, a broken watch.', 'Paperwork. Bills nobody will pay now.'] },
+    locker: { label: 'Open the locker', sub: 'see whose it was', open: 'door', lines: ['A photo taped inside the door. Somebody\'s kids.', 'A jacket on the hook and a pair of boots.', 'A gym towel and deodorant.', 'A padlock hanging open. Empty.', 'A lunchbox. I don\'t want to know.'] },
+    chest: { label: 'Lift the lid', sub: 'look inside', open: 'lid', lines: ['Blankets, folded tight.', 'Old letters tied with string.', 'Spare clothes, smelling of mothballs.', 'Nothing but dust.'] },
+    wardrobe: { label: 'Open the wardrobe', sub: 'look inside', open: 'door', lines: ['Shirts on hangers. A wedding dress in a bag.', 'Coats, and a shoebox of photos.', 'Empty hangers swinging.'] },
+    toolchest: { label: 'Open the tool chest', sub: 'drawers of tools', open: 'slide', lines: ['Sockets and spanners, all in order.', 'Screwdrivers, a hammer, a tape measure.', 'Greasy rags and a box of nails.'] },
+    medcab: { label: 'Open the cabinet', sub: 'look on the shelves', open: 'door', lines: ['Cotton swabs, tongue depressors, gauze.', 'Empty pill bottles. Picked clean.', 'A blood pressure cuff and a box of gloves.'] },
+    guncab: { label: 'Try the gun cabinet', sub: 'locked?', open: 'door', lines: ['Chained and padlocked. Empty racks behind the glass.'] },
+    filing: { label: 'Open the filing cabinet', sub: 'flip through the files', open: 'slide', lines: ['Files, A to F. Names, dates, nothing useful.', 'Old reports. Someone circled the word OUTBREAK.', 'Invoices. Hundreds of invoices.'] },
+    labbench: { label: 'Look over the lab bench', sub: 'sample jars, labels', lines: ['Sample jars in neat rows: soil, leaves, a beetle in alcohol.', 'A microscope, a slide still on it. Something... wriggling.', 'Notes in tidy handwriting: "Day 12 — the bite samples are spreading."'] },
+    dishwasher: { label: 'Open the dishwasher', sub: 'pull the door down', open: 'door', lines: ['Clean plates. Somebody ran it that morning.', 'Dirty plates. It never got switched on.'] },
+    fryer: { label: 'Look in the fryer', sub: 'cold oil', lines: ['Cold, grey oil with a basket of fries still in it.'] },
+    menu: { label: 'Read the menu', sub: 'what\'s on', read: true, lines: ['Burgers, hot dogs, fries. The prices are crazy.', 'Today\'s special: chili. It\'ll be the special forever now.', 'Coffee, empanadas, horchata. Cash only.', 'Meal deal: a pie and a drink. Half time only.'] },
+    notice: { label: 'Read the notice', sub: 'pinned up', read: true, lines: ['LOCKDOWN: return to your cell when the siren sounds.', 'Visiting hours cancelled until further notice.', 'Report all injuries to the infirmary at once.', 'No running. No fighting. No exceptions.'] },
+    map: { label: 'Look at the map', sub: 'where am I?', read: true, lines: ['A red pin: YOU ARE HERE. The river, the camp, the strip.', 'Somebody drew a route in pencil, out to the landing strip.'] },
+    tactics: { label: 'Study the tactics board', sub: 'the gaffer\'s plan', read: true, lines: ['4-4-2. Arrows everywhere. "PRESS HIGH!" underlined twice.', 'Magnets for players. Number 9 knocked onto the floor.'] },
+    eyechart: { label: 'Read the eye chart', sub: 'from here', read: true, lines: ['E. F P. T O Z. L P E D... I can still read the bottom line.'] },
+    retablo: { label: 'Look at the painting', sub: 'painted on tin', read: true, lines: ['A little saint painted on tin, thanking him for a cure. Somebody prayed here.'] },
+    barback: { label: 'Look at the bottles', sub: 'behind the bar', read: true, lines: ['Rows of bottles behind the bar. Not now.', 'A mirror behind the bottles. I look terrible.'] },
+    tools: { label: 'Look at the tools', sub: 'on the pegboard', read: true, lines: ['Every tool has its outline drawn on the board. Two are missing.', 'Hammers, saws, a crowbar outline — no crowbar.'] },
+    gymposter: { label: 'Read the gym poster', sub: 'how to lift', read: true, lines: ['"LIFT WITH YOUR LEGS. Keep your back straight." Good advice.'] },
+    merch: { label: 'Look at the scarves', sub: 'the club shop', read: true, lines: ['Scarves, shirts, keyrings. Half price — forever, now.'] },
+    coffee: { label: 'Make a coffee', sub: 'a hot cup: more stamina for a while' },
+    console: { label: 'Check the camera monitors', sub: 'see what\'s moving out there' },
+    breaker: { label: 'Flip the breaker', sub: 'the fuse board' },
+  };
+  const LT = (k, c) => typeof T[k].label === 'function' ? T[k].label(c) : T[k].label;
+  // look / open: the hand goes to it (down on a knee for the low ones), a real sound, and you see what's there
+  function lookIn(c, d) {
+    const st = c.state, p = c.at, low = c.spot.y < 0.6;
+    c.face(p.x, p.z);
+    if (low) c.pose('crouch', { leaveLabel: 'Stand up' });
+    c.hands(1, { x: p.x, y: p.y, z: p.z }, { inT: low ? 0.5 : 0.32, hold: d.read ? 0.05 : 0.4, out: 0.35, curl: d.read ? 0.2 : 0.8 });
+    if (d.read) { c.hands(1, null); c.anim('Interact', { up: true }); }
+    c.later(() => {
+      if (d.open) { if (d.open === 'slide' || d.open === 'lid' || d.open === 'door') c.SND.opening && c.SND.opening(d.open, V3(p.x, p.y, p.z)); c.sound('r/rummage', p, { n: 29, gain: 0.3, ref: 1.5 }); c.noise(p, 3); }
+      else if (d.read) c.sound('act/page', p, { n: 3, gain: 0.25, ref: 1.5, rate: 1.1 });
+      st.i = ((st.i ?? Math.floor(Math.random() * d.lines.length)) + 1) % d.lines.length;
+      c.think(d.lines[st.i], 3);
+      st.seen = true;
+    }, low ? 0.55 : 0.35);
+    if (low) c.later(() => c.posed() === 'crouch' && c.leave('code'), 2.2);
+  }
+  // a coffee machine: the button, the grind and the pour, a hot cup in your hands
+  function coffee(c) {
+    const st = c.state, p = c.at;
+    st.busy = true; c.face(p.x, p.z);
+    c.pose('stand', { back: 0.5, leaveLabel: 'Step away', sub: 'wait for it', onLeave: () => { st.busy = false; if (st.snd) st.snd.stop(0.2); } });
+    c.hands(1, { x: p.x, y: p.y + 0.12, z: p.z }, { inT: 0.35, hold: 0.25, out: 0.3, curl: 0.5 });
+    c.later(() => { c.SND.mech && c.SND.mech('switch', V3(p.x, p.y, p.z)); st.snd = c.sound('act/m_hiss', p, { n: 3, gain: 0.35, ref: 1.5, rate: 0.7 }); c.noise(p, 3); }, 0.35);
+    c.later(() => { if (!st.busy) return; st.snd = c.sound('act/d_pour', p, { gain: 0.3, rate: 1.8, ref: 1.2, vary: 0 }); c.later(() => st.snd && st.snd.stop(0.3), 2.2); }, 1.6);
+    c.later(() => {
+      if (!st.busy) return; st.busy = false; st.t = c.G.t;
+      c.hands(1, { x: p.x, y: p.y - 0.12, z: p.z }, { inT: 0.3, hold: 0.2, out: 0.3, curl: 0.95 });
+      c.later(() => { if (c.posed() === 'stand') c.leave('code'); c.anim('Consume', { up: true }); c.later(() => c.SND.drink && c.SND.drink(), 0.8); c.G.water = Math.min(100, c.G.water + 8);
+        c.buff('coffee', 150, { label: 'Coffee', icon: '☕', stamina: 3.5, speed: 1.04 }); c.toast(pick(['Hot coffee. Bitter, perfect.', 'Black coffee. Wide awake now.', 'Coffee — the best thing that\'s happened all day.']), 'good', 'water'); }, 0.5);
+    }, 4.4);
+  }
+  // the security monitors: how many of them each camera can see
+  function cameras(c) {
+    const p = c.at; c.face(p.x, p.z);
+    c.pose('lean', { bend: 0.18, back: 0.5, leaveLabel: 'Step back' });
+    c.hands(0, { x: p.x, y: p.y, z: p.z }, { inT: 0.35, hold: 1.6, out: 0.35, curl: 0.3 });
+    c.later(() => c.sound('act/sd_beep', p, { gain: 0.25, ref: 1.5 }), 0.4);
+    c.later(() => {
+      const n1 = nearZ(p.x, p.z, 25), n2 = nearZ(p.x, p.z, 70) - n1;
+      c.think(n1 + n2 === 0 ? 'Camera after camera: empty corridors, empty yards. Too quiet.' : `Cam 1: ${n1 ? n1 + ' of them close — too close' : 'clear'}. Cam 2–6: ${n2 > 0 ? n2 + ' more, shuffling about' : 'nothing moving'}.`, 4);
+      c.later(() => c.posed() === 'lean' && c.leave('code'), 1.2);
+    }, 1.4);
+  }
+  function breaker(c) {
+    const p = c.at; c.face(p.x, p.z);
+    c.hands(1, { x: p.x, y: p.y + 0.1, z: p.z }, { inT: 0.3, hold: 0.2, out: 0.3, curl: 0.5 });
+    c.later(() => { c.SND.mech && c.SND.mech('switch', V3(p.x, p.y, p.z)); c.state.up = !c.state.up; c.think(c.state.up ? 'Clunk. Breaker UP. Nothing on this circuit hums.' : 'Breaker down again.', 2.5); }, 0.3);
+  }
+  // every one of the generic things (one spot per kind, so the counts show per kind)
+  for (const k of Object.keys(T)) {
+    A.registerSpot({
+      id: 'all.' + k, map: '*', radius: 1.4,
+      where: W => (prepAll(W), ALL.things.filter(t => t.rec.kind === k)),
+      label: c => LT(k, c), sub: c => c.state.seen && T[k].lines ? 'have another look' : T[k].sub,
+      canUse: (G, P, c) => { if (c.state.busy) return false; if (dupe(c.spot)) return false; if (k === 'coffee') { if (powerOut(c.world)) return 'No power. No coffee.'; if (c.state.t != null && G.t - c.state.t < 40) return 'Still too hot to make another.'; } return true; },
+      use(c) { if (k === 'coffee') coffee(c); else if (k === 'console') cameras(c); else if (k === 'breaker') breaker(c); else lookIn(c, T[k]); },
+      reset(I) { I.state.busy = false; },
+    });
+  }
+  // (another builder's own activity already right there — a laundry machine, the kit bag — wins: no double prompt)
+  const DUPE_SYN = { console: ['cctv', 'cells', 'screen', 'camera', 'console', 'pa'], notice: ['notice', 'pa', 'count', 'board'], tools: ['tools', 'peg', 'vise', 'lathe'], breaker: ['breaker', 'panel'], merch: ['merch', 'scarf', 'shop'],
+    dishwasher: ['dishwasher', 'machine'], fryer: ['fryer', 'machine'], retablo: ['altar', 'retablo'], barback: ['barback', 'bottles'], labbench: ['lab'], laundry: ['laundry', 'fold'], map: ['map'], eyechart: ['eyechart'] };
+  function dupe(I) {
+    if (I.dupe != null) return I.dupe;
+    // [all-i] only when it is the SAME thing (a pie warmer under the menu board, or a fryer by the cupboard, never hides it)
+    const k = I.def.id.slice(4), syn = DUPE_SYN[k] || [k];
+    I.dupe = A.find.spots().some(o => o !== I && !o.def.id.startsWith('all.') && o.def.id.includes('.') && !/^(more\.(window|winopen|lookout|curtain|hide|barricade)|items\.|sit$|kick$|loose$|throw$)/.test(o.def.id) && syn.includes(o.def.id.split('.').pop()) && Math.hypot(o.x - I.x, o.z - I.z) < 1.0 && Math.abs(o.floorY + o.y - I.floorY - I.y) < 0.8);
+    return I.dupe;
+  }
+
+  // ---- 16b · MAPLE HOUSES: the little things in every house (all 25 of them, the same in each) --------------------------
+  // the coffee maker, the TV remote, the clock, the
+  // calendar, the photos, the mail on the mat, the knife block, the cereal, a toothbrush, the mirror, the bathroom scale
+  const MH = [];   // { kind, H, x, z, y, yaw, ... }
+  function mapleHouse(W) {
+    MH.length = 0;
+    for (const H of furnHouses()) {
+      // (the light switches by the doorways are more.js's: it records one per room, and 'roomlight' above works them)
+      const add = (kind, lx, lz, y, fx, fz, o = {}) => { const [x, z] = HP(H, lx, lz); MH.push({ kind, H, x, z, y, yaw: HY(H, fx, fz), floorY: 0, ...o }); };
+      add('coffee', 0.5, -4.6, 1.1, 0, -1);                 // the coffee maker on the back counter
+      add('remote', -3.55, 2.95, 0.47, -1, 0);               // the remote on the coffee table
+      add('clock', -4.4, 0.24, 1.95, 0, 1);                  // the kitchen clock (on the kitchen side of the wall)
+      add('calendar', -3.4, 0.25, 1.42, 0, 1);               // the calendar by it
+      add('photo', -5.35, 4.62, 1.95, 0, 1, { name: 'the photo on the bookshelf' });
+      add('photo', 1.42, 4.3, 1.25, -1, 0, { name: 'the photo on the dresser' });
+      add('picture', -4.6, 0.56, 1.6, 0, -1); add('picture', 0.84, 4.05, 1.55, 1, 0); add('picture', 1.16, 3.85, 1.75, -1, 0);
+      add('drawing', 1.3, -4.5, 1.3, 1, 0);                  // the kid's drawing on the side of the fridge
+      add('mail', -2.95, 4.55, 0.08, 0, 1);                  // the mail on the mat
+      add('coats', -1.75, 4.7, 1.55, 0, 1);                  // the coats on the hooks by the door
+      add('knife', -1.85, -4.68, 1.05, 0, -1);               // the knife block
+      add('cereal', -5.7, -4.04, 1.06, -1, 0);               // the cereal on the side counter
+      add('brush', 5.7, -0.22, 1.0, 1, 0);                   // the toothbrushes on the vanity
+      add('scale', 4.95, -0.85, 0.06, 0, -1);                // the bathroom scale
+      add('laundry', 3.0, 0.95, 0.45, 0, -1);                // the laundry basket
+      // the mirror on the medicine cabinet (stand back from the vanity and look up)
+      const mc = W.containers.find(c => c.kind === 'medicine' && c.house === H); if (mc) MH.push({ kind: 'mirror', H, x: mc.x, z: mc.z, y: 1.62, yaw: mc.stand ? mc.stand.yaw : mc.yaw, floorY: 0 });
+    }
+  }
+  const MT = {
+    coffee: { label: 'Make a coffee', sub: 'a hot cup: more stamina for a while' },
+    remote: { label: c => tvOf(c) && tvOf(c).state.ch >= 0 ? 'Change the channel (remote)' : 'Turn on the TV (remote)', sub: 'point the remote at it' },
+    clock: { label: 'Check the time', sub: 'the kitchen clock' },
+    calendar: { label: 'Look at the calendar', sub: 'this month', lines: ['Saturday\'s circled: "Em — soccer, 2 pm." Nobody\'s going.', '"Dentist Tues." "Bins Thurs." "Mom\'s birthday" with a heart.', 'Every day this week crossed off. Up to today.'] },
+    photo: { label: c => 'Look at ' + (c.rec.name || 'the photo'), sub: 'in its frame', lines: ['A family at the lake, squinting into the sun. All smiling.', 'Two kids in Halloween costumes — a dinosaur and a ghost.', 'A wedding. They look so young.', 'A dog in a party hat. Good boy.'] },
+    picture: { label: 'Look at the picture', sub: 'on the wall', lines: ['Mountains at sunset. Somewhere far from here.', 'A sailboat on a calm sea.', 'A bowl of fruit. Somebody liked it.', 'Flowers in a jug, all yellows.'] },
+    drawing: { label: 'Look at the drawing', sub: 'stuck to the fridge', lines: ['A crayon house, a sun with sunglasses, "MY FAMLY". Four stick people and a dog.', 'A rainbow and "I LOVE YOU DADDY" in five colours.'] },
+    mail: { label: 'Pick up the mail', sub: 'on the mat', lines: ['Bills. A pizza menu. "FINAL NOTICE" in red.', 'A postcard from Florida: "Wish you were here!"', 'A birthday card, still sealed. Nobody to open it.', 'Coupons. A catalog. Junk.'] },
+    coats: { label: 'Check the coat pockets', sub: 'on the hooks', lines: ['A bus ticket and a lint ball.', 'Gloves. A half-eaten mint.', 'Car keys — to a car I\'ll never find.', 'A crumpled receipt: milk, bread, batteries.'] },
+    knife: { label: 'Take a kitchen knife', sub: 'from the block — better than nothing' },
+    cereal: { label: 'Eat some cereal', sub: 'dry, straight from the box' },
+    brush: { label: 'Brush your teeth', sub: 'why not — it feels normal' },
+    scale: { label: 'Step on the scale', sub: 'the bathroom scale' },
+    laundry: { label: 'Look through the laundry', sub: 'the basket', lines: ['Socks, a T-shirt, somebody\'s pyjamas.', 'Towels. Still a bit damp.', 'A kid\'s football shirt, grass stains on the knees.'] },
+    mirror: { label: 'Look in the mirror', sub: 'over the sink' },
+  };
+  function tvOf(c) { const s = c.state; if (s.tv === undefined) s.tv = A.find.spots('tv').find(I => I.rec && I.rec.house === c.rec.H) || null; return s.tv; }
+  for (const k of Object.keys(MT)) {
+    A.registerSpot({
+      id: 'all.h.' + k, map: 'maple', radius: k === 'remote' ? 1.3 : 1.35,
+      where: W => (prepAll(W), MH.filter(m => m.kind === k).map(m => ({ ...m, rec: m }))),
+      label: c => typeof MT[k].label === 'function' ? MT[k].label(c) : MT[k].label,
+      sub: c => k === 'knife' && c.state.took ? 'the block\'s empty now' : k === 'cereal' && c.state.ate ? 'the box is empty' : MT[k].sub,
+      canUse: (G, P, c) => {
+        if (k === 'knife' && c.state.took) return 'Already took the good one.';
+        if (k === 'cereal' && c.state.ate) return 'Empty. I finished it.';
+        if (k === 'remote') { const t = tvOf(c); if (!t) return false; if (G.phase === 'news' || (G.phase === 'calm' && G.home && c.rec.H === G.home)) return false; if (powerOut(c.world) && !(t.state.ch >= 0)) return 'Click. Nothing. No power.'; }
+        if (k === 'coffee') { if (powerOut(c.world)) return 'No power. No coffee.'; if (c.state.busy) return false; if (c.state.t != null && G.t - c.state.t < 40) return 'Still too hot to make another.'; }
+        return true;
+      },
+      use(c) { mapleUse(k, c); },
+      reset(I) { I.state.busy = false; },
+    });
+  }
+  function mapleUse(k, c) {
+    const p = c.at, st = c.state, d = MT[k];
+    if (k === 'coffee') return coffee(c);
+    if (k === 'remote') {
+      const t = tvOf(c); if (!t) return;
+      c.face(p.x, p.z);
+      c.anim('PickUp_Table', { fade: 0.15, rate: 1.5 });
+      c.hands(1, { x: p.x, y: p.y, z: p.z }, { inT: 0.35, hold: 0.1, out: 0.2, curl: 0.9 });
+      c.later(() => {   // aim it at the set, thumb the button
+        const r = t.rec; c.face(r.sx, r.sz);
+        c.hands(1, out => { const S = c.S, B = S.B.RightShoulder || S.B.Spine2; B.getWorldPosition(out); const dx = r.sx - out.x, dz = r.sz - out.z, L = Math.hypot(dx, dz) || 1; out.x += dx / L * 0.5; out.z += dz / L * 0.5; out.y -= 0.05; return true; }, { inT: 0.3, hold: 0.5, out: 0.4, curl: 0.95 });
+        c.later(() => {
+          const cur = t.state.ch == null ? -1 : t.state.ch, nx = cur + 1 >= CH.length ? -1 : cur + 1;
+          c.SND.mech && c.SND.mech('switch', V3(p.x, p.y + 0.6, p.z));
+          tvOn({ ...c, state: t.state, rec: t.rec, spot: t }, nx);
+          if (nx >= 0) c.toast('TV: ' + chName(nx, c.G), 'grey', 'tv');
+        }, 0.45);
+      }, 0.5);
+      return;
+    }
+    if (k === 'clock') {
+      c.face(p.x, p.z); c.anim('Interact', { up: true });
+      const h = c.G.hour || 0, hh = Math.floor(h), mm = Math.floor((h - hh) * 60), h12 = ((hh + 11) % 12) + 1;
+      c.later(() => c.think(`${h12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'in the morning' : hh < 18 ? 'in the afternoon' : 'at night'}. ${c.G.phase === 'outbreak' ? 'Tick, tick. Still ticking, at least.' : 'Still Saturday.'}`, 3), 0.3);
+      return;
+    }
+    if (k === 'knife') {
+      c.face(p.x, p.z); c.hands(1, { x: p.x, y: p.y + 0.12, z: p.z }, { inT: 0.35, hold: 0.15, out: 0.3, curl: 0.95 });
+      c.later(() => { st.took = true; c.sound('r/keys', p, { n: 7, gain: 0.25, rate: 1.6, ref: 1.2 }); const r = c.addItem('knife', 1); c.toast(r === 'repair' ? 'A sharper kitchen knife' : 'Kitchen knife — better than my fists', 'gold', 'knife'); }, 0.4);
+      return;
+    }
+    if (k === 'cereal') {
+      c.face(p.x, p.z); c.hands(1, { x: p.x, y: p.y, z: p.z }, { inT: 0.35, hold: 0.15, out: 0.3, curl: 0.9 });
+      c.later(() => { c.sound('r/rummage', p, { n: 29, gain: 0.35, rate: 1.3, ref: 1.2 }); c.anim('Consume', { up: true }); }, 0.45);
+      c.later(() => { st.ate = true; c.SND.eat && c.SND.eat(); c.G.food = Math.min(100, c.G.food + 9); c.toast('Dry cereal, by the handful. Crunchy.', 'good', 'food'); }, 1.3);
+      return;
+    }
+    if (k === 'brush') {
+      const fx = Math.sin(c.spot.yaw), fz = Math.cos(c.spot.yaw);
+      c.face(p.x, p.z);
+      const h = c.pose('lean', { bend: 0.22, back: 0.45, leaveLabel: 'Done' });
+      c.hands(1, { x: p.x, y: p.y + 0.05, z: p.z }, { inT: 0.3, hold: 0.1, out: 0.2, curl: 0.95 });
+      c.later(() => c.sound('act/mp_tap', p, { gain: 0.35, ref: 1.2 }), 0.4);
+      let t = 0; c.tick(dt => {   // the brush at your mouth, scrubbing side to side
+        t += dt; if (!h.on) return false;
+        if (t > 0.6 && t < 3.6) c.hands(1, out => { const B = c.S.B.Head; if (!B) return false; B.getWorldPosition(out); out.y -= 0.07; out.x += fx * 0.1 + Math.cos(c.S.yaw) * Math.sin(t * 16) * 0.025; out.z += fz * 0.1 - Math.sin(c.S.yaw) * Math.sin(t * 16) * 0.025; return true; }, { inT: 0.05, hold: 0.06, out: 0.2, curl: 0.95 });
+        if (t > 3.8) { c.think('Minty. For a second it all feels normal.', 2.5); c.later(() => h.on && c.leave('code'), 0.3); return false; }
+        return true;
+      });
+      return;
+    }
+    if (k === 'scale') {
+      const H = c.pose('stand', { at: { x: p.x, z: p.z, y: 1.0, yaw: c.spot.yaw + Math.PI, floorY: 0 }, pivot: { x: p.x, z: p.z }, back: 0, leaveLabel: 'Step off' });
+      c.later(() => { if (!H.on) return; const kg = 52 + ((c.G.inv && Object.values(c.G.inv).reduce((a, b) => a + (+b || 0), 0)) || 0) * 0.15; c.sound('r/metal_hit', p, { n: 5, gain: 0.12, rate: 1.8, ref: 1 }); c.think(`${kg.toFixed(1)} kg. ${kg > 60 ? 'That\'s the pack, not me.' : 'Skipping meals shows.'}`, 3); }, 0.9);
+      c.later(() => H.on && c.leave('code'), 3.2);
+      return;
+    }
+    if (k === 'mirror') {
+      c.face(p.x, p.z); c.anim('Interact', { up: true });
+      const hp = c.P.hp / (c.P.maxHp || 100), b = bloody(c.G);
+      c.later(() => c.think(b ? 'Blood on my face. Not mine... I think.' : hp < 0.4 ? 'I look like one of them. Pale, cut up. Keep it together.' : hp < 0.75 ? 'Scratched up, dark rings under my eyes. Still me.' : c.G.phase === 'outbreak' ? 'Still me. Tired, scared — still me.' : 'Same old face. Hair\'s a mess.', 3), 0.4);
+      return;
+    }
+    // the rest: look at it / pick it up
+    if (k === 'mail') c.anim('PickUp_Table', { fade: 0.15, rate: 1.3 });
+    lookIn(c, { ...d, read: !['coats', 'laundry', 'mail'].includes(k), open: k === 'coats' || k === 'laundry' ? 'rummage' : null });
+  }
+
+  // ---- 16c · (each single thing on a shelf / in a drawer is js/act/items.js's)
+
+  // ---- 16d · TRASH: anything in your hand goes in the bin (every trash can, barrel and dumpster) ------------------------
+  A.registerSpot({
+    id: 'all.trash', map: '*', radius: 1.4,
+    where: W => [...W.containers.filter(c2 => c2.kind === 'bin' && /trash|dumpster|barrel|bin/i.test(c2.label)).map(c2 => ({ x: c2.x, z: c2.z, y: 1.0, yaw: c2.yaw || 0, floorY: CFL(c2), c2 })),
+      ...(W.breakables || []).filter(b => b.kind === 'bin').map(b => ({ x: b.x, z: b.z, y: 0.95, yaw: 0, floorY: b.floor || 0, rec: { b } }))],
+    label: () => 'Drop ' + (LO.held ? LOI[LO.held.kind].name : 'it') + ' in the trash',
+    sub: 'tidy, even now',
+    bias: -0.05,
+    canUse: (G, P, c) => !!LO.held && !(c.rec.b && c.rec.b.broken),
+    use(c) {
+      const o = LO.held; if (!o) return; const p = c.at; c.face(p.x, p.z);
+      ctxHands(null); c.hands(1, { x: p.x, y: p.y + 0.05, z: p.z }, { inT: 0.3, hold: 0.1, out: 0.3, curl: 0.4 });
+      c.later(() => { if (LO.held !== o) return; LO.held = null; o.gone = true; o.mesh.visible = false; c.sound(o.kind === 'bottle' ? 'r/glass' : 'r/metal_fall', p, { n: o.kind === 'bottle' ? 7 : 5, gain: 0.3, rate: 1.4, ref: 1.5 }); c.noise(p, 4); }, 0.32);
+    },
+  });
+
+  // ---- 16e · CARS: bang on the hood (every car on every map). An alarm, if it has one — the dead come running ---------------
+  A.registerSpot({
+    id: 'all.hood', map: '*', radius: 1.5, los: false,
+    where: W => (W.cars || []).filter(car => car.g && car.g.userData).map(car => { const L = (car.g.userData.L || 4.4) / 2; const x = car.x + Math.sin(car.yaw) * (L - 0.55), z = car.z + Math.cos(car.yaw) * (L - 0.55); return { x, z, y: 0.95, yaw: car.yaw + Math.PI, floorY: 0, rec: { car } }; }),
+    label: c => c.rec.car.alarm && !c.rec.car.alarmDone ? 'Bang on the hood' : 'Bang on the hood',
+    sub: c => c.rec.car.alarm && !c.rec.car.alarmDone ? 'there\'s a red light blinking on the dash...' : 'loud',
+    canUse: (G, P, c) => !c.rec.car.hidden && !(ZA().DRIVE && ZA().DRIVE.active && ZA().DRIVE.active()),
+    use(c) {
+      const car = c.rec.car, p = c.at; c.face(p.x, p.z);
+      c.anim('Push', { up: true });
+      c.hands(0, { x: p.x, y: p.y + 0.02, z: p.z }, { inT: 0.25, hold: 0.12, out: 0.3, curl: 0.95 });
+      c.later(() => {
+        c.sound('r/metal_hit', p, { n: 5, gain: 0.6, rate: 0.8, ref: 2.5 }); c.noise(p, 14);
+        if (car.alarm && !car.alarmDone) { car.alarmDone = true; const q = V3(car.x, 1, car.z); c.SND.carAlarm && c.SND.carAlarm(q, 14); for (let i = 0; i < 7; i++) c.later(() => c.noise(q, 60), i * 2); c.think('Car alarm! Bad idea — move!', 3); }
+      }, 0.27);
+    },
   });
 
   // the newspaper NEWS list must exist before 'read' builds its spots (it does: onBuild runs first)

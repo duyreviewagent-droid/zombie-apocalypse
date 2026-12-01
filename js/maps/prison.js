@@ -314,7 +314,7 @@ export function buildMap(K) {
         const z0 = cz + zb(k), o = { floorY: y0, house: H }, tx = cx + r * 13.78, tz = z0 + 2.25, fy = -r;   // the toilet-sink faces into the cell (−r along x)
         W.furnRec('bunk', cx + r * 11.95, z0 + 0.58, 0.53, Math.PI / 2, { ...o, w: 0.78, l: 1.95, name: 'the bunk', edge: [cx + r * 11.95 + 0.25, z0 + 1.02] });
         W.furnRec('chair', cx + r * 11.95 - 0.62, z0 + 0.98, 0.53, 0, { ...o, name: 'the edge of the bunk' });
-        W.furnRec('toilet', tx + fy * 0.42, tz, 0.41, fy > 0 ? Math.PI / 2 : -Math.PI / 2, { ...o, name: 'the steel toilet', lever: [tx + fy * 0.32, tz - 0.25 * r], leverY: 0.75 });
+        W.furnRec('toilet', tx + fy * 0.42, tz, 0.41, fy > 0 ? Math.PI / 2 : -Math.PI / 2, { ...o, name: 'the steel toilet', lever: [tx + fy * 0.36, tz - 0.32 * r], leverY: 0.62 });   // [all-i] the flush button on the side of the bowl: clear of the tap above it
         W.furnRec('sink', tx + fy * 0.22, tz, 0.97, fy > 0 ? -Math.PI / 2 : Math.PI / 2, { ...o, tap: [tx + fy * 0.08, tz + 0.12 * r], tapY: 1.0 });
       }
       W.furnRec('tv', cx, cz - 39.68, 2.6, Math.PI, { house: H, sx: cx, sy: 4.55, sz: cz - 39.68, syaw: 0, sw: 1.9, sh: 0.62, name: 'the dayroom TV' });

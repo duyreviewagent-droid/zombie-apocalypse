@@ -1104,6 +1104,667 @@ export default function setup(A) {
     }
   }
 
+  // ================================================================ [all] EVERYTHING ELSE IN TOWN
+  // The kid's rule: if it looks usable, it is — and every one of a kind works the same. Found once when the map is
+  // ready (no per-frame scans): every house's power meter, outside tap, porch light; every flower pot,
+  // yard sign, crate stack, washing line; the garage workbenches and pegboards; the Quick Stop's flat-top grill,
+  // till, scratch cards, ice chests and the newspaper box; the Gas & Go's pump nozzles, ice chest and propane cage;
+  // the crosswalk buttons, parking meters, hydrants, manholes, storm drains, the bus stop sign; the police cruiser's
+  // radio; the watchtower searchlights; the park's sandbox. Real body (poses, hands), real recordings.
+  const ALL = { W: null };
+  const obk = () => A.G && A.G.phase === 'outbreak';   // (in this block: the outbreak proper, not the noon news)
+  const fwd = yaw => [Math.sin(yaw), Math.cos(yaw)];
+  const behind = (x, z, yaw, d) => ({ x: x - Math.sin(yaw) * d, z: z - Math.cos(yaw) * d });
+  // a pose at the spot, the body `back` metres short of it, getting up where it stood
+  const at2 = (c, name, back, opt = {}) => { const r = c.rec, s = behind(r.x, r.z, r.yaw, back); return c.pose(name, { back, stand: s, ...opt }); };
+  const P3 = (x, y, z) => ({ x, y, z });
+  const coins = () => (A.G.inv && A.G.inv.zlux) || 0;
+  const pay = n => { if (coins() < n) return false; A.G.inv.zlux -= n; return true; };
+  const allMats = () => { if (ALL.mats) return ALL.mats; const s = new Set(); const M = (R.K || A.world.kit).MAT; for (const k in M) if (M[k] && M[k].isMaterial) s.add(M[k]); return (ALL.mats = s); };
+  const wb = (x0, y0, z0, x1, y1, z1) => [Math.min(x0, x1), y0, Math.min(z0, z1), Math.max(x0, x1), y1, Math.max(z0, z1)];
+  function town() {
+    const W = A.world; if (!W || !W.mapInfo) return null; if (ALL.W === W) return ALL;
+    ready();
+    Object.assign(ALL, { W, meters: [], taps: [], porches: [], chairs: [], pots: [], signs: [], lines: [], crates: [], benches: [], pegs: [], xw: [], pmeters: [], hyd: [], mh: [], drains: [], store: [], gas: [], police: [], lights: [], sand: [], bus: [], mats: null });
+    const homes = W.houses.filter(H => H.sid);
+    for (const H of homes) {
+      const [ox, oz] = HD(H, 1, 0), inYaw = Math.atan2(-ox, -oz), outYaw = Math.atan2(ox, oz);
+      { const [x, z] = HL(H, 6.3, 0.6); ALL.meters.push({ x, z, y: 1.45, yaw: inYaw, floorY: 0, H }); }
+      { const [x, z] = HL(H, -6.24, 0.3); ALL.taps.push({ x, z, y: 0.6, yaw: outYaw, floorY: 0, H }); }
+      { const lx = -3 + 0.8 * (H.flip || 1), [x, z] = HL(H, lx, 5.3), [gx, gz] = HL(H, lx, 5.23), [fx, fz] = HD(H, 0, -1), [tx, tz] = HL(H, -3, 5.75);
+        const L = W.lamps.find(q => q.pool && Math.hypot(q.x - x, q.z - z) < 0.6);
+        ALL.porches.push({ x, z, y: 1.93 - 0.12, yaw: Math.atan2(fx, fz), floorY: 0.12, H, L, glass: { x: gx, z: gz }, pool: { x: tx, z: tz }, on: !!L }); }
+    }
+    for (const b of W.breakables || []) {
+      if (b.kind === 'pot') ALL.pots.push({ x: b.x, z: b.z, y: 0.28, yaw: 0, floorY: b.floor || (houseOf(b.x, b.z) ? 0.12 : 0), b });
+      else if (b.kind === 'sign' && houseOf(b.x, b.z)) ALL.signs.push({ x: b.x, z: b.z, y: 0.85, yaw: b.yaw, floorY: 0, b });
+      else if (b.kind === 'crates') ALL.crates.push({ x: b.x, z: b.z, y: 0.45, yaw: b.yaw, floorY: 0, b });
+    }
+    // washing lines: their two T-posts (5 cm, 1.9 m) at the back of a lot, local x -10.3 and -3.4, z -10
+    for (const H of homes) {
+      const posts = W.boxes.filter(b => Math.abs(b.hx - 0.05) < 1e-3 && Math.abs(b.hz - 0.05) < 1e-3 && Math.abs(b.y1 - 1.9) < 1e-3 && Math.hypot(b.x - H.x, b.z - H.z) < 16).map(b => toL(H, b.x, b.z)).filter(([lx, lz]) => Math.abs(lz + 10) < 0.3);
+      if (posts.length < 2) continue;
+      const [x, z] = HL(H, -6.85, -10.0), [fx, fz] = HD(H, 0, -1), [ax, az] = HL(H, -10.0, -10.45), [bx, bz] = HL(H, -3.7, -9.55);
+      ALL.lines.push({ x, z, y: 1.55, yaw: Math.atan2(fx, fz), floorY: 0, H, box: wb(ax, 0.85, az, bx, 1.83, bz) });
+    }
+    // the garages' workbenches (the vise end) and pegboards (built above, R.garages)
+    for (const g of R.garages) {
+      const c = Math.cos(g.yaw), s = Math.sin(g.yaw), inYaw = Math.atan2(c, -s);   // facing the back wall (local +x)
+      { const [x, z] = g.RL(2.45, -1.15); ALL.benches.push({ x, z, y: 0.98, yaw: inYaw, floorY: 0, g }); }
+      { const [x, z] = g.RL(2.66, 0.0); ALL.pegs.push({ x, z, y: 1.6, yaw: inYaw, floorY: 0, g }); }
+    }
+    // the Quick Stop (20, -17, yaw 0: local x → world x, local z → world z)
+    { const S = (lx, lz) => [20 + lx, -17 + lz];
+      { const [x, z] = S(-7.32, -0.15); ALL.store.push({ k: 'grill', x, z, y: 0.94, yaw: -Math.PI / 2, floorY: 0 }); }
+      { const [x, z] = S(-5.6, 3.6); ALL.store.push({ k: 'till', x, z, y: 1.22, yaw: 0, floorY: 0 }); }
+      { const [x, z] = S(-4.75, 3.95); ALL.store.push({ k: 'lotto', x, z, y: 1.07, yaw: Math.PI, floorY: 0 }); }
+      { const [x, z] = S(-6.4, 6.8); ALL.store.push({ k: 'ice', x, z, y: 1.0, yaw: Math.PI, floorY: 0 }); }
+      { const [x, z] = S(1.8, 6.74); ALL.store.push({ k: 'news', x, z, y: 0.82, yaw: Math.PI, floorY: 0 }); } }
+    // the Gas & Go (20, 17, yaw π: local (lx, lz) → world (20 - lx, 17 - lz))
+    { const S = (lx, lz) => [20 - lx, 17 - lz];
+      for (const lx of [-2.5, 2.5]) for (const sd of [-1, 1]) { const [x, z] = S(lx, 3 + sd * 0.36); ALL.gas.push({ k: 'pump', x, z, y: 1.05, yaw: sd > 0 ? 0 : Math.PI, floorY: 0.22, pump: S(lx, 3) }); }
+      { const [x, z] = S(2.6, -3.15); ALL.gas.push({ k: 'ice', x, z, y: 1.0, yaw: 0, floorY: 0 }); }
+      { const [x, z] = S(-2.8, -3.22); ALL.gas.push({ k: 'propane', x, z, y: 0.95, yaw: 0, floorY: 0 }); } }
+    // street furniture: crosswalk buttons on the four corner poles, the parking meters, hydrants, manholes, storm drains
+    for (const b of W.boxes) {
+      if (Math.abs(b.hx - 0.07) < 1e-3 && Math.abs(b.y1 - 3.1) < 1e-3 && Math.abs(Math.abs(b.x) - 4.55) < 0.05 && Math.abs(Math.abs(b.z) - 4.55) < 0.05) {
+        const sx = Math.sign(b.x), sz = Math.sign(b.z); ALL.xw.push({ x: b.x - sx * 0.13, z: b.z - sz * 0.13, y: 1.08 - 0.11, yaw: Math.atan2(sx, sz), floorY: 0.11 });
+      }
+      if (Math.abs(b.hx - 0.06) < 1e-3 && Math.abs(b.y1 - 1.5) < 1e-3 && Math.abs(b.z + 4.42) < 0.05) ALL.pmeters.push({ x: b.x, z: b.z - 0.1, y: 1.3 - 0.11, yaw: 0, floorY: 0.11 });
+    }
+    for (const [x, z] of [[-56, -6.6], [32, 6.6], [-6.6, 54], [6.6, -78], [80, -6.6]]) if (W.boxes.some(b => Math.abs(b.x - x) < 0.05 && Math.abs(b.z - z) < 0.05 && Math.abs(b.hx - 0.18) < 1e-3)) {
+      const side = Math.abs(z) > Math.abs(x) ? [0, -Math.sign(x)] : [0, 0]; void side;
+      const yaw = Math.abs(x) < 10 ? (x > 0 ? Math.PI / 2 : -Math.PI / 2) : (z > 0 ? Math.PI : 0);   // you kneel on the house side, facing the street
+      const f = fwd(yaw); ALL.hyd.push({ x: x + f[0] * 0.17, z: z + f[1] * 0.17, y: 0.45, yaw: yaw + Math.PI, floorY: 0, hx: x, hz: z, nozzle: { x: x + f[0] * 0.2, z: z + f[1] * 0.2 }, dir: { x: f[0], z: f[1] } });
+    }
+    for (const a of [-92, -52, 34, 76]) { const s = a > 0 ? 1 : -1; ALL.mh.push({ x: a, z: s * 1.9, y: 0.03, yaw: 0, floorY: 0 }, { x: -s * 1.9, z: a + 6, y: 0.03, yaw: 0, floorY: 0 }); }
+    const cut = (main, sd, a) => (W.curbCuts || []).some(q => q.main === main && q.sd === sd && a > q.a0 - 0.7 && a < q.a1 + 0.7);
+    for (const main of [true, false]) for (const sd of [-1, 1]) for (const a of [-86, -56, -28, 28, 56, 86]) {
+      if (cut(main, sd, a) || cut(main, sd, a + 0.6) || cut(main, sd, a - 0.6)) continue;
+      const [x, z] = main ? [a, sd * 3.9] : [sd * 3.9, a], yaw = main ? (sd > 0 ? Math.PI : 0) : (sd > 0 ? -Math.PI / 2 : Math.PI / 2);
+      ALL.drains.push({ x, z, y: 0.03, yaw, floorY: 0 });
+    }
+    if (W.busStop) { const B = W.busStop, c = Math.cos(B.yaw), s = Math.sin(B.yaw), P = (lx, lz) => [B.x + lx * c + lz * s, B.z - lx * s + lz * c]; const [x, z] = P(2.3, 0.75), [sx, sz] = P(2.3, -0.1);
+      ALL.bus.push({ x, z, y: 1.5 - 0.11, yaw: Math.atan2(x - sx, z - sz), floorY: 0.11 }); }
+    if (W.police) { const C = W.police, lfx = Math.cos(C.yaw), lfz = -Math.sin(C.yaw), hx = (C.pf && C.pf.hx) || 0.9;
+      ALL.police.push({ x: C.x + lfx * (hx + 0.02), z: C.z + lfz * (hx + 0.02), y: 1.1, yaw: Math.atan2(-lfx, -lfz), floorY: 0, C, cx0: C.x, cz0: C.z }); }
+    for (const [x, z, yaw, sd] of [[-18.5, -27.3, -Math.PI / 2, 1], [102.5, -19.5, 0, -1], [29.5, 21.5, Math.PI, 1]]) {
+      const c = Math.cos(yaw), s = Math.sin(yaw), P = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c], [lx, lz] = P(-sd * 1.5, -1.5), aim = yaw + Math.atan2(-sd, -1);
+      ALL.lights.push({ x: lx, z: lz, y: 1.72, yaw: aim, floorY: 4.0, aim, beam: null });
+    }
+    { const [x, z] = [-20 - 6.3, -17 - 4.0]; ALL.sand.push({ x, z, y: 0.3, yaw: Math.PI, floorY: 0, castle: null, stage: 0 }); }
+    return ALL;
+  }
+  const list = k => { const T = town(); return T ? T[k] : []; };
+
+  // ---------------------------------------------------------------- houses: the power meter by the front corner
+  A.registerSpot({
+    id: 'maple.meter', map: 'maple', radius: 1.3,
+    where: () => list('meters'),
+    label: 'Read the power meter',
+    use(c) {
+      at2(c, 'stand', 0.55);
+      c.hands(1, P3(c.rec.x, 1.47, c.rec.z), { inT: 0.4, hold: 1.8, out: 0.4, curl: 0.2 });   // a hand up to the glass, shading it
+      const kwh = 10000 + Math.floor(Math.abs(Math.sin(c.rec.x * 12.9 + c.rec.z * 7.1)) * 89999);
+      c.later(() => c.think(obk() ? `${kwh} kWh. The little disc is still creeping round — a freezer in there, maybe.` : `${kwh} kWh. The disc's spinning — the AC's on in there.`, 3.5), 0.8);
+      c.later(() => c.leave('code'), 2.6);
+    },
+  });
+
+  // ---------------------------------------------------------------- houses: the outside tap (a drink, or the blood off your hands)
+  const STREAM = { m: null };
+  function stream(c, from, len) {   // a thin glassy column of water from the spout to the ground
+    if (!STREAM.m) { STREAM.m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 1, 8, 1, true).translate(0, -0.5, 0), new THREE.MeshStandardMaterial({ color: 0xcfe6f2, transparent: true, opacity: 0.55, roughness: 0.05, depthWrite: false })); STREAM.m.renderOrder = 3; A.scene.add(STREAM.m); }
+    const m = STREAM.m; m.position.set(from.x, from.y, from.z); m.scale.set(1, len, 1); m.visible = true;
+    return () => { m.visible = false; };
+  }
+  A.registerSpot({
+    id: 'maple.tap', map: 'maple', radius: 1.3,
+    where: () => list('taps'),
+    label: 'Drink from the outside tap',
+    sub: c => c.G.water > 90 ? 'not thirsty — a splash on your face' : 'cold well water',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const st = c.state, r = c.rec, [ox, oz] = fwd(r.yaw), tap = P3(r.x, 0.6, r.z), spout = P3(r.x + ox * 0.06, 0.56, r.z + oz * 0.06);
+      st.busy = true;
+      const h = at2(c, 'crouch', 0.5, { onLeave: () => { st.busy = false; if (st.snd) st.snd.stop(0.3); if (st.off) st.off(); } });
+      c.hands(1, tap, { inT: 0.5, hold: 0.45, out: 0.3, curl: 0.8 });   // twist the handle
+      c.later(() => { if (!h.on) return; c.sound('act/mp_tap.mp3', tap, { gain: 0.5 }); st.snd = c.sound('act/d_pour', spout, { gain: 0.55, loop: true }); st.off = stream(c, spout, 0.55); }, 0.7);
+      const under = P3(spout.x + ox * 0.05, 0.4, spout.z + oz * 0.05);
+      const mouth = out => { const B = c.S && c.S.B.Head; if (!B) return false; B.getWorldPosition(out); out.y -= 0.08; out.x += ox * 0.1; out.z += oz * 0.1; return true; };
+      let t = 0; c.tick(dt => {
+        if (!h.on || !st.busy) return false; t += dt; const d = t - 1.0;
+        if (d > 0 && d < 4.5) { const ph = (d % 1.5) / 1.5; c.hands(0, ph < 0.45 ? under : mouth, { inT: 0.25, hold: 0.12, out: 0.25, curl: 0.35 }); if (Math.abs(ph - 0.62) < dt / 1.5 + 0.001 && c.SND.drink) c.SND.drink(); }
+        if (d >= 4.6) { st.busy = false; if (st.snd) st.snd.stop(0.3); if (st.off) st.off(); c.hands(1, tap, { inT: 0.3, hold: 0.3, out: 0.3, curl: 0.8 }); c.later(() => h.on && c.leave('code'), 0.6); return false; }
+        return true;
+      });
+      c.later(() => { if (!h.on) return; c.G.water = Math.min(100, c.G.water + 30); c.toast('Cold water from the garden tap', 'good', '💧'); }, 4.5);
+      c.noise(c.at, 3);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+
+  // ---------------------------------------------------------------- houses: the porch light
+  const PORCH = { glow: null, dark: null };
+  function porchMesh(rec, on) {
+    const K = R.K || A.world.kit; if (!K || !K.GEO || !K.GEO.lantern) return;
+    if (!PORCH.glow) { PORCH.glow = new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffc878, emissiveIntensity: 1.6, roughness: 0.3, transparent: true, opacity: 0.92 }); PORCH.dark = K.MAT.porchOff || new THREE.MeshStandardMaterial({ color: 0x2a2a26, roughness: 0.4 }); }
+    if (!rec.mesh) { rec.mesh = new THREE.Mesh(K.GEO.lantern, PORCH.glow); rec.mesh.position.set(rec.glass.x, 1.82, rec.glass.z); rec.mesh.rotation.y = rec.H.yaw; rec.mesh.scale.setScalar(1.05); A.scene.add(rec.mesh); }
+    // a lantern lit at build: the dark overlay hides its glow when it's off; an unlit one: the glow overlay when it's on
+    const want = rec.L ? !on : on; rec.mesh.visible = want; rec.mesh.material = rec.L ? PORCH.dark : PORCH.glow;
+  }
+  A.registerSpot({
+    id: 'maple.porch', map: 'maple', radius: 1.4,
+    where: () => list('porches'),
+    label: c => (c.state.on ?? c.rec.on) ? 'Switch the porch light off' : 'Switch the porch light on',
+    sub: c => obk() && !(c.state.on ?? c.rec.on) ? 'a light draws them in the dark' : '',
+    use(c) {
+      const r = c.rec, st = c.state, on = !(st.on ?? r.on);
+      at2(c, 'stand', 0.5);
+      c.hands(1, P3(r.glass.x, 1.86, r.glass.z), { inT: 0.35, hold: 0.25, out: 0.35, curl: 0.6 });   // turn the bulb in its socket
+      c.later(() => {
+        st.on = on; c.SND.mech && c.SND.mech('switch', V3(r.x, 1.9, r.z));
+        if (r.L) r.L.broken = !on;
+        else if (on && !st.L) { st.L = { x: r.x, y: 1.93, z: r.z, pow: 0.15, dist: 8, angle: 1.3, tx: r.pool.x, tz: r.pool.z, col: 0xffd8a0, reach: -12, broken: false, flicker: false, ph: 0, power: 1, on: false }; A.world.lamps.push(st.L); }
+        else if (st.L) st.L.broken = !on;
+        porchMesh(r, on);
+        if (on && obk()) c.noise(c.at, 6);
+      }, 0.4);
+      c.later(() => c.leave('code'), 1.0);
+    },
+    reset(I) { const r = I.rec; if (r.L) r.L.broken = false; if (I.state.L) I.state.L.broken = true; if (r.mesh) r.mesh.visible = false; },
+  });
+
+  // (the plastic garden chairs: common.js seats every one of them — 'sit')
+
+  // ---------------------------------------------------------------- yards: flower pots (the spare key under one?)
+  A.registerSpot({
+    id: 'maple.pot', map: 'maple', radius: 1.25,
+    where: () => list('pots'),
+    label: c => c.state.looked ? 'Smell the flowers' : 'Look under the flower pot',
+    canUse: (G, P, c) => c.rec.b.broken ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, y = r.floorY, me = c.S.pos, yaw = Math.atan2(r.x - me.x, r.z - me.z);
+      c.pose('crouch', { at: { x: r.x, z: r.z, y: 0.3, yaw, floorY: y }, back: 0.5, stand: behind(r.x, r.z, yaw, 0.5) });
+      if (st.looked) { c.hands(0, P3(r.x, y + 0.42, r.z), { inT: 0.5, hold: 1.2, out: 0.4, curl: 0.3 }); c.later(() => c.think(pick(['Lavender. Smells like Grandma\'s house.', 'Mm. Like summer, before all this.', 'Achoo!']), 2.5), 1.0); c.later(() => c.leave('code'), 2.4); return; }
+      // both hands round the pot, tip it back, peek, set it down
+      c.hands(1, P3(r.x + 0.12, y + 0.22, r.z), { inT: 0.45, hold: 1.4, out: 0.4, curl: 0.9 }); c.hands(-1, P3(r.x - 0.12, y + 0.22, r.z), { inT: 0.45, hold: 1.4, out: 0.4, curl: 0.9 });
+      c.later(() => c.sound('act/m_scrape', r, { n: 6, gain: 0.25, rate: 1.3 }), 0.5);
+      c.later(() => {
+        st.looked = true;
+        const lucky = Math.abs(Math.sin(r.x * 3.1 + r.z * 1.7)) < 0.33;   // the same pots, every run
+        if (lucky) { const n = 10; c.addItem('zlux', n); c.SND.keys && c.SND.keys(); c.toast(`A spare key — and Z ${n} folded under it, "for emergencies"`, 'good', '🔑'); }
+        else c.think(pick(['Just a woodlouse.', 'Nothing. Not everyone hides a key.', 'A slug. Gross.']), 2.2);
+      }, 1.3);
+      c.later(() => c.leave('code'), 2.3);
+    },
+  });
+
+  // ---------------------------------------------------------------- yards: the lawn signs (read them)
+  const SIGNS = [['FOR SALE — Maple Hollow Realty', 'Nobody\'s buying now.'], ['VOTE HENDERSON', 'For town council. Seems a long time ago.'], ['GARAGE SALE — Sat 8–2', 'Today! It never got going.'], ['PROUD PARENT OF AN HONOR STUDENT', 'Somebody\'s kid did good.']];
+  const signCol = [[178, 29, 29], [29, 58, 122], [242, 210, 58], [29, 90, 46]];
+  function signKind(r) {   // which of the four signs: the board's printed colour, read once where your eye meets it
+    if (r.kind != null) return r.kind;
+    let k = Math.floor(Math.abs(Math.sin(r.x * 7.3 + r.z * 3.7)) * 4) % 4;
+    try {
+      const ray = new THREE.Raycaster(V3(r.x + Math.sin(r.yaw) * 1.5, 0.82, r.z + Math.cos(r.yaw) * 1.5), V3(-Math.sin(r.yaw), 0, -Math.cos(r.yaw)), 0, 2); ray.camera = A.camera;
+      const hit = ray.intersectObjects(A.scene.children, true).find(h => h.distance > 1.3);
+      let m = hit && hit.object.material; if (Array.isArray(m)) m = m[hit.face ? hit.face.materialIndex : 0];
+      const img = m && m.map && m.map.image, uv = hit && hit.uv;
+      if (img && uv && img.getContext) { const d = img.getContext('2d').getImageData(Math.floor(uv.x * img.width), Math.floor((1 - uv.y) * img.height), 1, 1).data; let best = 1e9;
+        signCol.forEach((q, i) => { const e = (q[0] - d[0]) ** 2 + (q[1] - d[1]) ** 2 + (q[2] - d[2]) ** 2; if (e < best) { best = e; k = i; } }); }
+    } catch { }
+    return (r.kind = k);
+  }
+  A.registerSpot({
+    id: 'maple.sign', map: 'maple', radius: 1.5,
+    where: () => list('signs'),
+    label: 'Read the lawn sign',
+    canUse: (G, P, c) => c.rec.b.broken || c.rec.b.T ? false : true,
+    use(c) {
+      const r = c.rec, k = signKind(r), [t1, t2] = SIGNS[k];
+      c.face(r.x, r.z); c.anim('Interact', { up: true });
+      c.toast(t1, 'grey', '🪧'); c.later(() => c.think(t2, 2.5), 0.6);
+    },
+  });
+
+  // ---------------------------------------------------------------- yards: crate stacks, washing lines
+  A.registerSpot({
+    id: 'maple.crate', map: 'maple', radius: 1.35, los: false,
+    where: () => list('crates'),
+    label: c => c.state.open ? 'Empty crates' : 'Pry open a crate',
+    canUse: (G, P, c) => c.rec.b.broken ? false : c.state.open ? 'Already empty.' : true,
+    use(c) {
+      const r = c.rec, me = c.S.pos, yaw = Math.atan2(r.x - me.x, r.z - me.z), st = c.state;
+      c.pose('crouch', { at: { x: r.x, z: r.z, y: 0.4, yaw, floorY: 0 }, back: 0.55, stand: behind(r.x, r.z, yaw, 0.6) });
+      for (let k = 0; k < 3; k++) c.later(() => { c.hands(0, P3(r.x, 0.42 + k * 0.03, r.z), { inT: 0.2, hold: 0.15, out: 0.2, curl: 1 }); c.sound('r/wood_break', r, { n: 6, gain: 0.25 + k * 0.1 }); }, 0.4 + k * 0.5);
+      c.later(() => { st.open = true; const id = pick(['beans', 'bottle', 'battery', 'bar', 'soup', 'bandage']); c.addItem(id, 1); c.SND.pickup && c.SND.pickup(); c.toast('Something in the straw: ' + id, 'good', '📦'); c.noise(c.at, 5); }, 2.0);
+      c.later(() => c.leave('code'), 2.6);
+    },
+  });
+  function carveCloth(box) {   // fold the pegged-out washing (its own fabric materials, merged) inside the line's box away
+    const mats = allMats(), v = V3(); let n = 0;
+    const inB = () => v.x >= box[0] && v.x <= box[3] && v.y >= box[1] && v.y <= box[4] && v.z >= box[2] && v.z <= box[5];
+    A.scene.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || mats.has(o.material) || o.material.side !== THREE.DoubleSide || !o.geometry.attributes.position) return;
+      const g = o.geometry, p = g.attributes.position, ix = g.index, nt = ix ? ix.count / 3 : p.count / 3; o.updateWorldMatrix(true, false);
+      // (no bounding box: some merged chunks carry NaN padding that would log errors) — whole triangles fold to one point
+      // inside the box, so nothing half-carved stretches across the yard
+      const hit = new Set(); let to = null;
+      for (let t = 0; t < nt; t++) { const a = [0, 1, 2].map(j => ix ? ix.getX(t * 3 + j) : t * 3 + j);
+        if (a.some(i => (v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld), inB()))) { for (const i of a) hit.add(i); if (!to) to = V3().fromBufferAttribute(p, a[0]); } }
+      if (!hit.size) return;
+      for (const i of hit) p.setXYZ(i, to.x, to.y, to.z);
+      p.needsUpdate = true; n += hit.size;
+    });
+    return n;
+  }
+  A.registerSpot({
+    id: 'maple.line', map: 'maple', radius: 2.2,
+    where: () => list('lines'),
+    label: c => c.state.taken ? 'The washing line' : 'Take in the washing',
+    canUse: (G, P, c) => c.state.taken ? 'Nothing left on it.' : true,
+    use(c) {
+      const r = c.rec, st = c.state, me = c.S.pos, [fx, fz] = fwd(r.yaw);
+      const px = clamp(me.x, Math.min(r.box[0], r.box[3]) + 0.3, Math.max(r.box[0], r.box[3]) - 0.3), pz = clamp(me.z, r.box[2] + 0.3, r.box[5] - 0.3);
+      c.pose('stand', { at: { x: px, z: pz, y: 1.8, yaw: r.yaw, floorY: 0 }, pivot: { x: px - fx * 0.45, z: pz - fz * 0.45 }, stand: { x: px - fx * 0.45, z: pz - fz * 0.45 } });
+      c.hands(0, P3(px, 1.84, pz), { inT: 0.45, hold: 0.6, out: 0.5, curl: 0.9 });   // unpeg it
+      c.later(() => { c.sound('act/mp_paper', r, { gain: 0.3, rate: 0.7 }); carveCloth(r.box); st.taken = true; c.addItem('bandage', 2); c.toast('Dry washing — torn into clean bandages', 'good', '🩹'); }, 0.9);
+      c.later(() => c.leave('code'), 1.8);
+    },
+  });
+
+  // ---------------------------------------------------------------- garages: the workbench vise (sharpen up) and the pegboard
+  A.registerSpot({
+    id: 'maple.bench', map: 'maple', radius: 1.4,
+    where: () => list('benches'),
+    label: 'Sharpen your weapon at the bench',
+    sub: c => (ACT() && ACT().mul && ACT().mul('strength') > 1) ? 'already sharp' : 'a file and the vise · hits harder for a while',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.busy = true;
+      const h = at2(c, 'lean', 0.55, { bend: 0.3, onLeave: () => { st.busy = false; } });
+      const [fx, fz] = fwd(r.yaw), lx = Math.cos(r.yaw), lz = -Math.sin(r.yaw);
+      let t = 0; c.tick(dt => {   // a file drawn along the edge: the right hand strokes away, the left steadies
+        if (!h.on) return false; t += dt; const k = Math.sin(t * 5.5) * 0.16;
+        c.hands(1, P3(r.x - fx * 0.05 + lx * k, 1.02, r.z - fz * 0.05 + lz * k), { inT: 0.08, hold: 0.06, out: 0.2, curl: 0.9 });
+        c.hands(-1, P3(r.x - fx * 0.12 + lx * 0.25, 1.0, r.z - fz * 0.12 + lz * 0.25), { inT: 0.2, hold: 0.1, out: 0.3, curl: 0.6 });
+        if (t > 3.3) { st.busy = false; c.buff('mp_sharp', 180, { label: 'Sharpened', icon: '🔪', strength: 1.3 }); c.toast('Sharp edge — your swings hit harder for 3 minutes', 'good', '🔪'); c.later(() => h.on && c.leave('code'), 0.3); return false; }
+        return true;
+      });
+      for (let k = 0; k < 4; k++) c.later(() => h.on && c.sound('act/m_scrape', r, { n: 6, gain: 0.35, rate: 1.5 }), 0.3 + k * 0.75);
+      c.noise(c.at, 4);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+  A.registerSpot({
+    id: 'maple.peg', map: 'maple', radius: 1.4,
+    where: () => list('pegs'),
+    label: c => c.state.took ? 'The pegboard' : 'Take a tool off the pegboard',
+    canUse: (G, P, c) => c.state.took ? 'Just screwdrivers and a tape measure left.' : true,
+    use(c) {
+      const r = c.rec, st = c.state; c.face(r.x, r.z);
+      at2(c, 'stand', 0.55);
+      c.hands(1, P3(r.x, 1.6, r.z), { inT: 0.4, hold: 0.3, out: 0.5, curl: 1 });
+      c.later(() => {
+        st.took = true; c.sound('r/metal_hit', r, { n: 5, gain: 0.3, rate: 1.3 });
+        const has = id => (c.G.inv && c.G.inv[id] > 0) || (c.G.weapons && c.G.weapons.includes && c.G.weapons.includes(id)) || (c.G.melee && c.G.melee[id] != null);   // [all-i] melee weapons live in G.melee
+        if (!has('crowbar')) { c.addItem('crowbar', 1); c.toast('A crowbar off the hooks', 'good', '⚒'); }
+        else { c.addItem('battery', 1); c.toast('A pack of batteries from the shelf over it', 'good', '🔋'); }
+      }, 0.6);
+      c.later(() => c.leave('code'), 1.4);
+    },
+  });
+
+  // ---------------------------------------------------------------- the Quick Stop: Raj's flat-top, the till, scratch cards, ice, the paper
+  A.registerSpot({
+    id: 'maple.store', map: 'maple', radius: 1.4,
+    where: () => list('store'),
+    label: c => ({ grill: 'Fry a burger on the flat-top', till: 'Ring up the till', lotto: 'Buy a scratch card', ice: 'Grab a bag of ice', news: 'Take a newspaper' })[c.rec.k],
+    sub: c => ({ grill: obk() ? 'Raj left the gas on' : 'Raj won\'t mind', till: '', lotto: !c.state.free ? 'one\'s been left on the counter' : coins() >= 2 ? 'Z 2' : 'Z 2 — you\'re broke', ice: 'cool down', news: 'Z 1 in the slot' })[c.rec.k],
+    canUse: (G, P, c) => c.state.busy ? false : c.rec.k === 'lotto' && c.state.free && coins() < 2 ? 'You need Z 2.' : true,
+    use(c) { STORE[c.rec.k](c); },
+    reset(I) { I.state.busy = false; },
+  });
+  const STORE = {
+    grill(c) {
+      const r = c.rec, st = c.state; st.busy = true;
+      const h = at2(c, 'lean', 0.62, { bend: 0.22, onLeave: () => { st.busy = false; if (st.snd) st.snd.stop(0.4); } });
+      st.snd = c.sound('act/mp_sizzle.mp3', r, { gain: 0.5, loop: true });
+      const lx = Math.cos(r.yaw), lz = -Math.sin(r.yaw), [fx, fz] = fwd(r.yaw);
+      let t = 0; c.tick(dt => {
+        if (!h.on) return false; t += dt;
+        const flip = (t % 1.6) < 0.35, k = flip ? Math.sin((t % 1.6) / 0.35 * Math.PI) : 0;   // slide the spatula under, flip
+        c.hands(1, P3(r.x + lx * 0.12 - fx * 0.08, 0.98 + k * 0.12, r.z + lz * 0.12 - fz * 0.08), { inT: 0.12, hold: 0.08, out: 0.3, curl: 0.95 });
+        if (t > 5.2) { st.busy = false; if (st.snd) st.snd.stop(0.5); c.SND.eat && c.SND.eat(); c.G.food = Math.min(100, (c.G.food || 0) + 30); c.toast('Hot burger off the grill', 'good', '🍔'); c.later(() => h.on && c.leave('code'), 0.4); return false; }
+        return true;
+      });
+      c.later(() => c.sound('act/mp_fry.mp3', r, { gain: 0.35 }), 1.6);
+      c.noise(c.at, 5);
+    },
+    till(c) {
+      const r = c.rec; at2(c, 'stand', 0.5);
+      const lx = Math.cos(r.yaw), lz = -Math.sin(r.yaw);
+      for (let k = 0; k < 4; k++) c.later(() => { c.hands(1, P3(r.x + lx * (k % 2 ? 0.05 : -0.05), r.y + 0.02, r.z + lz * (k % 2 ? 0.05 : -0.05)), { inT: 0.12, hold: 0.06, out: 0.15, curl: 0.2 }); c.sound('act/sd_beep.mp3', r, { gain: 0.25, rate: 1.4 }); }, 0.3 + k * 0.3);
+      c.later(() => { c.sound('act/sd_chime.mp3', r, { gain: 0.35 }); c.think(pick(['No sale. The drawer pops open anyway.', 'Ka-ching.', 'Raj always let me press the button.']), 2.2); }, 1.6);
+      c.later(() => c.leave('code'), 2.2);
+    },
+    async lotto(c) {
+      const r = c.rec, st = c.state;
+      if (!st.free) st.free = true; else if (!pay(2)) return;
+      at2(c, 'lean', 0.5, { bend: 0.2 }); c.hands(1, P3(r.x, r.y + 0.02, r.z), { inT: 0.4, hold: 0.4, out: 0.4, curl: 0.5 });
+      c.sound('act/mp_paper.mp3', r, { gain: 0.3 });
+      st.busy = true;
+      const won = await c.minigame(host => scratchCard(host, c), { title: 'Lucky Maple — scratch 3 alike' });
+      st.busy = false;
+      if (won > 0) { c.addItem('zlux', won); c.sound('act/sd_chime.mp3', r, { gain: 0.4 }); c.toast(`A winner! Z ${won}`, 'good', '🎟️'); }
+      else if (won === 0) c.think(pick(['Nothing. Figures.', 'So close!', 'One more? …No.']), 2);
+      c.leave('code');
+    },
+    ice(c) { iceChest(c); },
+    news(c) {
+      const r = c.rec; if (!pay(1) && !c.state.free) c.state.free = true;
+      at2(c, 'crouch', 0.5); c.hands(1, P3(r.x, r.y + 0.1, r.z), { inT: 0.45, hold: 0.5, out: 0.4, curl: 0.9 });
+      c.later(() => { c.sound('act/mp_lid', r, { n: 2, gain: 0.3 }); c.sound('act/mp_paper.mp3', r, { gain: 0.4 }); }, 0.5);
+      c.later(() => { c.toast(obk() ? 'THE MAPLE HOLLOW NEWS: "COUNTY HOSPITAL LOCKED DOWN — STAY INDOORS"' : 'THE MAPLE HOLLOW NEWS: "LITTLE LEAGUE FINAL TODAY · FLU SEASON STARTS EARLY"', 'grey', '📰'); }, 1.1);
+      c.later(() => c.leave('code'), 2.0);
+    },
+  };
+  function iceChest(c) {
+    const r = c.rec; at2(c, 'lean', 0.55, { bend: 0.35 });
+    c.hands(0, P3(r.x, r.y, r.z), { inT: 0.4, hold: 0.3, out: 0.3, curl: 0.6 });   // lift the lid
+    c.later(() => c.sound('act/mp_lid', r, { n: 2, gain: 0.35 }), 0.4);
+    c.later(() => { c.hands(1, P3(r.x, r.y - 0.3, r.z), { inT: 0.35, hold: 0.3, out: 0.4, curl: 1 }); c.sound('r/crunch', r, { n: 7, gain: 0.2, rate: 1.6 }); }, 0.8);
+    c.later(() => { c.buff('mp_ice', 90, { label: 'Cooled down', icon: '🧊', stamina: 4, noWinded: true }); c.G.water = Math.min(100, c.G.water + 8); c.toast('Ice on your neck — stamina comes back faster', 'good', '🧊'); }, 1.4);
+    c.later(() => c.leave('code'), 1.9);
+  }
+  function scratchCard(host, c) {
+    const W2 = 300, H2 = 186, cv = host.canvas(W2, H2), g = cv.getContext('2d'), SY = ['💎', '💰', '⭐', '🍀', '🍒'], PRIZE = { '💎': 50, '💰': 20, '⭐': 10, '🍀': 5, '🍒': 3 };
+    const cells = []; const win = Math.random() < 0.32 ? pick(SY.slice(1)) : null, bag = [];
+    if (win) bag.push(win, win, win);
+    while (bag.length < 9) { const s = pick(SY); if (s === win || bag.filter(q => q === s).length >= 2) continue; bag.push(s); }
+    bag.sort(() => Math.random() - 0.5);
+    for (let i = 0; i < 9; i++) cells.push({ s: bag[i], x: 12 + (i % 3) * 96, y: 12 + Math.floor(i / 3) * 56, w: 84, h: 46, hit: new Set(), open: false });
+    const draw = () => {
+      g.fillStyle = '#f3d36a'; g.fillRect(0, 0, W2, H2);
+      for (const q of cells) {
+        g.fillStyle = q.open ? '#fffaf0' : '#a8a8b0'; g.fillRect(q.x, q.y, q.w, q.h);
+        if (q.open) { g.font = '30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(q.s, q.x + q.w / 2, q.y + q.h / 2 + 2); }
+        else { g.fillStyle = 'rgba(255,255,255,.35)'; for (const k of q.hit) g.fillRect(q.x + (k % 8) * q.w / 8, q.y + Math.floor(k / 8) * q.h / 4, q.w / 8, q.h / 4); }
+      }
+    };
+    const done = () => cells.every(q => q.open);
+    const finish = () => { const n = {}; for (const q of cells) n[q.s] = (n[q.s] || 0) + 1; const s = Object.keys(n).find(k => n[k] >= 3); host.foot(s ? `<b>Three ${s} — you win Z ${PRIZE[s]}!</b>` : 'No three alike. Better luck next time.'); setTimeout(() => host.close(s ? PRIZE[s] : 0), 1400); };
+    const scratch = (px, py) => {
+      for (const q of cells) { if (q.open || px < q.x || px > q.x + q.w || py < q.y || py > q.y + q.h) continue;
+        q.hit.add(Math.min(7, Math.floor((px - q.x) / q.w * 8)) + Math.min(3, Math.floor((py - q.y) / q.h * 4)) * 8);
+        if (q.hit.size >= 14) { q.open = true; c.sound('act/mp_paper.mp3', null, { gain: 0.12, rate: 1.6 }); } }
+      draw(); if (done() && !host._fin) { host._fin = true; finish(); }
+    };
+    let down = false; const xy = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * W2, (e.clientY - b.top) / b.height * H2]; };
+    cv.addEventListener('pointerdown', e => { down = true; cv.setPointerCapture && cv.setPointerCapture(e.pointerId); scratch(...xy(e)); });
+    cv.addEventListener('pointermove', e => { if (down || e.pointerType === 'mouse' && e.buttons) scratch(...xy(e)); });
+    cv.addEventListener('pointerup', () => { down = false; });
+    const row = document.createElement('div'); row.className = 'mpRow'; host.el.appendChild(row);
+    row.appendChild(host.button('Scratch it all', () => { for (const q of cells) q.open = true; draw(); if (!host._fin) { host._fin = true; finish(); } }));
+    host.foot(c.touch ? 'Rub the silver with your finger.' : 'Drag the mouse over the silver.');
+    draw();
+  }
+
+  // ---------------------------------------------------------------- the Gas & Go: pump nozzles, the ice chest, the propane cage (the kiosk itself is shut)
+  A.registerSpot({
+    id: 'maple.gas', map: 'maple', radius: 1.35,
+    where: () => list('gas'),
+    label: c => ({ pump: 'Lift the pump nozzle', ice: 'Grab a bag of ice', propane: 'Try the propane cage' })[c.rec.k],
+    sub: c => ({ pump: obk() ? 'OUT OF SERVICE' : 'regular unleaded', ice: 'cool down', propane: 'padlocked' })[c.rec.k],
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) { GAS[c.rec.k](c); },
+    reset(I) { I.state.busy = false; },
+  });
+  const GAS = {
+    pump(c) {
+      const r = c.rec; at2(c, 'stand', 0.55);
+      c.hands(1, P3(r.x, 1.05, r.z), { inT: 0.4, hold: 1.6, out: 0.5, curl: 1 });
+      c.later(() => c.sound('r/metal_hit', r, { n: 5, gain: 0.18, rate: 1.7 }), 0.45);
+      c.later(() => {
+        if (obk()) { c.sound('act/sd_beep.mp3', r, { gain: 0.25, rate: 0.7 }); c.think('Squeeze… nothing. The tanks are dry.', 2.4); }
+        else { c.sound('act/sd_beep.mp3', r, { gain: 0.3 }); c.think('The screen blinks: PLEASE PAY INSIDE. No car to fill anyway.', 2.8); }
+      }, 1.0);
+      c.later(() => c.leave('code'), 2.2);
+    },
+    ice(c) { iceChest(c); },
+    propane(c) {
+      const r = c.rec; at2(c, 'stand', 0.5);
+      for (let k = 0; k < 3; k++) c.later(() => { c.hands(0, P3(r.x, 1.0 + (k % 2) * 0.05, r.z), { inT: 0.12, hold: 0.1, out: 0.15, curl: 1 }); c.sound('r/metal_hit', r, { n: 5, gain: 0.3, rate: 1.2 }); }, 0.3 + k * 0.3);
+      c.later(() => c.think(c.state.n++ ? 'Still locked. Propane would go up like a bomb anyway.' : 'Padlocked. The key\'s on Raj\'s ring, wherever he is.', 2.6), 1.2);
+      c.state.n ||= 0; c.noise(c.at, 6);
+      c.later(() => c.leave('code'), 1.8);
+    },
+  };
+
+  // ---------------------------------------------------------------- the street: crosswalk buttons, parking meters
+  A.registerSpot({
+    id: 'maple.xwalk', map: 'maple', radius: 1.25,
+    where: () => list('xw'),
+    label: 'Press the crosswalk button',
+    use(c) {
+      const r = c.rec, st = c.state; st.n = (st.n || 0) + 1;
+      c.face(r.x, r.z); c.hands(1, P3(r.x, 1.08, r.z), { inT: 0.25, hold: 0.15, out: 0.25, curl: 0.1 });
+      c.later(() => c.sound('act/sd_beep.mp3', r, { gain: 0.35, rate: 1.2 }), 0.25);
+      if (st.n === 3) c.later(() => c.think('Pressing it more doesn\'t make it faster. Everybody knows that.', 2.6), 0.6);
+      else if (st.n === 1) c.later(() => c.think(obk() ? 'WAIT. Ha. As if there\'s traffic.' : 'WAIT.', 1.6), 0.6);
+    },
+  });
+  A.registerSpot({
+    id: 'maple.pmeter', map: 'maple', radius: 1.2,
+    where: () => list('pmeters'),
+    label: 'Feed the parking meter',
+    sub: () => 'Z 1 · two hours',
+    use(c) {
+      const r = c.rec; at2(c, 'stand', 0.5);
+      c.hands(1, P3(r.x, 1.25, r.z), { inT: 0.35, hold: 0.25, out: 0.3, curl: 0.6 });
+      const paid = pay(1);
+      c.later(() => { c.SND.keys && c.SND.keys(); c.think(!paid ? 'No coins. You pretend.' : obk() ? 'Two hours. Nobody\'s writing tickets today.' : 'Two hours of parking. For a car you don\'t have.', 2.4); }, 0.45);
+      c.later(() => c.leave('code'), 1.4);
+    },
+  });
+
+  // ---------------------------------------------------------------- the street: fire hydrants (crank one open: a real jet across the road)
+  const HYD = { on: null, pts: null, arc: null, t: 0, snd: null };
+  const HV = 6.2, HUP = 0.32;   // the jet's speed (m/s) and how far up it points
+  function hydJet(H) {
+    if (!HYD.pts) {
+      const n = 420, geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      HYD.pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xe4f0f6, size: 0.11, transparent: true, opacity: 0.7, depthWrite: false }));
+      HYD.pts.frustumCulled = false; HYD.pts.userData.seeds = Array.from({ length: n }, () => [Math.random(), (Math.random() - 0.5), (Math.random() - 0.5), 0.8 + Math.random() * 0.35, Math.random()]); A.scene.add(HYD.pts);
+      HYD.arcMat = new THREE.MeshStandardMaterial({ color: 0xd6e8f2, transparent: true, opacity: 0.55, roughness: 0.05, depthWrite: false });
+    }
+    if (HYD.arc) { A.scene.remove(HYD.arc); HYD.arc.geometry.dispose(); }
+    const pts = []; for (let k = 0; k <= 24; k++) { const t = k / 24 * flightT(); pts.push(V3(H.nozzle.x + H.dir.x * HV * t, 0.45 + HV * HUP * t - 4.9 * t * t, H.nozzle.z + H.dir.z * HV * t)); }
+    HYD.arc = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.045, 8, false), HYD.arcMat); HYD.arc.renderOrder = 3; A.scene.add(HYD.arc);
+    HYD.pts.visible = HYD.arc.visible = true;
+  }
+  const flightT = () => (HV * HUP + Math.sqrt((HV * HUP) ** 2 + 2 * 9.8 * 0.43)) / 9.8;
+  function hydStep(dt) {
+    const H = HYD.on, p = HYD.pts; if (!H || !p) return;
+    HYD.t += dt; const a = p.geometry.attributes.position.array, ramp = Math.min(1, HYD.t / 1.0), T = flightT();
+    HYD.arc.scale.setScalar(1); HYD.arc.visible = ramp > 0.3;
+    p.userData.seeds.forEach((s, i) => {
+      if (s[4] < 0.7) {   // drops flying off the jet, spreading as they go
+        s[0] = (s[0] + dt * 1.4) % 1; const t = s[0] * T * ramp, sp = t * 0.9;
+        a[i * 3] = H.nozzle.x + H.dir.x * HV * s[3] * t + s[1] * sp; a[i * 3 + 1] = Math.max(0.03, 0.45 + HV * HUP * t - 4.9 * t * t + s[2] * sp * 0.5); a[i * 3 + 2] = H.nozzle.z + H.dir.z * HV * s[3] * t + s[2] * sp;
+      } else {             // the splash where it comes down: drops thrown up and out
+        s[0] = (s[0] + dt * 2.2) % 1; const t = s[0] * 0.45, L = HV * T * ramp, r = s[1] * 1.6 * t * 2;
+        a[i * 3] = H.nozzle.x + H.dir.x * L + r * H.dir.z + s[2] * 0.3; a[i * 3 + 1] = Math.max(0.03, 2.2 * (0.6 + s[3] * 0.4) * t - 4.9 * t * t); a[i * 3 + 2] = H.nozzle.z + H.dir.z * L - r * H.dir.x + s[2] * 0.3;
+      }
+    });
+    p.geometry.attributes.position.needsUpdate = true;
+    if (HYD.t > 25) hydOff();
+  }
+  function hydOff() { if (HYD.snd) HYD.snd.stop(0.8); HYD.snd = null; if (HYD.pts) HYD.pts.visible = false; if (HYD.arc) HYD.arc.visible = false; HYD.on = null; }
+  A.registerSpot({
+    id: 'maple.hydrant', map: 'maple', radius: 1.3,
+    where: () => list('hyd'),
+    label: c => HYD.on === c.rec ? 'Shut the hydrant' : 'Open the fire hydrant',
+    sub: c => HYD.on === c.rec ? '' : obk() ? 'loud — every one of them will hear' : 'with your bare hands. Hard.',
+    canUse: (G, P, c) => c.state.busy ? false : HYD.on && HYD.on !== c.rec ? 'One\'s already running.' : true,
+    use(c) {
+      const r = c.rec, st = c.state, shut = HYD.on === r; st.busy = true;
+      const h = at2(c, 'crouch', 0.5, { onLeave: () => { st.busy = false; } });
+      const top = P3(r.hx, 0.82, r.hz);
+      let t = 0; c.tick(dt => {   // both hands on the operating nut, wrenching it round
+        if (!h.on) return false; t += dt; const k = Math.sin(t * 4) * 0.05;
+        c.hands(1, P3(top.x + k, top.y, top.z + 0.05), { inT: 0.15, hold: 0.1, out: 0.3, curl: 1 }); c.hands(-1, P3(top.x - k, top.y, top.z - 0.05), { inT: 0.15, hold: 0.1, out: 0.3, curl: 1 });
+        if (t > 2.0) { st.busy = false;
+          if (shut) { hydOff(); c.toast('Hydrant shut', 'grey', '🚒'); }
+          else { hydJet(r); HYD.on = r; HYD.t = 0; HYD.snd = c.sound('act/d_pour', r.nozzle, { gain: 1.0, loop: true, rate: 0.6 }); c.sound('act/j_splash', r.nozzle, { n: 2, gain: 0.6 }); c.noise(c.at, obk() ? 18 : 6); c.toast('WHOOSH — water everywhere!', 'good', '🚒'); }
+          c.later(() => h.on && c.leave('code'), 0.3); return false; }
+        return true;
+      });
+      c.later(() => c.sound('act/m_scrape', r, { n: 6, gain: 0.35, rate: 0.6 }), 0.3);
+    },
+    reset(I) { I.state.busy = false; hydOff(); },
+  });
+
+  // ---------------------------------------------------------------- the street: manholes (lift the lid), storm drains (peek in)
+  const MH = { hole: null, lid: null };
+  A.registerSpot({
+    id: 'maple.manhole', map: 'maple', radius: 1.3, los: false,
+    where: () => list('mh'),
+    label: c => c.state.open ? 'Slide the manhole cover back' : 'Lift the manhole cover',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, me = c.S.pos, yaw = Math.atan2(r.x - me.x, r.z - me.z); st.busy = true;
+      c.pose('crouch', { at: { x: r.x, z: r.z, y: 0.05, yaw, floorY: 0 }, back: 0.6, stand: behind(r.x, r.z, yaw, 0.6), onLeave: () => { st.busy = false; } });
+      c.hands(0, P3(r.x, 0.05, r.z), { inT: 0.5, hold: 1.0, out: 0.4, curl: 1 });
+      c.later(() => c.sound('act/m_scrape', r, { n: 6, gain: 0.6, rate: 0.55 }), 0.7);
+      c.later(() => {
+        st.busy = false; st.open = !st.open;
+        if (!st.hole) { st.hole = new THREE.Mesh(new THREE.CircleGeometry(0.33, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x030303 })); st.hole.position.set(r.x, 0.025, r.z); A.scene.add(st.hole);
+          st.lid = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.035, 24), (R.K || A.world.kit).MAT.darkMetal); st.lid.position.set(r.x - Math.sin(yaw) * 0.5 + Math.cos(yaw) * 0.45, 0.02, r.z - Math.cos(yaw) * 0.5 - Math.sin(yaw) * 0.45); A.scene.add(st.lid); }
+        st.hole.visible = st.lid.visible = st.open;
+        if (st.open) c.think(pick(['A rusty ladder down into the dark. It stinks. Not today.', 'Water rushing somewhere down there… and something splashing.', 'Echoes. Drips. Nope.']), 3);
+        c.noise(c.at, 5);
+      }, 1.4);
+      c.later(() => c.leave('code'), 2.0);
+    },
+    reset(I) { const st = I.state; if (st.hole) { A.scene.remove(st.hole, st.lid); } st.hole = st.lid = null; st.open = false; st.busy = false; },
+  });
+  A.registerSpot({
+    id: 'maple.drain', map: 'maple', radius: 1.4, los: false,
+    where: () => list('drains'),
+    label: 'Peek into the storm drain',
+    use(c) {
+      const r = c.rec, st = c.state;
+      const [fx, fz] = fwd(r.yaw); c.pose('crouch', { at: { x: r.x, z: r.z, y: 0.05, yaw: r.yaw, floorY: 0.11 }, back: 0.55, stand: behind(r.x, r.z, r.yaw, 0.6) }); void fx; void fz;
+      c.later(() => {
+        if (!st.looked && Math.abs(Math.sin(r.x * 1.3 + r.z * 2.9)) < 0.25) { const n = 2 + Math.floor(Math.random() * 4); c.addItem('zlux', n); c.SND.keys && c.SND.keys(); c.toast(`Coins on the grate — Z ${n}`, 'good', '🪙'); }
+        else c.think(pick(['Just leaves and a soda can.', 'Something down there… a red balloon? No. A chip bag.', 'Dark. Water trickling. A smell like old pennies.', 'A tennis ball, out of reach.']), 2.8);
+        st.looked = true;
+      }, 1.0);
+      c.later(() => c.leave('code'), 2.2);
+    },
+  });
+  A.registerSpot({
+    id: 'maple.bus', map: 'maple', radius: 1.4,
+    where: () => list('bus'),
+    label: 'Read the bus stop sign',
+    use(c) {
+      const r = c.rec; c.face(r.x, r.z); c.anim('Interact', { up: true });
+      c.toast('ROUTE 4 · Maple Hollow – County Hospital – Downtown · every 30 min', 'grey', '🚏');
+      c.later(() => c.think(obk() ? 'The 12:30 never came. Nothing\'s coming.' : 'Next one\'s at 12:30.', 2.5), 0.8);
+    },
+  });
+
+  // ---------------------------------------------------------------- the roadblock's police cruiser: the radio through the open window
+  const DISPATCH = ['"…all units, Maple Hollow is under quarantine. Hold the perimeter…"', '"…County, we have multiple aggressive subjects on Main, requesting backup…"', '"…shots fired, shots fired, unit 12 do you copy…"', '"…evac helicopters inbound to the school field, ETA unknown…"', '"…do NOT approach. Repeat, do not approach…"'];
+  A.registerSpot({
+    id: 'maple.copradio', map: 'maple', radius: 1.4, los: false,
+    where: () => list('police'),
+    label: 'Use the police radio',
+    sub: 'lean in through the window',
+    canUse: (G, P, c) => { const C = c.rec.C; if (C.hidden || (C.g && !C.g.visible)) return false; if (Math.hypot(C.x - c.rec.cx0, C.z - c.rec.cz0) > 0.5) return false;   /* [all-i] the cruiser was driven off: its radio went with it */ return c.state.busy ? false : true; },
+    use(c) {
+      const r = c.rec, st = c.state; st.busy = true;
+      const h = at2(c, 'lean', 0.6, { bend: 0.45, onLeave: () => { st.busy = false; if (st.snd) st.snd.stop(0.2); } });
+      const [fx, fz] = fwd(r.yaw);
+      c.hands(1, P3(r.x + fx * 0.35, 1.0, r.z + fz * 0.35), { inT: 0.5, hold: 3.6, out: 0.5, curl: 1 });   // the handset off the dash
+      c.later(() => { if (!h.on) return; c.sound('act/sd_beep.mp3', r, { gain: 0.2, rate: 0.8 }); st.snd = c.sound('r/v_radio', r, { n: 13, gain: 0.7 }); c.toast(DISPATCH[(st.k = ((st.k ?? -1) + 1) % DISPATCH.length)], 'grey', '📻'); }, 0.8);
+      c.later(() => { st.busy = false; if (h.on) c.leave('code'); }, 4.6);
+      c.noise(c.at, 6);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+
+  // ---------------------------------------------------------------- the watchtowers' searchlights (dead — a battery wakes one)
+  const BEAM = { mat: null, geo: null };
+  function beamOf(L) {
+    if (L.beam) return L.beam;
+    if (!BEAM.mat) { BEAM.mat = new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      BEAM.geo = new THREE.ConeGeometry(2.6, 34, 24, 1, true).translate(0, -17, 0).rotateX(-Math.PI / 2); BEAM.disc = new THREE.Mesh(new THREE.CircleGeometry(2.4, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false })); }
+    const g = new THREE.Group(); g.position.set(L.x, L.floorY + L.y + 0.03, L.z); const cone = new THREE.Mesh(BEAM.geo, BEAM.mat); cone.rotation.x = Math.PI; g.add(cone); cone.renderOrder = 4; A.scene.add(g);
+    const disc = BEAM.disc.clone(); disc.renderOrder = 4; A.scene.add(disc); L.disc = disc; g.visible = disc.visible = false; L.beam = g; L.yawNow = L.aim; L.pitch = -0.12;
+    return g;
+  }
+  function beamPose(L) { const g = L.beam; g.rotation.set(0, 0, 0); g.rotateY(L.yawNow); g.rotateX(-L.pitch); const d = (L.floorY + L.y) / Math.max(0.08, Math.sin(-L.pitch)), dd = Math.min(34, d) * Math.cos(L.pitch); L.disc.position.set(L.x + Math.sin(L.yawNow) * dd, 0.05, L.z + Math.cos(L.yawNow) * dd); L.disc.visible = g.visible && d < 34; }
+  function lightStep(dt) { for (const L of ALL.lights || []) if (L.beam && L.beam.visible) { L.t -= dt; if (L.t <= 0) { L.beam.visible = false; L.disc.visible = false; } } }
+  A.registerSpot({
+    id: 'maple.searchlight', map: 'maple', radius: 1.3, los: false,
+    where: () => list('lights'),
+    label: c => c.rec.beam && c.rec.beam.visible ? 'Sweep the searchlight' : 'Switch on the searchlight',
+    sub: c => c.rec.beam && c.rec.beam.visible ? 'turn to aim it' : (c.G.inv && c.G.inv.battery > 0) ? 'it takes a battery' : 'dead — needs a battery',
+    use(c) {
+      const L = c.rec, on = L.beam && L.beam.visible;
+      if (!on && !(c.G.inv && c.G.inv.battery > 0)) { c.face(L.x, L.z); c.hands(1, P3(L.x, L.floorY + 1.6, L.z), { inT: 0.3, hold: 0.2, out: 0.3, curl: 0.6 }); c.later(() => { c.SND.mech && c.SND.mech('switch', V3(L.x, L.floorY + 1.6, L.z)); c.think('Click. Nothing. It needs a battery.', 2); }, 0.3); return; }
+      if (!on) { c.G.inv.battery--; c.SND.battery && c.SND.battery(); beamOf(L).visible = true; L.t = 120; c.toast('The searchlight blazes on (2 min)', 'good', '🔦'); if (obk()) c.noise({ x: L.x, y: L.floorY, z: L.z }, 12); }
+      // hold the handles and swing it with your aim
+      const S = c.S, yaw0 = L.yawNow;
+      const h = c.pose('stand', { at: { x: L.x, z: L.z, y: L.y, yaw: yaw0, floorY: L.floorY }, back: 0.55, stand: behind(L.x, L.z, yaw0, 0.6),
+        update(dt) { if (!L.beam.visible) return; const cam = A.G.camYaw; if (cam != null) L.yawNow = wrapPi(cam); L.pitch = clamp((A.G.camPitch ?? -0.1) - 0.05, -0.6, -0.04); beamPose(L);
+          const [fx, fz] = fwd(L.yawNow); S.yaw = S.aimYaw = S.moveA = L.yawNow; for (const sd of [1, -1]) c.hands(sd, P3(L.x - fx * 0.2 + Math.cos(L.yawNow) * 0.25 * sd * -1, L.floorY + 1.62, L.z - fz * 0.2 + Math.sin(L.yawNow) * 0.25 * sd), { inT: 0.05, hold: 0.06, out: 0.3, curl: 1 }); },
+        prompt: () => ({ label: 'Let go of the searchlight', sub: c.touch ? 'drag to aim it' : 'mouse to aim it', go: () => c.leave('use') }) });
+      void h; beamPose(L);
+    },
+    reset(I) { const L = I.rec; if (L.beam) { L.beam.visible = false; L.disc.visible = false; L.yawNow = L.aim; } },
+  });
+
+  // ---------------------------------------------------------------- the park: build a sandcastle (and knock it down)
+  const SANDM = { m: null };
+  function castle(S2, stage) {
+    if (!SANDM.m) SANDM.m = new THREE.MeshStandardMaterial({ color: 0xd8bd86, roughness: 1 });
+    if (!S2.castle) { S2.castle = new THREE.Group(); S2.castle.position.set(S2.x, 0.25, S2.z); A.scene.add(S2.castle); }
+    const g = S2.castle; while (g.children.length) g.remove(g.children[0]);
+    const add = (geo, x, y, z, m = SANDM.m) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    if (stage >= 1) add(new THREE.CylinderGeometry(0.26, 0.34, 0.16, 16), 0, 0.08, 0);
+    if (stage >= 2) for (const [x, z] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) { add(new THREE.CylinderGeometry(0.07, 0.08, 0.16, 10), x, 0.24, z); add(new THREE.ConeGeometry(0.08, 0.1, 10), x, 0.37, z); }
+    if (stage >= 3) { add(new THREE.CylinderGeometry(0.1, 0.11, 0.24, 12), 0, 0.28, 0); add(new THREE.CylinderGeometry(0.004, 0.004, 0.26, 4), 0, 0.53, 0, (R.K || A.world.kit).MAT.white);
+      const fl = new THREE.Shape(); fl.moveTo(0, 0); fl.lineTo(0.1, -0.03); fl.lineTo(0, -0.06); const f = add(new THREE.ShapeGeometry(fl), 0.004, 0.65, 0, new THREE.MeshStandardMaterial({ color: 0xd0302a, side: THREE.DoubleSide })); void f; }
+    g.visible = stage > 0;
+  }
+  A.registerSpot({
+    id: 'maple.sand', map: 'maple', radius: 1.6, los: false,
+    where: () => list('sand'),
+    label: c => c.rec.stage >= 3 ? 'Knock the sandcastle down' : c.rec.stage ? 'Build the sandcastle up' : 'Build a sandcastle',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const S2 = c.rec, st = c.state; st.busy = true;
+      if (S2.stage >= 3) {   // a kick: the kid in everyone
+        c.face(S2.x, S2.z); const d = c.anim('Push', { up: true });
+        c.later(() => { S2.stage = 0; castle(S2, 0); c.sound('r/squish', S2, { n: 6, gain: 0.4 }); c.think('KABOOM. Godzilla wins.', 2); st.busy = false; }, Math.min(0.5, d || 0.4));
+        return;
+      }
+      const h = at2(c, 'crouch', 0.62, { onLeave: () => { st.busy = false; } });
+      let t = 0; c.tick(dt => {   // scoop, pat, scoop, pat
+        if (!h.on) return false; t += dt; const k = (t % 0.8) / 0.8, up = Math.sin(k * Math.PI) * 0.12;
+        c.hands(1, P3(S2.x + 0.12, 0.3 + up, S2.z), { inT: 0.1, hold: 0.08, out: 0.25, curl: 0.5 }); c.hands(-1, P3(S2.x - 0.12, 0.3 + (0.12 - up), S2.z), { inT: 0.1, hold: 0.08, out: 0.25, curl: 0.5 });
+        if (Math.abs(k - 0.5) < dt / 0.8) c.sound('r/squish', S2, { n: 6, gain: 0.12, rate: 1.4 });
+        if (t > 2.6) { S2.stage++; castle(S2, S2.stage); st.busy = false; c.toast(['A sand mound', 'Four towers!', 'A flag on top — the castle\'s done'][S2.stage - 1], 'good', '🏰'); c.later(() => h.on && c.leave('code'), 0.3); return false; }
+        return true;
+      });
+    },
+    reset(I) { I.rec.stage = 0; I.state.busy = false; if (I.rec.castle) I.rec.castle.visible = false; },
+  });
+
   // ================================================================ every frame: the ball, the swings, the seesaw, the grills, doors, mowers, hoses, mail, boards
   let runId = null;
   A.tick(dt => {
@@ -1111,7 +1772,7 @@ export default function setup(A) {
       if (!A.world || A.map !== 'maple') return true;
       ready();
       if (A.G.runId !== runId) { runId = A.G.runId; if (MOWING) MOWING = null; if (SK) SK = null; HOSE.on = null; if (HOSE.loop) { HOSE.loop.stop(0.1); HOSE.loop = null; } if (HOSE.line) HOSE.line.visible = false; for (const M of R.mowers) stopMower(M); }
-      ballStep(dt); swingStep(dt); seesawStep(dt); grillStep(dt); garageStep(dt); mowerStep(dt); hoseStep(dt); mailStep(dt); skateStep(dt); trampStep(dt);
+      ballStep(dt); swingStep(dt); seesawStep(dt); grillStep(dt); garageStep(dt); mowerStep(dt); hoseStep(dt); mailStep(dt); skateStep(dt); trampStep(dt); hydStep(dt); lightStep(dt);   // [all]
       if (!HOOP.c || !(ACT() && ACT().posed() === 'stand')) { if (HOOP.c && !(ACT() && ACT().pose)) HOOP.c = null; if (HOOP.meterEl && HOOP.meterEl.style.display !== 'none' && !HOOP.c) meter(false); }
     } catch (e) { console.error('[act] maple tick', e); }
     return true;

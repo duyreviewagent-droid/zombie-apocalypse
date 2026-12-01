@@ -7,6 +7,8 @@
 // Everything here is local (single player and online): nothing moves other players or makes shared zombies.
 import { addTurn, clamp, lerp, wrapPi } from '../soldier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeDrivable, setDoor } from '../vehicles.js';   // [all] the cars' passenger doors
+import { ITEMS } from '../loot.js';   // [all] trade / glovebox names
 
 export default function setup(A) {
   const { THREE } = A;
@@ -147,7 +149,7 @@ body.touch #moEmote .e b { display: none; }
     hookRender(); viewClose(true);
     VIEW = { yaw: 0, pitch: 0, fov: 50, pos: V(), look: V(), sens: 1, minP: -0.9, maxP: 0.8, ...v };
     const el = viewEl = document.createElement('div'); el.id = 'moView'; el.className = v.cls || ''; el.innerHTML = v.html || '';
-    document.body.appendChild(el); document.body.classList.toggle('moFull', /cam|bino/.test(v.cls || ''));
+    document.body.appendChild(el); document.body.classList.toggle('moFull', /cam|bino|look/.test(v.cls || ''));
     // drag (mouse or finger) to look; a quick tap / click is the view's own action (the shutter, the zoom)
     let d = null;
     el.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; d = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), id: e.pointerId }; try { el.setPointerCapture(e.pointerId); } catch { } e.preventDefault(); });
@@ -701,14 +703,14 @@ body.touch #moEmote .e b { display: none; }
   }
   const eV = V(), pV = V();
   A.registerSpot({
-    id: 'more.window', map: '*', radius: 1.55, los: false,
-    where: W => (W.boxes || []).filter(b => b.window && b.mat === 'glass' && b.hx > 0.2 && b.hx < 3.2 && b.hz < 0.4).map(b => {
+    id: 'more.window', map: '*', radius: 1.55, los: false, bias: 0.03,   // [all-i] smashing only when you clearly aim at the middle of the glass (no pick list with open / look out)
+    where: W => (W.boxes || []).filter(b => winOK(b)).map(b => {
       const top = b.y0 > 0.3, fy = top ? Math.max(0, b.y0 - 0.95) : 0, cy = top ? (b.y0 + b.y1) / 2 : 1.5;
       return { x: b.x, z: b.z, y: cy - fy, yaw: b.yaw, floorY: fy, b };
     }),
     label: 'Smash the window', sub: c => c.G.phase === 'outbreak' ? 'LOUD — then climb through (Space)' : 'loud — the whole street will hear',
     canUse(G, P, c) {
-      const b = c.rec.b; if (b._moBroken) return false;
+      const b = c.rec.b; if (b._moBroken || b._moOpen) return false;   // [all] (an open window: close it first)
       const S = c.S, nx = Math.sin(b.yaw), nz = Math.cos(b.yaw), sd = (S.pos.x - b.x) * nx + (S.pos.z - b.z) * nz > 0 ? 1 : -1;
       if (Math.abs((S.pos.x - b.x) * Math.cos(b.yaw) - (S.pos.z - b.z) * Math.sin(b.yaw)) > b.hx + 0.6) return false;   // (in front of it, not off along the wall)
       eV.set(S.pos.x, (S.gy || 0) + 1.45, S.pos.z); pV.set(b.x + nx * sd * 0.3, c.at.y, b.z + nz * sd * 0.3);
@@ -1109,11 +1111,614 @@ body.touch #moEmote .e b { display: none; }
     return z ? `${z === 1 ? 'one of the dead' : z + ' of the dead'} · ${where}` : ppl ? `${ppl === 1 ? 'a neighbour' : ppl + ' people'} · ${where}` : where;
   }
 
+
+  // ================================================================ [all] EVERYTHING RESPONDS — on every map, every one of a kind the same:
+  // every person (talk · wave · ask for help · trade), every body (cover it with a sheet; its pockets are main.js's
+  // search), every window (open · close · look out · smash), every curtain (draw · open), every light switch on a wall
+  // (Maple's switch plates → common.js's 'switch' kind), every car (passenger door, horn, headlights, radio, glovebox).
+  // Things that move or come and go (people, bodies, cars) get a few SLOTS: spots that sit on the nearest ones —
+  // reassigned 4× a second from short lists (the people, the bodies, the cars), never a scan of the scene.
+  const HIDE_AT = 9e4;
+  const SLOTS = [];   // { id, n, find(S) → targets nearest first, place(I, t) → false to drop it }
+  function slotSpot(def, n, find, place) {
+    A.registerSpot({ los: false, ...def, where: () => Array.from({ length: n }, () => ({ x: HIDE_AT, z: HIDE_AT, y: 1, t: null })) });
+    SLOTS.push({ id: def.id, n, find, place, insts: null });
+  }
+  const hideSlot = I => { I.rec.t = null; I.x = I.z = HIDE_AT; I.obj = null; };
+  let slotT = 0;
+  A.tick(dt => {
+    const P = A.P, G = A.G; if (!P || !P.s || !A.world || !SLOTS.length) return true;
+    const S = P.s, re = (slotT -= dt) <= 0; if (re) slotT = 0.25;
+    for (const L of SLOTS) {
+      if (re) {
+        L.insts = A.find.spots(L.id);
+        let tg = []; if (G.state === 'play' && P.alive) { try { tg = L.find(S) || []; } catch (e) { console.error('[act] slot ' + L.id, e); } }
+        L.insts.forEach((I, k) => { if (tg[k]) I.rec.t = tg[k]; else hideSlot(I); });
+      }
+      if (L.insts) for (const I of L.insts) if (I.rec.t) { let ok = true; try { ok = L.place(I, I.rec.t); } catch (e) { console.error('[act] slot ' + L.id, e); ok = false; } if (ok === false) hideSlot(I); }
+    }
+    if (re) sheetCheck();
+    return true;
+  });
+  const nearest = (list, S, R, n, xz) => { const out = []; for (const t of list) { const p = xz(t); if (!p) continue; const d = Math.hypot(p.x - S.pos.x, p.z - S.pos.z); if (d < R) out.push([d, t]); } return out.sort((a, b) => a[0] - b[0]).slice(0, n).map(a => a[1]); };
+  const driving = () => { const D = ZA().DRIVE; return !!(D && D.active && D.active()); };
+
+  // ---------------------------------------------------------------- PEOPLE: talk · wave · ask for help · trade
+  const npcOK = u => u && u.alive && !u.gone && u.active && u.s && u.st !== 'ko' && !u.hostile && !u.heli && !u.boarded;
+  const sclOf = u => (typeof u.scl === 'number' && isFinite(u.scl) ? u.scl : u.scl && isFinite(u.scl.y) ? u.scl.y : 1);
+  const npcName = u => { const PE = ZA().PEOPLE; try { if (PE && PE.firstOf) return PE.firstOf(u); } catch { } return u.name ? String(u.name).split(' ')[0] : 'them'; };
+  const GIVES = [['bandage', 1], ['pills', 1], ['water', 1], ['bar', 1], ['battery', 2], ['ammo9', 6], ['soda', 1], ['apple', 2], ['beans', 1]];
+  const WANTS = ['beans', 'soup', 'chips', 'bar', 'water', 'soda', 'juice', 'cereal', 'apple', 'bread', 'dates', 'bandage', 'battery', 'pills'];
+  const itemName = id => (ITEMS[id] ? ITEMS[id].name : id);
+  const itemIcon = id => (ITEMS[id] ? ITEMS[id].icon : '');
+  slotSpot({
+    id: 'more.npc', map: '*', radius: 2.0, bias: -0.02,   // ("Talk to …" is on the head; this is on the body, at the hands)
+    label: c => 'Wave, ask or trade — ' + npcName(c.rec.t),
+    sub: () => 'talk · wave · ask for help · trade',
+    canUse: (G, P, c) => !!c.rec.t && npcOK(c.rec.t) && !driving() && G.state === 'play',
+    use(c) { npcMenu(c, c.rec.t); },
+  }, 4,
+  S => { const C = ZA().C; return C && C.npcs ? nearest(C.npcs.filter(npcOK), S, 4.5, 4, u => u.s.pos) : []; },
+  (I, u) => { if (!npcOK(u)) return false; I.x = u.s.pos.x; I.z = u.s.pos.z; I.floorY = u.s.gy || 0; I.y = 0.88 * sclOf(u); I.obj = null; });
+
+  function npcMenu(c, u) {
+    const nm = npcName(u), S = c.S, G = c.G;
+    c.face(u.s.pos.x, u.s.pos.z); npcLook(u, S, 8);
+    const traded = u._moTraded, offer = tradeOffer(u, G);
+    const OPTS = [{ k: 'talk', i: '💬', n: 'Talk' }, { k: 'wave', i: '👋', n: 'Wave' }, { k: 'help', i: '🆘', n: 'Ask for help' }, { k: 'trade', i: '🤝', n: 'Trade' }];
+    c.minigame(h => {
+      h.title(nm);
+      const menu = () => {
+        h.el.innerHTML = ''; const row = document.createElement('div'); row.className = 'moRow moNpc';
+        OPTS.forEach((o, i) => row.appendChild(h.button(`${c.touch ? '' : '<small>' + (i + 1) + '</small> '}${o.i} ${o.n}`, () => pickO(o.k))));
+        h.el.appendChild(row); h.foot(c.touch ? 'Tap one' : '1 – 4, or Esc');
+      };
+      const pickO = k => {
+        if (k !== 'trade') { h.close(k); return; }
+        h.el.innerHTML = ''; const p = document.createElement('div'); p.className = 'moTrade';
+        if (traded) p.innerHTML = `<p>“We already traded. Good luck out there.”</p>`;
+        else if (u.distrust) p.innerHTML = `<p>“I'm not trading with you.”</p>`;
+        else if (!offer) p.innerHTML = `<p>“You've got nothing I need. Food, water, bandages — come back with some.”</p>`;
+        else p.innerHTML = `<p>“I'll give you <b>${itemIcon(offer.give[0])} ${offer.give[1] > 1 ? offer.give[1] + ' × ' : ''}${esc(itemName(offer.give[0]))}</b> for your <b>${itemIcon(offer.want)} ${esc(itemName(offer.want))}</b>.”</p>`;
+        h.el.appendChild(p);
+        const row = document.createElement('div'); row.className = 'moRow';
+        if (offer && !traded && !u.distrust) row.appendChild(h.button('🤝 Deal', () => h.close('deal')));
+        row.appendChild(h.button(offer && !traded && !u.distrust ? 'No thanks' : 'OK', () => h.close(offer && !traded && !u.distrust ? 'nodeal' : null)));
+        h.el.appendChild(row); h.foot(c.touch ? '' : 'Enter: deal · Esc: no');
+        tradeKeys = true;
+      };
+      let tradeKeys = false;
+      h.onKey((code, down) => { if (!down) return; const m = /^(Digit|Numpad)([1-4])$/.exec(code); if (m && !tradeKeys) pickO(OPTS[+m[2] - 1].k); else if (tradeKeys && (code === 'Enter' || code === 'KeyE') && offer && !traded && !u.distrust) h.close('deal'); });
+      menu();
+    }, { title: nm }).then(r => {
+      if (!r || !npcOK(u)) return;
+      c.face(u.s.pos.x, u.s.pos.z); npcLook(u, S, 4);
+      if (r === 'talk') { const t = ZA().talkTo; if (t) t(u); return; }
+      if (r === 'wave') return npcWave(c, u);
+      if (r === 'help') return npcHelp(c, u);
+      if (r === 'deal') return npcTrade(c, u, offer);
+      if (r === 'nodeal') { u.say && u.say(pick(['Suit yourself.', 'Your loss.', 'Fair enough.']), 2); npcPose(u, 'nod', 1); }
+    });
+  }
+  function tradeOffer(u, G) {
+    if (u._moTraded) return null;
+    const have = WANTS.filter(id => (G.inv[id] || 0) > 0); if (!have.length) return null;
+    const o = u._moOffer;
+    if (o && have.includes(o.want)) return o;
+    const want = have[(u.i * 5 + have.length) % have.length];
+    const gives = GIVES.filter(g => g[0] !== want), give = gives[(u.i * 3 + 1) % gives.length];
+    return (u._moOffer = { want, give });
+  }
+  const chest = (u, out = V()) => out.set(u.s.pos.x, (u.s.gy || 0) + 1.15 * sclOf(u), u.s.pos.z);
+  function npcWave(c, u) {
+    const S = c.S, G = c.G, t0 = G.t, calm = G.phase !== 'outbreak', nm = A.G.pname || '';
+    c.hands(1, out => { axes(S.yaw); bp(S, 'RightArm', out); out.addScaledVector(UP, 0.44).addScaledVector(lf, -0.2 + Math.sin((G.t - t0) * 11) * 0.09).addScaledVector(fw, 0.1); return true; }, { inT: 0.25, hold: 1.3, out: 0.4, curl: 0.05 });
+    c.later(() => voice(S, Math.random() < 0.5 ? 'hello' : 'hey', at3(S), { gain: 0.7, ref: 3 }), 0.15);
+    c.noise(at3(S), 4);
+    c.later(() => {
+      if (!npcOK(u)) return; npcLook(u, S, 3);
+      if (u.distrust) { npcPose(u, 'recoil', 1); u.say && u.say(pick(['Stay away from me.', 'Don\'t.']), 2.2); return; }
+      npcPose(u, 'wave', 1.6);
+      u.say && u.say(calm ? pick(['Hey!', 'Hi there!', nm ? `Hey, ${nm}!` : 'Hey you!', 'Hello!', 'Morning!']) : u.role === 'surv' ? pick(['Hey — you okay?', 'You\'re alive!', 'Hi. Stay quiet.']) : pick(['Shh! Hi. Quiet!', 'Not now!']), 2);
+    }, 0.55);
+  }
+  const HELP_TIPS = {
+    '*': ['Hide in a closet if they come. They lose you if they don\'t see you go in.', 'Shove a dresser against the door. Buys you minutes.', 'Kitchens and pantries — that\'s where the food is.', 'Bathroom cabinets. Bandages, pills.', 'Don\'t run if you don\'t have to. They hear everything.', 'Glovebox of a car — people leave all sorts in there.'],
+    maple: ['The store on the corner has water and cans.', 'Dale\'s got that old truck. If anyone can get out, it\'s Dale.', 'The attics — pull the ladder down. Nobody looks up there.'],
+    desert: ['The well still has water. Fill up before noon.', 'The café radio — someone keeps calling on it.'],
+    prison: ['Keycards. Every door in this place wants a keycard.', 'The infirmary\'s got the good meds. If you can get in.', 'Stay off the yard at count.'],
+    jungle: ['The lab has a radio. If it still works, we call for a ride.', 'Boil the river water. Or don\'t, and find out.'],
+    stadium: ['The floodlights. If they\'re on, the helicopter can land.', 'The groundsman keeps his keys in the red cabinet.'],
+  };
+  function npcHelp(c, u) {
+    const S = c.S, G = c.G, P = c.P, calm = G.phase !== 'outbreak';
+    // palms up, both hands out a little: asking
+    for (const sd of [1, -1]) c.hands(sd, out => { axes(S.yaw); bp(S, sd > 0 ? 'RightArm' : 'LeftArm', out); out.addScaledVector(fw, 0.34).addScaledVector(UP, -0.26).addScaledVector(lf, sd * 0.02); return true; }, { inT: 0.3, hold: 1.1, out: 0.4, curl: 0.1 });
+    c.later(() => voice(S, 'hey', at3(S), { gain: 0.5, ref: 2.5 }), 0.1);
+    c.later(() => {
+      if (!npcOK(u) || !u.say) return; npcLook(u, S, 4);
+      if (u.distrust) { npcPose(u, 'recoil', 1.2); u.say(pick(['Help YOU? After what you did?', 'Get away from me.']), 2.6); return; }
+      const hurt = P.hp < (P.maxHp || 100) * 0.7;
+      if (hurt && !u._moHealed) {   // patch you up: they hand you a bandage
+        u._moHealed = true; npcPose(u, 'reachdown', 1.4); u.say(pick(['You\'re bleeding. Here — take this.', 'Hold still. Here, a bandage.']), 2.6);
+        c.later(() => { c.hands(1, out => chest(u, out), { inT: 0.35, hold: 0.25, out: 0.35, curl: 0.9 }); c.later(() => { c.addItem('bandage', 1); c.toast('🩹 Bandage — from ' + npcName(u), 'good'); c.sound('r/rummage', c.pos(), { n: 29, gain: 0.25 }); }, 0.4); }, 0.6);
+        return;
+      }
+      if (!calm && u.role === 'surv' && !u.tag) {   // a survivor sticks with you
+        npcPose(u, 'nod', 1.2); u.say(pick(['Okay. I\'ll stick with you.', 'Alright — lead the way.', 'Together, then. Go.']), 2.6);
+        u.tag = true; u.st = 'tag'; u.t = rnd(2, 4); u.path = null; u.enter = null; u.home = null; return;
+      }
+      if (!calm && u.role !== 'surv') { npcPose(u, 'recoil', 1.2); u.say(pick(['I can barely help myself!', 'Run! Just run!', 'Find somewhere to hide!']), 2.4); return; }
+      if (!u._moGift && Math.random() < 0.5) {
+        u._moGift = true; const g = pick([['water', 1], ['bar', 1], ['apple', 1]]); npcPose(u, 'reachdown', 1.2); u.say(pick(['Here, take this. You look like you need it.', 'Take it — I\'ve got more at home.']), 2.6);
+        c.later(() => { c.hands(1, out => chest(u, out), { inT: 0.35, hold: 0.25, out: 0.35, curl: 0.9 }); c.later(() => { c.addItem(g[0], g[1]); c.toast(itemIcon(g[0]) + ' ' + itemName(g[0]) + ' — from ' + npcName(u), 'good'); }, 0.4); }, 0.6);
+        return;
+      }
+      npcPose(u, 'nod', 1.2); u.say(pick([...(HELP_TIPS[c.map] || []), ...HELP_TIPS['*']]), 3.6);
+    }, 0.7);
+  }
+  function npcTrade(c, u, o) {
+    const G = c.G; if (!o || (G.inv[o.want] || 0) < 1) { c.think('I don\'t have it any more.', 2); return; }
+    // hand it over: your hand to theirs, theirs back
+    const toMe = V(); c.hands(1, out => chest(u, out).addScaledVector(toMe.set(c.S.pos.x - u.s.pos.x, 0, c.S.pos.z - u.s.pos.z).normalize(), 0.22), { inT: 0.35, hold: 0.3, out: 0.35, curl: 0.9 });
+    npcPose(u, 'reachdown', 1.2);
+    c.later(() => {
+      if ((G.inv[o.want] || 0) < 1) return;
+      G.inv[o.want]--; if (G.inv[o.want] <= 0) delete G.inv[o.want];
+      c.addItem(o.give[0], o.give[1]); u._moTraded = true;
+      c.sound('r/rummage', c.pos(), { n: 29, gain: 0.3 });
+      c.toast(`Traded ${itemIcon(o.want)} ${itemName(o.want)} → ${itemIcon(o.give[0])} ${o.give[1] > 1 ? o.give[1] + ' × ' : ''}${itemName(o.give[0])}`, 'good');
+      if (u.say) u.say(pick(['Deal. Pleasure doing business.', 'Thanks. Stay safe.', 'Good trade.']), 2.2);
+      npcPose(u, 'nod', 1);
+    }, 0.45);
+  }
+
+  // ---------------------------------------------------------------- BODIES: cover them with a sheet (their pockets: main.js "Search")
+  const SHEETS = [];   // { c, m }
+  let SHEETMAT = null;
+  function sheetMat() {
+    if (SHEETMAT) return SHEETMAT;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+    g.fillStyle = '#e9e7e1'; g.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 2) { g.fillStyle = `rgba(0,0,0,${0.025 + Math.random() * 0.03})`; g.fillRect(0, y, 128, 1); }
+    for (let x = 0; x < 128; x += 2) { g.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.04})`; g.fillRect(x, 0, 1, 128); }
+    for (let k = 0; k < 6; k++) { g.fillStyle = `rgba(120,20,14,${0.08 + Math.random() * 0.12})`; g.beginPath(); g.ellipse(Math.random() * 128, Math.random() * 128, 3 + Math.random() * 9, 2 + Math.random() * 6, Math.random() * 3, 0, 7); g.fill(); }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 3);
+    return (SHEETMAT = new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, side: THREE.DoubleSide }));
+  }
+  // a sheet draped over a body lying along +z: tented over the chest and the feet, the edges down on the ground in folds
+  function sheetGeo(L) {
+    const W2 = 1.15, g = new THREE.PlaneGeometry(W2, L, 14, 24).rotateX(-Math.PI / 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), u = Math.abs(x) / (W2 / 2), v = z / L + 0.5;   // v: 0 feet → 1 head
+      const prof = 0.17 + 0.07 * Math.exp(-(((v - 0.62) / 0.16) ** 2)) + 0.05 * Math.exp(-(((v - 0.06) / 0.05) ** 2)) - 0.04 * Math.exp(-(((v - 0.86) / 0.05) ** 2));
+      const across = Math.max(0, 1 - u * u * 1.35);
+      p.setY(i, 0.015 + prof * Math.pow(across, 0.7) * Math.min(1, v * 9, (1 - v) * 9 + 0.4) + Math.sin(z * 9 + x * 4) * 0.006 * u);
+    }
+    g.computeVertexNormals(); return g;
+  }
+  const corpseOK = c => c && c.kind === 'corpse' && !c.hidden && !(c.unit && c.unit.alive);
+  function bodyAxis(c) {   // { x, z, yaw (head direction), L, legs: {x, z} }
+    const u = c.unit;
+    if (u && u.s && u.s.B && u.s.B.Head && (u.s.B.LeftFoot || u.s.B.LeftLeg)) {
+      const h = V(), f = V(), f2 = V(); u.s.B.Head.getWorldPosition(h); (u.s.B.LeftFoot || u.s.B.LeftLeg).getWorldPosition(f); (u.s.B.RightFoot || u.s.B.RightLeg || u.s.B.LeftFoot).getWorldPosition(f2); f.add(f2).multiplyScalar(0.5);
+      const dx = h.x - f.x, dz = h.z - f.z, L = Math.max(1.4, Math.hypot(dx, dz) + 0.55), yaw = Math.atan2(dx, dz);
+      const cx = (h.x + f.x) / 2, cz = (h.z + f.z) / 2;
+      const hd = Math.hypot(h.x - c.x, h.z - c.z), cov = hd > 0.6 ? { x: c.x + (h.x - c.x) * 0.75, z: c.z + (h.z - c.z) * 0.75 } : { x: c.x - Math.sin(yaw) * 0.7, z: c.z - Math.cos(yaw) * 0.7 };
+      return { x: cx, z: cz, yaw, L, legs: cov };   /* (over the chest, away from the hips where main.js's "Search" (the pockets) is) */
+    }
+    const yaw = c.yaw || 0; return { x: c.x, z: c.z, yaw, L: 1.95, legs: { x: c.x + Math.sin(yaw) * 0.7, z: c.z + Math.cos(yaw) * 0.7 } };
+  }
+  const corpseList = () => (A.world ? A.world.containers.filter(corpseOK) : []);
+  slotSpot({
+    id: 'more.sheet', map: '*', radius: 2.2,
+    label: c => c.rec.t && c.rec.t._moSheet ? 'Pull the sheet back' : 'Cover the body with a sheet',
+    sub: c => c.rec.t && c.rec.t._moSheet ? '' : 'rest in peace',
+    canUse: (G, P, c) => !!c.rec.t && corpseOK(c.rec.t) && !driving(),
+    use(c) { coverBody(c, c.rec.t); },
+  }, 3,
+  S => nearest(corpseList(), S, 3.5, 3, c => c),
+  (I, c) => { if (!corpseOK(c)) return false; const now = performance.now(); if (!c._moAx || (c.unit && now - (c._moAxT || 0) > 1500)) { c._moAx = bodyAxis(c); c._moAxT = now; } const a = c._moAx; I.x = a.legs.x; I.z = a.legs.z; I.floorY = c.floorY != null ? c.floorY : (A.world.groundY ? A.world.groundY(c.x, c.z, 0, true) : 0); I.y = 0.2; I.yaw = a.yaw; });
+  function coverBody(c, body) {
+    const S = c.S, a = body._moAx || bodyAxis(body), fy = c.spot.floorY;
+    const side = V(Math.cos(a.yaw), 0, -Math.sin(a.yaw)); const sd = (S.pos.x - a.x) * side.x + (S.pos.z - a.z) * side.z > 0 ? 1 : -1;
+    const kx = a.x + side.x * sd * 0.75, kz = a.z + side.z * sd * 0.75;   // kneel beside it
+    const kyaw = Math.atan2(a.x - kx, a.z - kz);
+    c.pose('crouch', { at: { x: a.x, z: a.z, y: 0.3, yaw: kyaw, floorY: fy }, pivot: { x: kx, z: kz }, stand: { x: kx + side.x * sd * 0.15, z: kz + side.z * sd * 0.15 } });
+    c.sound('r/rummage', V(a.x, fy + 0.3, a.z), { n: 29, gain: 0.35 });
+    const mid = V(a.x, fy + 0.35, a.z);
+    if (body._moSheet) {   // pull it back: both hands to the near edge, the sheet slides off and is folded away
+      const m = body._moSheet.m; let t = 0;
+      c.hands(0, mid, { inT: 0.45, hold: 0.5, out: 0.4, curl: 0.9 });
+      c.tick(dt => { t += dt; const k = clamp((t - 0.45) / 0.6, 0, 1); m.scale.set(1 - k * 0.8, 1 - k * 0.5, 1 - k * 0.85); m.position.y = fy + k * 0.25; if (k >= 1) { removeSheet(body); return false; } return true; });
+      c.later(() => c.leave('use'), 1.5);
+      return;
+    }
+    // shake it out over the body: it spreads from your hands, then settles
+    const m = new THREE.Mesh(sheetGeo(a.L), sheetMat()); m.castShadow = true; m.receiveShadow = true;
+    m.position.set(a.x, fy + 0.3, a.z); m.rotation.y = a.yaw; m.scale.set(0.15, 1.4, 0.2); A.scene.add(m);
+    const rec = { c: body, m }; body._moSheet = rec; SHEETS.push(rec);
+    c.hands(0, out => out.set(m.position.x, m.position.y + 0.25 * m.scale.y, m.position.z), { inT: 0.4, hold: 0.8, out: 0.45, curl: 0.95 });
+    let t = 0;
+    c.tick(dt => { if (!body._moSheet || body._moSheet.m !== m) return false; t += dt; const k = ease((t - 0.35) / 0.9); m.scale.set(0.15 + 0.85 * k, 1.4 - 0.4 * k, 0.2 + 0.8 * k); m.position.y = fy + 0.3 * (1 - k) + 0.005; return k < 1; });
+    c.later(() => c.sound('r/rummage', mid, { n: 29, gain: 0.3, rate: 0.8 }), 0.7);
+    c.later(() => { c.leave('use'); if (c.G.phase === 'outbreak' && !body.unit) c.think(pick(['Rest now.', 'I\'m sorry.', 'Nobody should be left like that.']), 2.4); else if (body.unit && body.unit.dale) c.think('Goodbye, Dale.', 2.4); }, 1.7);
+  }
+  function removeSheet(body) { const r = body._moSheet; if (!r) return; r.m.removeFromParent(); r.m.geometry.dispose(); body._moSheet = null; const i = SHEETS.indexOf(r); if (i >= 0) SHEETS.splice(i, 1); }
+  function sheetCheck() {   // a body taken away (or one that got back up): its sheet goes too
+    if (!SHEETS.length) return; const W = A.world;
+    for (const r of [...SHEETS]) if (!W || !W.containers.includes(r.c) || !corpseOK(r.c)) removeSheet(r.c);
+  }
+
+  // ---------------------------------------------------------------- WINDOWS: open (the bottom sash slides up) · close · look out
+  // (the same windows as "Smash the window": every pane of glass in a wall, on every map)
+  // [all-i] a window too high to reach from any floor (a clerestory pane up by the ceiling) is never offered
+  function winHigh(b) {
+    if (b._moHigh != null) return b._moHigh;
+    if (!(b.y0 > 1.6)) return (b._moHigh = false);
+    const W = A.world, nx = Math.sin(b.yaw), nz = Math.cos(b.yaw); let fy = -1;
+    try { if (W && W.groundY) for (const sd of [1, -1]) { const g = W.groundY(b.x + nx * sd * 0.6, b.z + nz * sd * 0.6, b.y0); if (g <= b.y0 + 0.01 && g > fy) fy = g; } else return (b._moHigh = false); } catch { return (b._moHigh = false); }
+    return (b._moHigh = fy >= -0.5 && b.y0 - fy > 1.75);
+  }
+  const winOK = b => b.window && b.mat === 'glass' && b.hx > 0.2 && b.hx < 3.2 && b.hz < 0.4 && !winHigh(b);
+  const OPENW = [];
+  function winInside(W, b) {   // which side of it is indoors: +1 / -1 along its normal (0: both or neither)
+    if (b._moIn != null) return b._moIn;
+    const nx = Math.sin(b.yaw), nz = Math.cos(b.yaw), H = W.houseAt;
+    if (!H) return (b._moIn = 0);
+    const a = !!H(b.x + nx * 0.6, b.z + nz * 0.6, (b.y0 > 0.3 ? Math.max(0, b.y0 - 0.95) : 0) + 0.5), bb = !!H(b.x - nx * 0.6, b.z - nz * 0.6, (b.y0 > 0.3 ? Math.max(0, b.y0 - 0.95) : 0) + 0.5);
+    return (b._moIn = a === bb ? 0 : a ? 1 : -1);
+  }
+  const winSide = (b, S) => ((S.pos.x - b.x) * Math.sin(b.yaw) + (S.pos.z - b.z) * Math.cos(b.yaw) > 0 ? 1 : -1);
+  const winFront = (b, S) => Math.abs((S.pos.x - b.x) * Math.cos(b.yaw) - (S.pos.z - b.z) * Math.sin(b.yaw)) < b.hx + 0.6;
+  function winPts(b) {   // the sill and the top of the glass (above its floor), roughly, without touching the mesh
+    if (b._moQ) return b._moQ;   // (as built: opening or smashing it changes its box)
+    const top = b.y0 > 0.3, fy = top ? Math.max(0, b.y0 - 0.95) : 0;
+    const y0 = top ? b.y0 : 0.9, y1 = top ? b.y1 : Math.min(2.1, b.y1);
+    return (b._moQ = { fy, y0: y0 - fy, y1: y1 - fy });
+  }
+  A.registerSpot({
+    id: 'more.winopen', map: '*', radius: 1.55, los: false,
+    where: W => (W.boxes || []).filter(winOK).map(b => { const q = winPts(b); return { x: b.x, z: b.z, y: q.y0 + 0.13, yaw: b.yaw, floorY: q.fy, b }; }),
+    label: c => c.rec.b._moOpen ? 'Close the window' : 'Open the window',
+    sub: c => c.rec.b._moOpen ? '' : (c.G.phase === 'outbreak' ? 'quietly — then climb through (Space)' : 'let some air in'),
+    canUse(G, P, c) {
+      const b = c.rec.b, S = c.S; if (b._moBroken || !winFront(b, S) || driving()) return false;
+      const ins = winInside(A.world, b); if (ins && winSide(b, S) !== ins && !b._moOpen) return false;   // (you open a sash from indoors)
+      eV.set(S.pos.x, (S.gy || 0) + 1.3, S.pos.z); const sd = winSide(b, S); pV.set(b.x + Math.sin(b.yaw) * sd * 0.3, c.at.y, b.z + Math.cos(b.yaw) * sd * 0.3);
+      return !A.world.los || A.world.los(eV, pV);
+    },
+    use(c) { toggleWindow(c, c.rec.b); },
+  });
+  const wv = V(), IM = new THREE.Matrix4();
+  function toggleWindow(c, b) {
+    const open = !b._moOpen, sd = winSide(b, c.S);
+    const pane = b._moPane || (b._moPane = paneOf(b));
+    const mid = (pane.y0 + pane.y1) / 2 + 0.01, rail = V(b.x + Math.sin(b.yaw) * sd * 0.06, open ? pane.y0 + 0.08 : mid + 0.06, b.z + Math.cos(b.yaw) * sd * 0.06);
+    c.face(b.x, b.z);
+    let t = 0;
+    // both hands on the bottom rail; push it up (or pull it down)
+    for (const s2 of [1, -1]) c.hands(s2, out => { const k = clamp((t - 0.3) / 0.45, 0, 1), y = open ? lerp(pane.y0 + 0.08, mid + 0.06, ease(k)) : lerp(mid + 0.06, pane.y0 + 0.08, ease(k)); const ax = Math.cos(b.yaw), az = -Math.sin(b.yaw); out.set(rail.x + ax * s2 * 0.22, (y), rail.z + az * s2 * 0.22); return true; }, { inT: 0.3, hold: 0.5, out: 0.35, curl: 0.85 });
+    const parts = pane.parts.map(P => { const mw = P.m.matrixWorld, id = mw.equals(IDM); if (!id) IM.copy(mw).invert(); return { P, id, mw, low: P.idx.map((i, k) => { wv.set(...P.vals[k]); if (!id) wv.applyMatrix4(mw); return wv.y < mid - 0.02; }) }; });
+    c.tick(dt => {
+      t += dt; const k = ease(clamp((t - 0.3) / 0.45, 0, 1)), f = open ? k : 1 - k;
+      for (const Q of parts) { const P = Q.P; P.idx.forEach((i, j) => { if (!Q.low[j]) return; wv.set(...P.vals[j]); if (!Q.id) wv.applyMatrix4(Q.mw); wv.y = lerp(wv.y, mid, f); if (!Q.id) wv.applyMatrix4(IM.copy(Q.mw).invert()); P.attr.setXYZ(i, wv.x, wv.y, wv.z); }); P.attr.needsUpdate = true; }
+      return t < 0.8;
+    });
+    c.later(() => c.sound('act/m_scrape', rail, { n: 6, gain: 0.22, rate: 1.5, ref: 2 }), 0.3);
+    if (!open) c.later(() => c.sound('r/door_close', rail, { n: 6, gain: 0.15, rate: 1.6, ref: 2 }), 0.72);
+    c.noise(rail, 3);
+    if (open) {
+      b._moOpen = { y1: b.y1, vault: b.vault, off: b.off }; OPENW.push(b);
+      c.later(() => { if (!b._moOpen) return; if (b.y0 < 0.3) { b.y1 = Math.max(0.5, pane.y0); b.vault = true; } else b.off = true; try { A.world.moveBox && A.world.moveBox(b, b.x, b.z, b.yaw); } catch { } }, 0.75);
+    } else {
+      const o = b._moOpen; b._moOpen = null; const i = OPENW.indexOf(b); if (i >= 0) OPENW.splice(i, 1);
+      b.y1 = o.y1; b.vault = o.vault; b.off = o.off; try { A.world.moveBox && A.world.moveBox(b, b.x, b.z, b.yaw); } catch { }
+    }
+  }
+  function closeWindowsNow() {
+    for (const b of OPENW.splice(0)) {
+      const pane = b._moPane; if (pane) for (const P of pane.parts) { P.idx.forEach((i, k) => P.attr.setXYZ(i, ...P.vals[k])); P.attr.needsUpdate = true; }
+      const o = b._moOpen; b._moOpen = null; if (o) { b.y1 = o.y1; b.vault = o.vault; b.off = o.off; try { A.world.moveBox && A.world.moveBox(b, b.x, b.z, b.yaw); } catch { } }
+    }
+  }
+  // look out of it (or in through it): the view from right at the glass; drag / arrows to look, ✕ / Esc / E to step back
+  A.registerSpot({
+    id: 'more.lookout', map: '*', radius: 1.45, los: false, bias: -0.01,
+    where: W => (W.boxes || []).filter(winOK).map(b => { const q = winPts(b); return { x: b.x, z: b.z, y: Math.max(q.y0 + 0.5, q.y1 - 0.2), yaw: b.yaw, floorY: q.fy, b }; }),
+    label: c => { const ins = winInside(A.world, c.rec.b); return ins && winSide(c.rec.b, c.S) !== ins ? 'Peek in through the window' : 'Look out of the window'; },
+    sub: c => c.G.phase === 'outbreak' ? 'see what\'s out there' : '',
+    canUse(G, P, c) {
+      const b = c.rec.b, S = c.S; if (!winFront(b, S) || driving()) return false;
+      const q = winPts(b); if (q.y0 > 1.65 || q.y1 < 1.2) return false;   // (too high to see out of)
+      eV.set(S.pos.x, (S.gy || 0) + 1.5, S.pos.z); const sd = winSide(b, S); pV.set(b.x + Math.sin(b.yaw) * sd * 0.3, c.at.y, b.z + Math.cos(b.yaw) * sd * 0.3);
+      return !A.world.los || A.world.los(eV, pV);
+    },
+    use(c) { lookOut(c, c.rec.b); },
+  });
+  function lookOut(c, b) {
+    const S = c.S, sd = winSide(b, S), nx = Math.sin(b.yaw) * sd, nz = Math.cos(b.yaw) * sd, fy = c.spot.floorY;
+    const ox = b.x + nx * 0.42, oz = b.z + nz * 0.42, base = Math.atan2(-nx, -nz);   // stand at the glass, looking through it
+    let done = false, scanT = 0;
+    c.pose('stand', {
+      at: { x: b.x, z: b.z, y: c.spot.y, yaw: base, floorY: fy }, pivot: { x: ox, z: oz }, stand: { x: b.x + nx * 0.7, z: b.z + nz * 0.7 },
+      prompt: () => ({ label: 'Step back from the window', sub: '', go: () => c.leave('use') }),
+      onLeave() { if (done) return; done = true; viewClose(); },
+    });
+    c.hands(-1, { x: b.x + nx * 0.08 + Math.cos(b.yaw) * 0.3, y: fy + c.spot.y - 0.05, z: b.z + nz * 0.08 - Math.sin(b.yaw) * 0.3 }, { inT: 0.4, hold: Infinity, curl: 0.2 });
+    c.later(() => {
+      if (done) return;
+      viewOpen({ cls: 'look', html: '<div class="tip">Looking out</div><button class="x" aria-label="Step back">✕</button>', yaw: base, pitch: -0.05, hide: true, minP: -0.6, maxP: 0.5, fov: 62, sens: 0.85,
+        exit: () => c.leave('use'), keys: { KeyE: () => c.leave('use') },
+        update(dt, v) {
+          v.yaw = base + clamp(wrapPi(v.yaw - base), -1.05, 1.05);
+          v.pos.set(b.x + nx * 0.16, fy + Math.min(c.spot.y + 0.02, 1.62), b.z + nz * 0.16); v.look.copy(v.pos).addScaledVector(dirOf(v.yaw, v.pitch), 5);
+          if ((scanT -= dt) <= 0 && viewEl) {
+            scanT = 0.3; const Z = ZA().Z, Cc = ZA().C; let nzb = 0, np = 0;
+            const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+            if (Z) for (const u of Z.list) { if (!u.alive || !u.s) continue; const dx = u.s.pos.x - v.pos.x, dz = u.s.pos.z - v.pos.z, d = Math.hypot(dx, dz); if (d < 45 && (dx * fx + dz * fz) / (d || 1) > 0.55) nzb++; }
+            if (Cc && Cc.npcs) for (const u of Cc.npcs) { if (!npcOK(u)) continue; const dx = u.s.pos.x - v.pos.x, dz = u.s.pos.z - v.pos.z, d = Math.hypot(dx, dz); if (d < 45 && (dx * fx + dz * fz) / (d || 1) > 0.55) np++; }
+            const el = viewEl.querySelector('.tip'); if (el) el.textContent = nzb ? `${nzb} of the dead out there` : np ? `${np === 1 ? 'someone' : np + ' people'} out there` : (A.G.phase === 'outbreak' ? 'nothing moving' : 'all quiet');
+          }
+        } });
+    }, 0.35);
+  }
+
+  // ---------------------------------------------------------------- CURTAINS: draw them (two pleated panels across) · open them again
+  // Every curtained window in a Maple house. The gathered panels are merged into the town; drawing them hides those
+  // (their vertices, like a smashed pane) and two full panels in the same cloth slide across from the sides.
+  let CURT = null;
+  function curtainsAll(W) {   // every curtained window → its two gathered panels { parts: [{ m, attr, idx }], side, lz, y0, y1, mat } (once per map)
+    if (CURT && CURT.w === W) return CURT.map;
+    const cols = new Set([0xd8ccb0, 0x8a9a84, 0x7a8aa4, 0xa86a50, 0xb0a490]), meshes = [];
+    A.scene.traverse(o => { const m = o.material; if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && m && !Array.isArray(m) && m.side === THREE.DoubleSide && Math.abs(m.roughness - 0.92) < 1e-3 && m.color && cols.has(m.color.getHex()) && m.map) meshes.push(o); });
+    const CELL = 4, KK = (ix, iz) => (ix + 30000) * 65536 + (iz + 30000), wh = new Map();
+    for (const b of (W.boxes || []).filter(winOK)) {
+      b._mc = Math.cos(b.yaw); b._ms = Math.sin(b.yaw); const r = b.hx + 0.4;
+      for (let ix = Math.floor((b.x - r) / CELL); ix <= Math.floor((b.x + r) / CELL); ix++) for (let iz = Math.floor((b.z - r) / CELL); iz <= Math.floor((b.z + r) / CELL); iz++) { const k = KK(ix, iz); let L = wh.get(k); if (!L) wh.set(k, L = []); L.push(b); }
+    }
+    const acc = new Map(), v = V();
+    for (const m of meshes) {
+      m.updateMatrixWorld(); const p = m.geometry.attributes.position, id = m.matrixWorld.equals(IDM);
+      for (let i = 0; i < p.count; i++) {
+        if (id) v.set(p.getX(i), p.getY(i), p.getZ(i)); else v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+        if (v.y < 0.4 || v.y > 3.2) continue;
+        const L = wh.get(KK(Math.floor(v.x / CELL), Math.floor(v.z / CELL))); if (!L) continue;
+        for (const b of L) {
+          const dx = v.x - b.x, dz = v.z - b.z, lx = dx * b._mc - dz * b._ms, lz = dx * b._ms + dz * b._mc;
+          if (Math.abs(lx) > b.hx + 0.2 || Math.abs(lz) < 0.06 || Math.abs(lz) > 0.32) continue;
+          let a = acc.get(b); if (!a) acc.set(b, a = { by: new Map(), y0: 1e9, y1: -1e9, zs: 0, n: 0, mat: m.material });
+          let P = a.by.get(m); if (!P) a.by.set(m, P = { m, attr: p, idx: [], vals: null });
+          P.idx.push(i); a.y0 = Math.min(a.y0, v.y); a.y1 = Math.max(a.y1, v.y); a.zs += lz; a.n++; break;
+        }
+      }
+    }
+    const map = new Map();
+    for (const [b, a] of acc) if (a.n >= 40) map.set(b, { parts: [...a.by.values()], side: a.zs > 0 ? 1 : -1, lz: a.zs / a.n, y0: a.y0, y1: a.y1, mat: a.mat });
+    CURT = { w: W, map }; return map;
+  }
+  const curtainOf = (W, b) => curtainsAll(W).get(b) || null;
+  const curHide = (P, b) => { if (!P.vals) { P.vals = new Float32Array(P.idx.length * 3); P.idx.forEach((i, j) => { P.vals[j * 3] = P.attr.getX(i); P.vals[j * 3 + 1] = P.attr.getY(i); P.vals[j * 3 + 2] = P.attr.getZ(i); }); } for (const i of P.idx) P.attr.setXYZ(i, b.x, -60, b.z); P.attr.needsUpdate = true; };
+  const curShow = P => { if (!P.vals) return; P.idx.forEach((i, j) => P.attr.setXYZ(i, P.vals[j * 3], P.vals[j * 3 + 1], P.vals[j * 3 + 2])); P.attr.needsUpdate = true; };
+  const PLEAT = new Map();
+  function pleatGeo(w, h) {   // a flat-hung pleated panel, x 0..1 (scaled to its width), y 0..1 (its drop)
+    const k = Math.max(3, Math.round(w * 10)), key = k + ':' + Math.round(h * 20); if (PLEAT.has(key)) return PLEAT.get(key);
+    const g = new THREE.PlaneGeometry(1, 1, k * 4, 6).translate(0.5, 0.5, 0), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, Math.sin(x * Math.PI * 2 * k) * 0.032 + Math.sin(y * 6 + x * 9) * 0.004); }
+    g.computeVertexNormals(); PLEAT.set(key, g); return g;
+  }
+  const CURTS = [];   // windows whose curtains are drawn
+  A.registerSpot({
+    id: 'more.curtain', map: 'maple', radius: 1.6, los: false,
+    where: W => (W.boxes || []).filter(winOK).map(b => {
+      const cu = curtainOf(W, b); if (!cu) return null;
+      const c = Math.cos(b.yaw), s = Math.sin(b.yaw), lx = b.hx - 0.02, lz = cu.lz;   // at the right-hand panel
+      return { x: b.x + lx * c + lz * s, z: b.z - lx * s + lz * c, y: (cu.y0 + cu.y1) / 2 + 0.15, yaw: b.yaw + (cu.side > 0 ? Math.PI : 0), floorY: 0, b, cu };
+    }).filter(Boolean),
+    label: c => c.rec.b._moDrawn ? 'Open the curtains' : 'Close the curtains',
+    sub: c => c.rec.b._moDrawn ? 'let the light in' : (c.G.phase === 'outbreak' ? 'so nothing outside sees in' : ''),
+    canUse(G, P, c) { const b = c.rec.b, S = c.S; if (driving() || !winFront(b, S)) return false; return winSide(b, S) === c.rec.cu.side; },
+    use(c) { toggleCurtains(c, c.rec.b, c.rec.cu); },
+  });
+  function toggleCurtains(c, b, cu) {
+    const draw = !b._moDrawn, cs = Math.cos(b.yaw), sn = Math.sin(b.yaw), h = cu.y1 - cu.y0, half = b.hx + 0.12, gath = 0.34;
+    const wp = (lx, y) => V(b.x + lx * cs + cu.lz * sn, y, b.z - lx * sn + cu.lz * cs);
+    c.face(b.x, b.z);
+    let st = b._moDrawn;
+    if (draw) {
+      for (const P of cu.parts) curHide(P, b);
+      st = { panels: [] };
+      for (const sd of [-1, 1]) {   // each panel's outer edge stays at the side; its leading edge travels to the middle
+        const w = half + 0.04, m = new THREE.Mesh(pleatGeo(w, h), cu.mat); m.castShadow = true;
+        const o = wp(sd * half, cu.y0); m.position.copy(o); m.rotation.y = b.yaw + (sd > 0 ? Math.PI : 0); m.scale.set(gath, h, 1); A.scene.add(m);
+        st.panels.push({ m, sd, w });
+      }
+      b._moDrawn = st; CURTS.push(b);
+    }
+    let t = 0;
+    const lead = sd => { const P = st.panels.find(q => q.sd === sd); return wp(sd * (half - P.m.scale.x), cu.y0 + h * 0.55); };
+    c.hands(1, out => out.copy(lead(1)), { inT: 0.3, hold: 0.75, out: 0.35, curl: 0.9 });
+    c.hands(-1, out => out.copy(lead(-1)), { inT: 0.3, hold: 0.75, out: 0.35, curl: 0.9 });
+    c.tick(dt => {
+      t += dt; const k = ease(clamp((t - 0.3) / 0.65, 0, 1)), f = draw ? k : 1 - k;
+      for (const P of st.panels) P.m.scale.x = lerp(gath, P.w, f);
+      if (t < 0.95) return true;
+      if (!draw) { for (const P of st.panels) P.m.removeFromParent(); for (const P of cu.parts) curShow(P); }
+      return false;
+    });
+    c.later(() => c.sound('r/rummage', wp(0, cu.y0 + h * 0.6), { n: 29, gain: 0.22, rate: 1.25 }), 0.3);
+    if (!draw) { b._moDrawn = null; const i = CURTS.indexOf(b); if (i >= 0) CURTS.splice(i, 1); }
+  }
+  function openCurtainsNow() {
+    for (const b of CURTS.splice(0)) { const st = b._moDrawn, cu = curtainOf(A.world, b); b._moDrawn = null; if (st) for (const P of st.panels) P.m.removeFromParent(); if (cu) for (const P of cu.parts) curShow(P); }
+  }
+
+  // ---------------------------------------------------------------- LIGHT SWITCHES: every plate on a Maple house wall works
+  // (world.js draws a switch plate by the latch side of each doorway; here each room's ceiling light gets the nearest
+  // plate that faces into that room, recorded as furniture 'switch' — common.js's "Lights on / off" does the rest)
+  const PLATES = [[-2.25, 4.895, Math.PI], [-1.85, 0.505, 0], [-1.85, 0.295, Math.PI], [0.895, 2.65, -Math.PI / 2], [4.35, 0.505, 0], [4.35, 0.295, Math.PI]];
+  const CEIL = [[-2.5, 2.7], [3.5, 2.6], [-2.0, -2.3], [4.2, -2.3]];
+  A.onBuild('maple', (K, A2) => {   // [all]
+    const W = A2.world || (K && K.world); if (!W || !W.furnRec || !W.houses) return;
+    const homes = new Set((W.furn || []).filter(f => f.kind === 'toilet' && f.house).map(f => f.house));
+    const has = new Set((W.furn || []).filter(f => f.kind === 'switch' && f.house).map(f => f.house));
+    for (const H of W.houses) {
+      if (!homes.has(H) || has.has(H)) continue;
+      const c = Math.cos(H.yaw), s = Math.sin(H.yaw), fl = H.flip || 1;
+      const P = (lx, lz) => [H.x + lx * fl * c + lz * s, H.z - lx * fl * s + lz * c];
+      const best = CEIL.map(() => null);
+      for (const [px, pz, fy] of PLATES) {
+        const nx = Math.sin(fy), nz = Math.cos(fy); let bi = -1, bd = 1e9;
+        CEIL.forEach(([lx, lz], i) => { const dx = lx - px, dz = lz - pz; if (dx * nx + dz * nz < 0.3) return; const d = Math.hypot(dx, dz); if (d < bd) { bd = d; bi = i; } });
+        if (bi >= 0 && (!best[bi] || bd < best[bi].d)) best[bi] = { d: bd, px, pz, fy };
+      }
+      best.forEach((q, i) => {
+        if (!q) return;
+        const [wx, wz] = P(q.px, q.pz), lnx = Math.sin(q.fy) * fl, lnz = Math.cos(q.fy), wnx = lnx * c + lnz * s, wnz = -lnx * s + lnz * c;
+        const [lx, lz] = P(CEIL[i][0], CEIL[i][1]);
+        W.furnRec('switch', wx + wnx * 0.02, wz + wnz * 0.02, 1.2, Math.atan2(-wnx, -wnz), { house: H, lightAt: [lx, 2.5, lz], pow: 5, dist: 8, col: 0xfff0d8 });
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------- CARS: the passenger door, and from it the horn, the headlights, the radio, the glovebox
+  // (the driver's door is drive.js's: get in and drive, or smash and hotwire. Locked cars stay locked on this side too.)
+  const carList = () => { const D = ZA().DRIVE; const L = D && (typeof D.cars === 'function' ? D.cars() : D.cars); return Array.isArray(L) ? L : []; };
+  const carOK = V2 => V2 && V2.kind === 'car' && V2.C && !V2.C.hidden && !V2.C.wreck && !V2.C.burnt && V2.spec && !(driving() && ZA().DRIVE.current && ZA().DRIVE.current() === V2);
+  const carName = V2 => V2.truck ? 'Dale\'s pickup' : V2.C.police ? 'the police cruiser' : V2.type === 'suv' ? 'the SUV' : V2.type === 'pickup' ? 'the pickup' : V2.type === 'van' ? 'the van' : 'the car';
+  function cw(V2, lx, lz, out = { x: 0, z: 0 }) { const c = Math.cos(V2.yaw), s = Math.sin(V2.yaw); out.x = V2.x + lx * c + lz * s; out.z = V2.z - lx * s + lz * c; return out; }
+  const carLive = V2 => V2.live || (V2.live = makeDrivable(V2.g, V2.type));
+  const pDoor = V2 => V2.live && V2.live.doors && V2.live.doors[1];
+  const doorOpen = V2 => { const D = pDoor(V2); return !!(D && D.open > 0.5); };
+  const carsNear = (S, R) => nearest(carList().filter(carOK), S, R, 2, V2 => V2);
+  slotSpot({
+    id: 'more.cardoor', map: '*', radius: 1.6, bias: c => (c.rec.t && doorOpen(c.rec.t) ? 0.04 : 0),
+    label: c => (doorOpen(c.rec.t) ? 'Shut the passenger door' : 'Open the passenger door') + ' — ' + carName(c.rec.t),
+    sub: c => doorOpen(c.rec.t) ? '' : 'horn · headlights · radio · glovebox',
+    canUse: (G, P, c) => { const V2 = c.rec.t; if (!carOK(V2) || driving()) return false; if (!V2.keys && !doorOpen(V2)) return 'Locked. (The driver\'s door: smash the window and hotwire it.)'; return true; },
+    use(c) { carDoor(c, c.rec.t); },
+  }, 2,
+  S => carsNear(S, 4.5),
+  (I, V2) => {
+    if (!carOK(V2)) return false; const D = pDoor(V2), open = D && D.open > 0.05;
+    if (open) {   // the top of the open door's window frame, halfway along it (out to the side, clear of the dashboard)
+      D.hinge.getWorldPosition(swp); const a = 1.13 * D.open, c2 = Math.cos(V2.yaw), s2 = Math.sin(V2.yaw), ox = -Math.sin(a) * 0.5, oz = -Math.cos(a) * 0.5;
+      I.x = swp.x + ox * c2 + oz * s2; I.z = swp.z - ox * s2 + oz * c2; I.y = 1.3;
+    } else { const p = cw(V2, -(V2.hx + 0.03), V2.spec.cab.front - 0.15); I.x = p.x; I.z = p.z; I.y = 0.98; }
+    I.floorY = V2.y || 0; I.yaw = V2.yaw - Math.PI / 2; });
+  function carDoor(c, V2) {
+    const L = carLive(V2), D = L.doors && L.doors[1]; if (!D) { c.think('This door won\'t budge.', 2); return; }
+    const open = D.open < 0.5, a0 = D.open, a1 = open ? 1 : 0, h = c.spot;
+    c.face(h.x, h.z);
+    c.hands(1, out => { const p = cw(V2, -(V2.hx + 0.05 + 0.6 * D.open), V2.spec.cab.front - 0.15 - 0.65 + 0.65 * Math.cos(D.open * 1.13)); out.set(p.x, (V2.y || 0) + 0.98, p.z); return true; }, { inT: 0.3, hold: 0.55, out: 0.35, curl: 0.95 });
+    if (open) c.later(() => { c.SND.mech && c.SND.mech('switch', c.pos()); }, 0.28);
+    let t = 0;
+    c.tick(dt => { t += dt; const k = ease(clamp((t - 0.32) / 0.5, 0, 1)); setDoor(D, lerp(a0, a1, k)); return k < 1; });
+    if (!open) c.later(() => { c.sound('r/door_close_2', c.pos(), { gain: 0.55, ref: 3 }); c.noise(c.pos(), 8); }, 0.78);
+  }
+  // inside, reached through the open passenger door: the wheel (horn), the light switch, the radio, the glovebox
+  const DASH = {
+    horn: { lx: 0.37, dy: 0.0, dz: 0, n: 'Honk the horn' },
+    lights: { lx: 0.72, dy: -0.06, dz: 0.08, n: 'Headlights' },
+    radio: { lx: 0.0, dy: -0.08, dz: 0.12, n: 'Car radio' },
+    glove: { lx: -0.45, dy: -0.18, dz: 0.18, n: 'Search the glovebox' },
+  };
+  const swp = V();
+  function dashPt(V2, k, out = V()) {
+    const L = V2.live, d = DASH[k];
+    let wx, wz, wy, lzW = V2.spec.cab.front + 0.62;
+    if (L && L.steerWheel) { L.steerWheel.getWorldPosition(swp); const c = Math.cos(V2.yaw), s = Math.sin(V2.yaw), dx = swp.x - V2.x, dz = swp.z - V2.z; lzW = dx * s + dz * c; wy = swp.y; } else wy = (V2.y || 0) + V2.spec.cab.f + 0.55;
+    const p = cw(V2, d.lx, lzW + d.dz); wx = p.x; wz = p.z;
+    return out.set(wx, wy + d.dy, wz);
+  }
+  // one reach-in spot on the dashboard (the four things sit in a line as seen from the door: a little menu picks)
+  const DASHK = [['horn', '📯'], ['lights', '💡'], ['radio', '📻'], ['glove', '🧤']];
+  const dashName = (V2, k) => { const m = V2._mo || {}; return k === 'horn' ? 'Honk the horn' : k === 'lights' ? (m.lights ? 'Headlights off' : 'Headlights on') : k === 'radio' ? (m.radio ? 'Radio off' : 'Radio on') : (m.glove ? 'Glovebox (empty)' : 'Search the glovebox'); };
+  slotSpot({
+    id: 'more.cardash', map: '*', radius: 3.0, bias: -0.07,   // [all-i] the dash, not the open door it's reached through, when you aim in
+    label: () => 'Reach in — horn · lights · radio · glovebox',
+    sub: c => carName(c.rec.t),
+    canUse: (G, P, c) => { const V2 = c.rec.t; if (!carOK(V2) || driving() || !doorOpen(V2)) return false; const S = c.S, c2 = Math.cos(V2.yaw), s2 = Math.sin(V2.yaw), lx = (S.pos.x - V2.x) * c2 - (S.pos.z - V2.z) * s2; return lx < -V2.hx + 0.1 && lx > -V2.hx - 1.35; /* (at the open passenger door) */ },
+    use(c) {
+      const V2 = c.rec.t; c.face(c.spot.x, c.spot.z);
+      c.minigame(h => {
+        const row = document.createElement('div'); row.className = 'moRow moNpc';
+        DASHK.forEach(([k, ic], i) => row.appendChild(h.button(`${c.touch ? '' : '<small>' + (i + 1) + '</small> '}${ic} ${dashName(V2, k)}`, () => h.close(k))));
+        h.el.appendChild(row); h.foot(c.touch ? 'Tap one' : '1 – 4, or Esc');
+        h.onKey((code, down) => { const m = /^(Digit|Numpad)([1-4])$/.exec(code); if (down && m) h.close(DASHK[+m[2] - 1][0]); });
+      }, { title: 'Inside ' + carName(V2) }).then(k => { if (k && carOK(V2) && doorOpen(V2)) carUse(c, V2, k); });
+    },
+  }, 2,
+  S => carsNear(S, 3.2).filter(doorOpen),
+  (I, V2) => { if (!carOK(V2) || !doorOpen(V2)) return false; const p = dashPt(V2, 'radio'); I.x = p.x; I.z = p.z; I.floorY = V2.y || 0; I.y = p.y - (V2.y || 0); I.yaw = V2.yaw - Math.PI / 2; });
+  const LITCARS = new Set();
+  function carUse(c, V2, k) {
+    const m = V2._mo || (V2._mo = {}), p = dashPt(V2, k), S = c.S;
+    if (k === 'glove' && m.glove) { c.think('Already went through it: napkins and an old map.', 2.4); return; }
+    c.face(p.x, p.z);
+    c.pose('lean', { bend: 0.42, at: { x: p.x, z: p.z, y: p.y - (V2.y || 0), yaw: Math.atan2(p.x - S.pos.x, p.z - S.pos.z), floorY: V2.y || 0 }, pivot: { x: S.pos.x, z: S.pos.z }, stand: { x: S.pos.x, z: S.pos.z }, hands: 'free' });
+    const back = d => c.later(() => c.leave('use'), d);
+    if (k === 'horn') {
+      c.hands(1, p, { inT: 0.35, hold: 0.75, out: 0.35, curl: 0.3 });
+      c.later(() => { c.sound('act/sd_horn', p, { n: 2, gain: 1, ref: 10 }); c.noise(p, 60); c.later(() => c.sound('act/sd_horn', p, { n: 2, gain: 0.9, ref: 10, rate: 1.02 }), 0.45); }, 0.35);
+      if (c.G.phase !== 'outbreak') seenPeople(S, 25).slice(0, 2).forEach(({ u }, i) => c.later(() => { if (npcOK(u) && u.say) { npcLook(u, S, 3); npcPose(u, 'recoil', 1); u.say(pick(['Hey! Knock it off!', 'What?!', 'Easy on the horn!']), 2.2); } }, 1 + i * 0.4));
+      else c.later(() => c.think(pick(['That was LOUD. Here they come.', 'Every one of them heard that.']), 2.6), 1.3);
+      back(1.3);
+    } else if (k === 'lights') {
+      c.hands(1, p, { inT: 0.35, hold: 0.25, out: 0.35, curl: 0.6 });
+      c.later(() => { carLights(V2, !m.lights); c.SND.mech && c.SND.mech('switch', p); if (m.lights && c.G.phase === 'outbreak' && A.world.daylight < 0.5) c.noise(p, 10); }, 0.35);
+      back(0.85);
+    } else if (k === 'radio') {
+      c.hands(1, p, { inT: 0.35, hold: 0.25, out: 0.35, curl: 0.55 });
+      c.later(() => {
+        c.SND.mech && c.SND.mech('switch', p);
+        if (m.radio) { m.radio.stop(0.3); m.radio = null; return; }
+        const pp = V(V2.x, (V2.y || 0) + 1, V2.z);
+        m.radio = c.sound('act/d_juke', pp, { n: 4, gain: 0.5, ref: 4, loop: true }); m.radioAt = { x: V2.x, z: V2.z };
+        c.noise(pp, 14); c.toast('📻 ' + pick(['KHBR 98.1 — oldies', 'Gold 101 — the classics', 'WMHX — easy listening']), 'grey');
+      }, 0.35);
+      back(0.85);
+    } else {
+      c.anim('Interact', { up: true });
+      c.hands(1, p, { inT: 0.35, hold: 1.1, out: 0.35, curl: 0.8 });
+      c.later(() => c.sound('r/rummage', p, { n: 29, gain: 0.35 }), 0.4);
+      c.later(() => {
+        m.glove = true;
+        const roll = Math.random(), it = V2.C.police ? pick([['ammo9', 8], ['bandage', 1], ['flashlight', 1]]) : roll < 0.25 ? null : pick([['bandage', 1], ['pills', 1], ['battery', 2], ['bar', 1], ['ammo9', 5], ['water', 1], ['flashlight', 1]]);
+        if (!it) { c.toast('Napkins, a parking ticket and an old map', 'grey'); return; }
+        c.addItem(it[0], it[1]); c.toast(`${itemIcon(it[0])} ${it[1] > 1 ? it[1] + ' × ' : ''}${itemName(it[0])} — from the glovebox`, 'good');
+      }, 1.1);
+      back(1.6);
+    }
+  }
+  function carLights(V2, on) {
+    const m = V2._mo || (V2._mo = {}), L = carLive(V2);
+    m.lights = on; if (L.head) L.head.emissiveIntensity = on ? 2.6 : 0;
+    if (on) {
+      if (!m.L) { m.L = new THREE.PointLight(0xfff2dc, 0, 16, 1.4); A.world.addLight(m.L); }
+      const p = cw(V2, 0, V2.spec.L / 2 + 2.6); m.L.position.set(p.x, (V2.y || 0) + 0.9, p.z); m.L.intensity = 7; LITCARS.add(V2);
+    } else { if (m.L) m.L.intensity = 0; LITCARS.delete(V2); }
+  }
+  // a car you've lit or put the radio on in and then drove off in: drive.js owns its lamps; the radio stays where it was
+  A.tick(() => {
+    for (const V2 of LITCARS) { if (V2.moved && driving() && ZA().DRIVE.current && ZA().DRIVE.current() === V2) { V2._mo.lights = false; if (V2._mo.L) V2._mo.L.intensity = 0; LITCARS.delete(V2); } }
+    return true;
+  });
+
+  // ---------------------------------------------------------------- a new run: windows shut, curtains open, sheets gone, cars quiet, people forget
+  function resetAllX() {
+    closeWindowsNow(); openCurtainsNow();
+    for (const r of [...SHEETS]) removeSheet(r.c);
+    for (const V2 of carList()) { const m = V2._mo; if (!m) continue; if (m.radio) m.radio.stop(0.1); if (m.L) m.L.intensity = 0; if (V2.live && V2.live.head) V2.live.head.emissiveIntensity = 0; V2._mo = { L: m.L }; }
+    LITCARS.clear();
+    const C = ZA().C; if (C && C.npcs) for (const u of C.npcs) { u._moTraded = u._moOffer = u._moHealed = u._moGift = undefined; }
+  }
+
   try { window.ZA_MORE = { viewOpen, viewClose, wallSpot, clearAt, wallNear, guitarSpots, GT, BINO, BROKEN, BARS, PHOTOS, get VIEW() { return VIEW; } }; } catch { }   // (tests)
   // ---------------------------------------------------------------- a new run: everything back as it was
   function resetAll() {
     viewClose(); closeMenu(); IGN.clear(); const C = ZA().C; if (C) C.ignoreP = false;
-    restoreWindows();
+    restoreWindows(); resetAllX();   // [all]
     for (const B of BARS.splice(0)) { B.g.removeFromParent(); if (B.box) { B.box.off = true; try { A.world.moveBox(B.box, B.box.x, B.box.z, B.box.yaw); } catch { } } if (B.D && B.D.hp > (B.D.maxHp || 140)) B.D.hp = B.D.maxHp || 140; }
     for (let i = 0; i < GT.list.length; i++) guitarShown(i, true); if (GT.held) GT.held.visible = false; if (PHONE) PHONE.visible = false;
   }

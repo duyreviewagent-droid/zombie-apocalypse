@@ -1,6 +1,9 @@
 // js/act/stadium.js — HARBOR CITY STADIUM [act] (40–44, 58): a football to kick about, goals that count, a penalty
 // shootout against a real keeper, the big screen's message, sitting in the stands to watch (and cheer: the whole
 // ground follows you), the dressing rooms' showers and the kit on the pegs, the PA, and a timed lap of the pitch.
+// [all] ...and EVERYTHING ELSE in the ground (see "EVERYTHING ELSE IN THE GROUND" below): every seat, bench, table,
+// monitor, drawer, sink, urinal, dryer, mirror, kiosk counter, turnstile lane, corner flag, crossbar, net, TV camera,
+// horn, flagpole, light switch... and a little gym in the kit room.
 // Everything here is LOCAL (single player and online alike): your own practice ball, your own keeper, your screen
 // message, your lap clock. The match ball, the players and the crowd belong to js/maps/stadium*.js (read, never moved).
 // Sounds: real recordings only (web/sounds/act/sd_*.mp3 — see sounds/act/CREDITS.txt; voices are sounds/r/v_*).
@@ -170,7 +173,9 @@ export default function setup(A) {
       }
     }
     // the shirts on the pegs (the dressing rooms' own): one spot per room, between two lockers
-    PEGS.push({ x: -17.75, z: -48.65, team: 'home' }, { x: 17.75, z: -48.65, team: 'away' });
+    // [all] every peg with a shirt on it (the map hangs one every 0.9 m along both rooms' lockers): each one's usable
+    PEGS.length = 0;
+    for (const [team, u0, u1] of [['home', -23.75, -2.85], ['away', 2.85, 23.75]]) for (let u = u0 + 0.6; u < u1 - 0.4; u += 0.9) PEGS.push({ x: u, z: -48.65, team });
     // ---- the stadium control room behind the press box: the big-screen console and the PA desk
     const keysTex = ctex(256, 96, (g, w, h) => { g.fillStyle = '#1c1e22'; g.fillRect(0, 0, w, h); for (let r = 0; r < 5; r++) for (let c = 0; c < 15; c++) { if (r === 4 && c > 3 && c < 11) continue; g.fillStyle = '#3a3d44'; g.fillRect(4 + c * 16.6, 4 + r * 18, 14, 15); g.fillStyle = '#c9ccd2'; g.font = '8px Helvetica'; g.fillText('QWERTYUIOPASDFGHJKLZXCVBNM1234567890'[(r * 15 + c) % 36], 8 + c * 16.6, 15 + r * 18); } g.fillStyle = '#3a3d44'; g.fillRect(4 + 4 * 16.6, 4 + 4 * 18, 16.6 * 7 - 2, 15); });
     const keysMat = std({ map: keysTex, roughness: 0.6 });
@@ -209,7 +214,7 @@ export default function setup(A) {
       OBJ.onAirFace = face;
     }
     // ---- the aim mark for penalties (a sprite on the goal mouth)
-    const aimTex = ctex(128, 128, (g) => { g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 40, 0, Math.PI * 2); g.stroke(); g.strokeStyle = 'rgba(230,40,40,.95)'; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 22, 0, Math.PI * 2); g.stroke(); g.fillStyle = 'rgba(230,40,40,.95)'; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill(); g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.95)'; for (const [a, b, c, d] of [[64, 4, 64, 20], [64, 108, 64, 124], [4, 64, 20, 64], [108, 64, 124, 64]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); } });
+    const aimTex = ctex(128, 128, (g) => { g.lineCap = 'round'; for (const [w, col] of [[11, 'rgba(0,0,0,.55)'], [6, 'rgba(255,255,255,.95)']]) { g.lineWidth = w; g.strokeStyle = col; for (const [a, b, c, d] of [[64, 14, 64, 46], [64, 82, 64, 114], [14, 64, 46, 64], [82, 64, 114, 64]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); } } g.fillStyle = 'rgba(230,40,40,.95)'; g.fillRect(58, 58, 12, 12); });   // [all] a cross-hair, no rings (no floating circles)
     OBJ.aim = new THREE.Sprite(new THREE.SpriteMaterial({ map: aimTex, depthTest: false, transparent: true, fog: false, toneMapped: false })); OBJ.aim.scale.setScalar(0.55); OBJ.aim.visible = false; OBJ.aim.renderOrder = 998; L.add(OBJ.aim);
     KEEPER.s = null;   // (a new map build: a new keeper when one's needed)
   });
@@ -516,7 +521,7 @@ export default function setup(A) {
     c.pose('stand', {
       at: { x: bx, z: 0, y: 0.3, yaw, floorY: 0 }, back: 0.95, enter: 0.45, exit: 0.3,
       stand: { x: bx - s * 1.4, z: 0 },
-      prompt: () => PEN.stage === 'aim' ? { label: `Shoot! (${PEN.n + 1} of 5)`, sub: c.touch ? 'turn the camera onto your corner' : 'point at your corner — the red ring', go: () => penShoot(c) } : { label: PEN.stage === 'after' ? (PEN.last || '…') : '…', sub: '', go: () => { } },
+      prompt: () => PEN.stage === 'aim' ? { label: `Shoot! (${PEN.n + 1} of 5)`, sub: c.touch ? 'turn the camera onto your corner' : 'point at your corner — the cross-hair', go: () => penShoot(c) } : { label: PEN.stage === 'after' ? (PEN.last || '…') : '…', sub: '', go: () => { } },
       update(dt, h) {
         if (PEN.stage !== 'aim' || h.phase === 'out') { if (OBJ.aim) OBJ.aim.visible = false; return; }
         const t = penTarget(); if (OBJ.aim) { OBJ.aim.visible = true; OBJ.aim.position.set(t.x - s * 0.05, t.y, t.z); }
@@ -923,7 +928,664 @@ export default function setup(A) {
     reset() { RUN.on = false; RUN.stage = 'off'; RUN.best = null; drawClock('LAP TIMER', '00:00.0', '#ffb020'); },
   });
 
-  try { window.ZA_SD = { BALL, PEN, RUN, KEEPER, MSG, SEATED, SHOWER, KIT, OBJ, setBallAt, penTarget, kickTarget, get SD() { return SD; } }; } catch { }   // (tests)
+  // ================================================================ [all] EVERYTHING ELSE IN THE GROUND
+  // "Everything" means everything: every seat in the boxes, the press box, the lounge and the dugouts, every bench in the
+  // dressing rooms, every massage / treatment table, every monitor, every desk drawer, every kiosk sink, coffee machine,
+  // pie warmer and counter, every urinal, hand dryer and mirror, every turnstile lane, every corner flag, both crossbars
+  // and nets, the TV cameras, the dugouts, the tunnel sign, the statue, the flagpoles, the burger van, the coaches' and
+  // trucks' horns, the fuel drums, the pylons' ladders, the breakers, the kitchen, a light switch in every room, and a
+  // little gym in the kit room. The shared kinds (chair / seat / bench / bed / sink / stove / microwave / tv / radio /
+  // switch / containers) are RECORDED here (world.furnRec, K.container) so js/act/common.js handles them exactly like
+  // every other map's; the stadium's own things are spots below. All worked out once, at build (no per-frame scans).
+  const CONC = 8.2, backOf = st => st.main ? 30 : rowV(st.rows) + 2;
+  const STN = { N: STANDS[0], S: STANDS[1], E: STANDS[2], W: STANDS[3] };
+  const LST = {};
+  const recs = id => (LST[id] ||= []);
+  const KIOSKN = ['PIES', 'BURGERS', 'BAR', 'HOT DRINKS', 'HALF-TIME'];
+  const SCARF = { on: false };
+  const GYM = { bag: null, bagP: null, ax: 0, az: 0, vx: 0, vz: 0, bells: [] };
+  const calmNow = () => phase() === 'calm' || phase() === 'news';
+  const powered = () => !SD || SD.power !== false;
+  const feed = (c, food = 0, water = 0, stam = 0) => { const G = c.G; if (food) G.food = clamp((G.food ?? 60) + food, 0, 100); if (water) G.water = clamp((G.water ?? 60) + water, 0, 100); if (stam) G.stam = clamp((G.stam || 0) + stam, 0, 100); };
+  const mouthOf = S => out => { const B = S.B && S.B.Head; if (!B) return false; B.getWorldPosition(out); axes(S.yaw); out.addScaledVector(fwV, 0.1); out.y -= 0.07; return true; };
+  const hipsOf = (S, sd, f = 0.24, dy = 0) => out => { const B = S.B && S.B.Hips; if (!B) return false; B.getWorldPosition(out); axes(S.yaw); out.addScaledVector(fwV, f).addScaledVector(lfV, -sd * 0.07); out.y += dy; return true; };
+  const pick = a => a[Math.random() * a.length | 0];
+  const here = c => ({ x: c.S.pos.x, z: c.S.pos.z });
+  const P3 = (x, y, z) => V(x, y, z);
+
+  A.onBuild('stadium', K => { try { buildAll(K); } catch (e) { console.error('[act] stadium.all', e); } });
+  function buildAll(K) {
+    for (const k in LST) LST[k].length = 0;
+    const W = A.world, N = STN.N, PI = Math.PI;
+    const FR = (kind, x, z, y, yaw, o = {}) => (W && W.furnRec ? W.furnRec(kind, x, z, y, yaw, o) : null);
+    const CT = (kind, x, z, y, label, yaw = 0, fy = 0) => K.container(kind, x, z, y, label, yaw, null, fy ? { floorY: fy } : {});
+    const NZ = v => -40 - v;   // the Main Stand's v → z (x = u)
+
+    // ---- the executive boxes (first floor): three chairs at each table, eight balcony seats, a bottle of wine
+    for (let u = -45; u <= 45; u += 10) {
+      if (Math.abs(u) < 6) continue;
+      for (const dx of [-0.6, 0, 0.6]) FR('chair', u + dx, NZ(17.3) - 0.8, 0.47, 0, { floorY: L1 });
+      for (let k = 0; k < 8; k++) FR('seat', u - 4.3 + k * 0.62, NZ(14.3), 0.45, 0, { floorY: L1, name: 'the balcony seat' });
+      recs('wine').push({ x: u + 0.7, z: NZ(17.3) - 0.2, y: 0.95, yaw: 0, fy: L1, bottle: P3(u + 0.7, L1 + 0.95, NZ(17.3) + 0.1), glass: P3(u + 0.5, L1 + 0.86, NZ(17.3) - 0.3) });
+    }
+    // ---- the press box: a chair, a monitor, a headset and a drawer unit at every desk
+    for (const uD of [-6.75, -4.35, -0.85, 1.75, 4.35]) {
+      const z = NZ(15.6);
+      FR('chair', uD, z - 0.9, 0.47, PI, { floorY: L1 });
+      FR('tv', uD, z - 0.125, 0.62, 0, { floorY: L1, sx: uD, sy: L1 + 1.02, sz: z - 0.125, syaw: PI, sw: 0.5, sh: 0.31 });
+      recs('commentary').push({ x: uD + 0.75, z: z - 0.15, y: 0.85, yaw: 0, fy: L1, hs: P3(uD + 0.75, L1 + 0.8, z - 0.15) });
+      if (Math.abs(uD) > 1.2) CT('cabinet', uD + 0.3, z, 0.5, 'Desk drawers', 0, L1);
+    }
+    // ---- the hospitality lounge: 24 chairs round six tables, six beer pumps, three drinks cabinets behind the bar
+    for (let k = 0; k < 6; k++) { const tx = -46 + k * 6, tz = NZ(24.5); for (const a of [0, 1.57, 3.14, 4.71]) FR('chair', tx + Math.sin(a) * 0.95, tz + Math.cos(a) * 0.95, 0.47, a + PI, { floorY: L1 }); }
+    for (let q = 0; q < 6; q++) { const x = -38 + q * 2.6; recs('pump').push({ x, z: NZ(29.2) + 0.45, y: 1.3, yaw: PI, fy: L1, h: P3(x, L1 + 1.5, NZ(29.2)) }); }
+    for (let q = 0; q < 3; q++) CT('cooler', -39 + q * 8, NZ(29.77), 0.5, 'Drinks cabinet', 0, L1);
+    // ---- the police control room: two monitors, a radio and a drawer unit on each of the five desks
+    for (let k = 0; k < 5; k++) {
+      const x = -10 + k * 3.4, z = NZ(29.3);
+      for (const dx of [-0.4, 0.4]) recs('cctv').push({ x: x + dx, z: z + 0.45, y: 1.02, yaw: PI, fy: L1, s: P3(x + dx, L1 + 1.02, z + 0.025), cam: k * 2 + (dx > 0 ? 1 : 0) });
+      FR('radio', x - 0.7, z + 0.1, 1.05, PI, { floorY: L1, name: 'the police radio' });
+      CT('cabinet', x + 0.25, z + 0.05, 0.45, 'Desk drawers', 0, L1);
+    }
+    // ---- the catering kitchen (first floor): two hobs, two sinks, the microwave, the dishwasher, drawers, cupboards, a fridge
+    { const z = NZ(29.62);
+      for (const x of [19.4 - 3.55, 19.4 - 2.65]) FR('stove', x, z, 0.9, PI, { floorY: L1, hobY: 0.9, name: 'the hob' });
+      for (const x of [19.4 - 0.4, 19.4 + 3.4]) FR('sink', x, z, 0.9, PI, { floorY: L1, tap: [x - 0.198, z - 0.26], tapY: 1.12 });
+      FR('microwave', 21.6, z, 1.05, PI, { floorY: L1 });
+      recs('dish').push({ x: 19.9, z: z + 0.5, y: 0.6, yaw: PI, fy: L1, p: P3(19.9, L1 + 0.8, z + 0.3) });
+      CT('kitchen2', 20.6, z, 0.5, 'Kitchen drawers', 0, L1); CT('pantry', 14.8, z, 0.5, 'Kitchen cupboard', 0, L1);
+      CT('fridge', 30.9, z + 0.1, 1.0, 'Fridge', 0, L1); }
+    // ---- the switch room's breaker cabinets (the floodlight panel is the story's)
+    for (let k = 0; k < 4; k++) recs('breaker').push({ x: 39 + k * 2.6, z: NZ(29.4) + 0.45, y: 1.3, yaw: PI, fy: L1, k, p: P3(39 + k * 2.6, L1 + 1.3, NZ(29.4) + 0.2) });
+    // ---- the pitch side: dugout seats, the fourth official's monitor, the managers' technical areas
+    for (const s of [-1, 1]) { const xc = s * 11;
+      for (let k = 0; k < 13; k++) FR('seat', xc - 3.5 + k * 0.58, -39.3, 0.55, 0, { name: 'the dugout seat' });   // (the bench's top: 0.55)
+      recs('shout').push({ x: xc - 1.5, z: -37.3, y: 1.5, yaw: 0, team: s < 0 ? 'home' : 'away' }); }
+    recs('cctv').push({ x: 4.6, z: -38.75, y: 1.02, yaw: PI, fy: 0, s: P3(4.6, 1.02, -39.225), cam: 10, fourth: true });
+    // ---- the lobby's benches (main reception)
+    for (const s of [-1, 1]) for (const dz of [-0.45, 0.45]) FR('bench', s * 3.5, NZ(27) + dz, 0.47, -PI / 2, { name: 'the bench' });
+    // ---- the dressing rooms: the long benches, the massage tables (and the water bottles on them), the tactics boards, the kit hampers
+    for (const [id, a0, a1] of [['home', -23.75, -2.85], ['away', 2.85, 23.75]]) {
+      const ush = id === 'home' ? a0 : a1 - 3.6, mx = (a0 + a1) / 2;
+      for (let u = a0 + 0.9; u <= a1 - 0.6; u += 1.8) { if (u > ush - 0.4 && u < ush + 4.0) continue; FR('bench', u, NZ(CONC + 0.6), 0.45, PI, { name: 'the bench' }); }
+      FR('bed', mx, NZ(11.6), 0.8, PI / 2, { l: 1.9, w: 0.7, name: 'the massage table' });
+      recs('bottles').push({ x: mx + 0.2, z: NZ(11.6), y: 1.0, yaw: 0, p: P3(mx + 0.2, 0.95, NZ(11.6)) });
+      const tx = mx + (id === 'home' ? 4 : -4); recs('tactics').push({ x: tx, z: NZ(14.86) + 0.4, y: 1.5, yaw: PI, b: { x: tx, z: NZ(14.86) + 0.03 } });
+      for (let k = 0; k < 2; k++) CT('dresser', mx + (id === 'home' ? -2 : 2) + k * 1.1, NZ(13.9), 0.5, 'Kit hamper');
+    }
+    // ---- physio (a treatment table, the ice bath), first aid (a bed), the referee's whistle, the groundsman's mower and seed
+    FR('bed', -28, NZ(11.6), 0.8, PI, { l: 1.9, w: 0.7, name: 'the treatment table' });
+    recs('ice').push({ x: -26, z: NZ(9.5), y: 0.75, yaw: PI / 2 });
+    FR('bed', -47.5, NZ(27), 0.7, PI, { l: 2.0, w: 0.8, name: 'the first-aid bed' });
+    recs('whistle').push({ x: 28.35, z: NZ(14.3) + 0.55, y: 0.95, yaw: PI, p: P3(28.35, 0.8, NZ(14.3)) });
+    recs('mower').push({ x: -45, z: NZ(11) - 0.15, y: 1.0, yaw: 0 });
+    recs('sack').push({ x: -46.6, z: NZ(14.3) + 0.6, y: 0.4, yaw: PI, p: P3(-46.6, 0.45, NZ(14.3)) });
+    // ---- a little gym in the kit room: a dumbbell rack against the pitch-side wall, a heavy bag on a chain, a rubber mat
+    { const MAT = K.MAT || {}, dark = MAT.darkMetal || MAT.metal, steel = MAT.chrome || MAT.alu || dark, rub = MAT.rubber || MAT.black || dark;
+      const rx = 46.5, rz = NZ(CONC) - 0.45;
+      K.block(rx, 0, rz, 0.9, 0.72, 0.22, 0, () => 'darkMetal', 'metal', true, { vault: true });
+      const bar = new THREE.CylinderGeometry(0.016, 0.016, 0.3, 8).rotateZ(PI / 2), plate = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 14).rotateZ(PI / 2);
+      for (let k = 0; k < 5; k++) { const x = rx - 0.7 + k * 0.35, s2 = 0.8 + k * 0.12; K.WX(bar, steel, x, 0.76, rz, 0); for (const d of [-0.11, 0.11]) K.WX(plate, rub, x + d, 0.76, rz, 0, s2, s2, s2); }
+      GYM.bells = [];
+      for (const sd of [1, -1]) { const g = new THREE.Group(); g.add(new THREE.Mesh(bar, steel)); for (const d of [-0.11, 0.11]) { const m = new THREE.Mesh(plate, rub); m.position.x = d; g.add(m); } g.visible = false; K.level.add(g); GYM.bells.push(g); }
+      recs('curls').push({ x: rx, z: rz - 0.75, y: 0.8, yaw: 0, p: P3(rx, 0.76, rz) });
+      K.box(38.5, 0.004, NZ(11.6), 2.2, 0.016, 1.4, 0, f => f === 'top' ? 'rubber' : null);
+      const bx = 36, bz = NZ(11.6), top = 3.15;
+      K.wbeam([bx, top, bz], [bx, 2.05, bz], 0.012, 0.012, steel, false);
+      const bag = new THREE.Group(); bag.position.set(bx, 2.05, bz);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.05, 18).translate(0, -0.6, 0), new THREE.MeshStandardMaterial({ color: 0x7a1c22, roughness: 0.55, metalness: 0.05 }));
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.08, 18).translate(0, -0.04, 0), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 }));
+      body.castShadow = true; bag.add(body, cap); K.level.add(bag);
+      GYM.bag = bag; GYM.bagP = { x: bx, z: bz }; GYM.ax = GYM.az = GYM.vx = GYM.vz = 0;
+      K.solid(bx, bz, 0.17, 0.17, 0, 2.1, 'wood', 0.95, { navSkip: true });
+      recs('heavybag').push({ x: bx, z: bz, y: 1.35, yaw: 0, p: P3(bx, 1.35, bz) });
+    }
+    // ---- the food kiosks (in build order: the South Stand, the East and West Ends, then the Main Stand)
+    let kn = 0;
+    const kiosk = (st, u0, v0) => {
+      const k1 = KIOSKN[kn++ % 5], vc = v0 + 3.2, uc = u0 + 2.1, yaw = st.yaw, Q = (u, v) => SP(st, u, v);
+      { const [x, z] = Q(uc - 0.1, v0 + 0.55), [tx, tz] = Q(uc - 0.1 + 0.16, v0 + 0.32); FR('sink', x, z, 0.9, yaw, { tap: [tx, tz], tapY: 1.12 }); }
+      if (k1 === 'HOT DRINKS' || k1 === 'BURGERS') { const [x, z] = Q(u0 + 3.7, v0 + 0.55); recs('coffee').push({ x, z, y: 1.15, yaw, m: P3(x, 1.12, z) }); }
+      { const [x, z] = Q(u0 + 1.2, v0 + 0.5); recs('pie').push({ x, z, y: 1.3, yaw, p: P3(x, 1.2, z) }); }
+      { const [x, z] = Q(u0 + 1.5, vc - 0.3); recs('cup').push({ x, z, y: 1.12, yaw, p: P3(x, 1.12, z), bar: k1 === 'BAR' || k1 === 'HALF-TIME' }); }
+      { const [x, z] = Q(u0 + 3.2, v0 + 0.55); CT('cooler', x, z, 0.5, 'Under-counter fridge', yaw); }
+    };
+    for (const st of [STN.S, STN.E, STN.W]) for (const u of st.L === 50 ? [-44, -26, -8, 10, 36] : [-26, 14]) kiosk(st, u, CONC);
+    for (const u of [-34, -20, 14, 26]) kiosk(N, u, 18.25);
+    // ---- the toilet blocks: five urinals, a hand dryer and the mirror in each
+    for (const [st, uc] of [[STN.S, -14], [STN.E, -12], [STN.W, -12], [N, -11.5]]) {
+      const b = backOf(st);
+      for (let k = 0; k < 5; k++) { const [x, z] = SP(st, uc - 3.6 + k * 0.9, b - 0.95); recs('urinal').push({ x, z, y: 1.0, yaw: st.yaw + PI }); }
+      { const [x, z] = SP(st, uc - 0.575, b - 5.15), [dx, dz] = SP(st, uc - 0.575, b - 5.42); recs('dryer').push({ x, z, y: 1.2, yaw: st.yaw, p: P3(dx, 1.05, dz) }); }
+      { const [x, z] = SP(st, uc - 2.65, b - 5.45); recs('mirror').push({ x, z, y: 1.75, yaw: st.yaw }); }
+    }
+    // ---- the turnstiles: a usable lane beside every unit (four per block of five)
+    for (const [st, gs] of [[STN.S, [[-28, -22], [-3, 3], [22, 28]]], [STN.E, [[-3, 3]]], [STN.W, [[-3, 3]]], [N, [[-31, -25], [25, 31]]]]) {
+      const b = backOf(st);
+      for (const [u0, u1] of gs) {
+        const gate = SP(st, (u0 + u1) / 2, b + 0.58);
+        for (let k = 0; k < 4; k++) {
+          const ul = u0 + 0.95 + k * 1.2, [x, z] = SP(st, ul, b + 0.2), [ax, az] = SP(st, ul - 0.4, b + 0.2), [ix, iz] = SP(st, ul, b - 1.0), [ox, oz] = SP(st, ul, b + 1.35);
+          recs('turn').push({ x, z, y: 1.0, yaw: 0, arm: P3(ax, 1.0, az), inn: { x: ix, z: iz }, out: { x: ox, z: oz }, gate });
+        }
+      }
+    }
+    // ---- round the pitch: the corner flags, the crossbars, the nets, the TV cameras, the tunnel sign, the ball bags
+    for (const s of [1, -1]) {
+      for (const sz of [1, -1]) recs('corner').push({ x: s * PX, z: sz * PZ, y: 0.9, s, sz });
+      recs('bar').push({ x: s * (PX - 0.25), z: 0, y: 2.2, s });
+      recs('net').push({ x: s * (PX + 2.35), z: 0, y: 1.1, yaw: s > 0 ? -PI / 2 : PI / 2, s });
+    }
+    for (const b of BAGS) recs('takeball').push({ x: b.x, z: b.z + (b.z > 0 ? -0.35 : 0.35), y: 0.3, s: b.s });
+    [[-26, -36.6, 0], [-55.5, -14, PI / 2], [55.5, 14, -PI / 2], [30, 36.8, PI]].forEach(([x, z, ry], i) => recs('tvcam').push({ x, z, y: 1.5, yaw: ry, i, back: Math.abs(x) > 50 ? 0.38 : 0.45 }));
+    recs('tunnel').push({ x: 0, z: -39.7, y: 2.2, yaw: PI, p: P3(0.25, 2.18, -40.15) });
+    // ---- outside: the statue, the flagpoles, the burger van's hatch, the horns, the fuel drums, the pylons' ladders
+    recs('statue').push({ x: 0.5, z: -89.95, y: 1.0, yaw: PI, p: P3(0.5, 0.95, -90.35) });
+    for (const x of [-9, -6, -3, 3, 6, 9]) recs('flag').push({ x, z: -98.55, y: 1.3, yaw: PI, p: { x, z: -99 } });
+    recs('burger').push({ x: -16.3, z: -86.05, y: 1.15, yaw: PI, p: P3(-16.8, 1.0, -86.45) });
+    for (const [x, z, yaw, name] of [[40, -86, PI / 2, 'the Harbor City coach'], [62, -86, PI / 2, 'the Ironbridge coach'], [-70, 96, 0, 'the supporters\' coach'], [-62, 96, 0, 'the supporters\' coach']]) {
+      const cx = x + Math.cos(yaw) * 1.4, cz = z - Math.sin(yaw) * 1.4, fx = -Math.sin(yaw), fz = -Math.cos(yaw), nx = Math.cos(yaw), nz = -Math.sin(yaw);
+      recs('horn').push({ x: cx + fx * 4.3 + nx * 0.25, z: cz + fz * 4.3 + nz * 0.25, y: 1.6, yaw: Math.atan2(-nx, -nz), name, w: P3(cx + fx * 4.6 - nx * 0.9, 1.6, cz + fz * 4.6 - nz * 0.9), burn: x === -62 && z === 96 });
+    }
+    for (const z of [-20, 6]) recs('horn').push({ x: -89.35, z: z - 8.3, y: 1.6, yaw: -PI / 2, name: 'the TV truck', w: P3(-90.4, 1.75, z - 8.8) });
+    recs('horn').push({ x: -11.9, z: -86.45, y: 1.6, yaw: PI, name: 'the burger van', w: P3(-12.3, 1.7, -87.4) });
+    recs('drum').push({ x: 84.7, z: -2.7, y: 0.9, yaw: PI, p: P3(84.7, 0.95, -3.3) });
+    for (const [px, pz] of [[66, -56], [-66, -56], [66, 46], [-66, 46]]) recs('pylon').push({ x: px - 2.85, z: pz, y: 1.5, yaw: PI / 2, p: P3(px - 2.35, 1.6, pz) });
+    for (const x of [41, 44, 47]) recs('scarf').push({ x, z: -65.45, y: 1.55, yaw: PI });   // (the club shop's shelves)
+    // ---- a light switch inside every room's door (the room's own light: common.js 'switch'), ground floor and first floor
+    { const seen = new Set();
+      for (const D of W.doors || []) {
+        const H = D.house; if (!H || !H.name || seen.has(H) || /concourse|Main Stand|tunnel/.test(H.name)) continue; seen.add(H);
+        const alongX = Math.abs(Math.sin(D.yaw || 0)) < 0.5, inX = alongX ? 0 : Math.sign(H.x - D.x) || 1, inZ = alongX ? Math.sign(H.z - D.z) || 1 : 0;
+        const ax = alongX ? (Math.sign(H.x - D.x) || 1) : 0, az = alongX ? 0 : (Math.sign(H.z - D.z) || 1), w = (D.w || 1) / 2 + 0.3;
+        const yTop = typeof H.yTop === 'function' ? H.yTop() : 3;
+        FR('switch', D.x + ax * w + inX * 0.14, D.z + az * w + inZ * 0.14, 1.3, Math.atan2(-inX, -inZ), { lightAt: [H.x, yTop - 0.35, H.z], name: H.name.toLowerCase().replace('toilets', 'the toilets'), dist: Math.max(8, Math.hypot(H.hw || 4, H.hd || 4) * 1.6), pow: 6 });
+      }
+      for (const D of W.doors || []) {
+        if (D.house || Math.abs((D.y || 0) - L1) > 0.5 || D.z < -69.5) continue;
+        const inZ = D.z > -60 ? 1 : -1, name = D.z > -60 ? (Math.abs(D.x) < 1 ? 'the press box' : 'the box') : D.x < 5 ? 'the control room' : D.x < 30 ? 'the kitchen' : 'the switch room';
+        const cx = D.z > -60 ? (Math.abs(D.x) < 1 ? 0 : D.x - 3) : D.x < 5 ? -2 : D.x < 30 ? 20 : 44, cz = D.z > -60 ? -57 : -65.5;
+        FR('switch', D.x + 0.8, D.z + inZ * 0.14, 1.3, inZ > 0 ? PI : 0, { floorY: L1, lightAt: [cx, L1 + 2.75, cz], name, dist: 9, pow: 5 });
+      }
+      FR('switch', -29.9, NZ(21) - 0.14, 1.3, 0, { floorY: L1, lightAt: [-31, L1 + 2.75, -65.5], name: 'the lounge', dist: 14, pow: 7 });
+    }
+  }
+  // a spot on every record of one list (built at map build; static after that)
+  function SPT(id, def) { const list = recs(id); A.registerSpot({ map: 'stadium', radius: 1.3, ...def, id: 'stadium.' + id, where: () => list.map(r => ({ x: r.x, z: r.z, y: r.y, yaw: r.yaw || 0, floorY: r.fy || 0, rec: r })) }); }
+  // stand at it (the pose holds you there, facing it), get up where you were
+  const standAt = (c, opt = {}) => { const r = c.rec; return c.pose('stand', { at: { x: r.x, z: r.z, y: r.y, yaw: r.yaw || 0, floorY: r.fy || 0 }, back: r.back ?? 0.45, stand: here(c), ...opt }); };
+
+  // ---------------------------------------------------------------- the toilets: urinals, hand dryers, mirrors
+  SPT('urinal', {
+    radius: 1.1, label: 'Use the urinal', sub: c => c.G.phase === 'outbreak' ? 'quick — and keep an eye on the door' : 'while the queue\'s at the kiosks',
+    canUse: (G, P, c) => c.state.busy ? false : female() ? 'Not designed for me. The stalls are over there.' : true,
+    use(c) {
+      const S = c.S, st = c.state; st.busy = true; let t = 0;
+      standAt(c, { back: 0.36, leaveLabel: 'Done', sub: '', update(dt, h) { if (h.phase === 'on' && (t += dt) > 4.2) c.leave(); }, onLeave() {
+        st.busy = false; c.hands(0, null);
+        c.later(() => { c.hands(1, { x: c.rec.x, y: 1.35, z: c.rec.z }, { inT: 0.25, hold: 0.15, out: 0.25, curl: 0.6 }); }, 0.25);
+        c.later(() => { c.sound('act/flush', c.at, { n: 2, gain: 0.3, rate: 1.3, ref: 2 }); c.noise(c.at, 6); }, 0.45);
+      } });
+      for (const sd of [1, -1]) c.hands(sd, hipsOf(S, sd, 0.22, -0.02), { inT: 0.4, hold: Infinity, curl: 0.6 });
+      if (c.G.phase === 'outbreak' && Math.random() < 0.5) c.later(() => c.think(pick(['The end of the world, and I still had to go.', 'Hurry up. Hurry UP.']), 2.4), 1.2);
+    },
+  });
+  SPT('dryer', {
+    radius: 1.2, label: 'Dry your hands', sub: c => powered() ? 'the hand dryer' : 'no power — wipe them on your trousers',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, S = c.S;
+      if (!powered()) { for (const sd of [1, -1]) c.hands(sd, hipsOf(S, sd, 0.05, 0.05), { inT: 0.3, hold: 0.8, out: 0.3, curl: 0.2 }); c.later(() => c.think('Trousers it is.', 2), 0.6); return; }
+      st.busy = true; let t = 0;
+      standAt(c, { back: 0.5, leaveLabel: 'Step away', sub: '', update(dt, h) { if (h.phase === 'on' && (t += dt) > 3.4) c.leave(); },
+        onLeave() { st.busy = false; c.hands(0, null); if (st.snd) st.snd.stop(0.25); st.snd = null; } });
+      for (const sd of [1, -1]) c.hands(sd, out => { const k = performance.now() / 1000 * 9 + sd; out.set(r.p.x, r.p.y - 0.16 + Math.sin(k) * 0.02, r.p.z); axes(r.yaw); out.addScaledVector(fwV, -0.05).addScaledVector(lfV, sd * (0.05 + Math.cos(k) * 0.025)); return true; }, { inT: 0.35, hold: Infinity, curl: 0.3 });
+      c.later(() => { if (st.busy) st.snd = c.sound('act/sd_shower', r.p, { gain: 0.32, rate: 0.62, ref: 2, loop: true }); c.noise(r.p, 6); }, 0.35);
+    },
+  });
+  SPT('mirror', {
+    radius: 1.2, bias: -0.04, label: 'Look in the mirror', sub: '',
+    use(c) {
+      const P = c.P, G = c.G, hp = P.hp / (P.maxHp || 100);
+      standAt(c, { back: 0.55, leaveLabel: 'Step away' });
+      c.later(() => c.hands(1, mouthOf(c.S), { inT: 0.4, hold: 0.9, out: 0.4, curl: 0.4 }), 0.3);
+      const t = KIT.on === 'home' ? 'Number nine. Looks good on me, honestly.' : KIT.on === 'away' ? 'Yellow. I look like a traffic cone.'
+        : hp < 0.4 ? 'I look like one of THEM. Pale, blood everywhere. Keep going.' : G.phase === 'outbreak' ? 'Still me. Tired, scared, filthy — still me.' : pick(['Hair: fine. Face: fine. Cup final face: ready.', 'Looking good. Ben said I\'d never get a ticket.']);
+      c.later(() => c.think(t, 3), 0.6);
+      c.later(() => { if (c.posed() === 'stand') c.leave(); }, 3.4);
+    },
+  });
+
+  // ---------------------------------------------------------------- the kiosks: coffee, pies, the drinks on the counter
+  SPT('coffee', {
+    radius: 1.3, label: 'Make a coffee', sub: c => powered() ? 'from the machine — strong and hot' : 'no power',
+    canUse: (G, P, c) => c.state.busy ? false : powered() ? true : 'Dead. No power to the machine.',
+    use(c) {
+      const r = c.rec, st = c.state; st.busy = true;
+      c.pose('lean', { at: { x: r.x, z: r.z, y: r.y, yaw: r.yaw, floorY: 0 }, back: 0.6, bend: 0.18, stand: here(c), leaveLabel: 'Step back', onLeave() { st.busy = false; } });
+      c.hands(1, { x: r.m.x, y: r.m.y + 0.3, z: r.m.z }, { inT: 0.35, hold: 0.25, out: 0.3, curl: 0.6 });
+      c.later(() => { c.SND.mech && c.SND.mech('switch', r.m); c.sound('act/m_hiss', r.m, { n: 3, gain: 0.35, rate: 0.8, ref: 1.5 }); }, 0.4);
+      c.later(() => c.sound('act/d_pour', r.m, { gain: 0.3, rate: 1.6, ref: 1.2 }), 1.2);
+      c.later(() => c.hands(-1, { x: r.m.x, y: r.m.y + 0.05, z: r.m.z }, { inT: 0.3, hold: 0.3, out: 0.01, curl: 0.95 }), 2.4);
+      c.later(() => c.hands(-1, mouthOf(c.S), { inT: 0.4, hold: 1.2, out: 0.4, curl: 0.95 }), 2.95);
+      c.later(() => { if (c.SND.drink) c.SND.drink(); feed(c, 0, 10, 25); c.buff('sd_coffee', 90, { label: 'Coffee', icon: '☕', stamina: 2 }); c.think(pick(['Stadium coffee. Tastes like the cup.', 'Hot. Bitter. Exactly what I needed.']), 2.6); }, 3.5);
+      c.later(() => { if (c.posed() === 'lean') c.leave(); st.busy = false; }, 4.6);
+    },
+  });
+  SPT('pie', {
+    radius: 1.3, label: c => (c.state.n || 0) >= 2 ? 'The pie warmer' : powered() ? 'Take a hot pie' : 'Take a pie from the warmer', sub: c => (c.state.n || 0) >= 2 ? 'empty' : powered() ? 'steak and ale, molten in the middle' : 'stone cold now — still food',
+    canUse: (G, P, c) => (c.state.n || 0) >= 2 ? 'Empty. Just crumbs and a grease stain.' : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.n = (st.n || 0) + 1;
+      c.face(r.x, r.z); c.hands(1, r.p, { inT: 0.35, hold: 0.2, out: 0.01, curl: 0.95 });
+      c.later(() => c.sound('act/mp_lid', r.p, { n: 2, gain: 0.25, rate: 1.3, ref: 1.2 }), 0.3);
+      c.later(() => { c.anim('Consume', { up: true }); c.hands(1, null); }, 0.65);
+      c.later(() => { if (c.SND.eat) c.SND.eat(); feed(c, 20, -3); c.think(powered() ? 'Ow. OW. Hot. Worth it.' : 'Cold pie. Gravy like glue. Food is food.', 2.6); }, 1.2);
+    },
+  });
+  SPT('cup', {
+    radius: 1.3, label: c => c.state.done ? 'Paper cups' : c.rec.bar ? 'Drink a poured pint' : 'Drink a cup of cola', sub: c => c.state.done ? 'all empty' : calmNow() ? 'poured for the half-time rush' : 'flat — and nobody\'s coming back for it',
+    canUse: (G, P, c) => c.state.done ? 'Empty. Every one.' : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.done = true;
+      c.face(r.x, r.z); c.hands(1, r.p, { inT: 0.35, hold: 0.15, out: 0.01, curl: 0.9 });
+      c.later(() => c.hands(1, mouthOf(c.S), { inT: 0.4, hold: 1.0, out: 0.4, curl: 0.9 }), 0.5);
+      c.later(() => { if (c.SND.drink) c.SND.drink(); feed(c, 2, 14); if (r.bar) c.buff('sd_pint', 60, { label: 'Half a pint', icon: '🍺', strength: 1.03 }); c.think(r.bar ? 'Lukewarm lager. The taste of every away day ever.' : 'Flat cola. Sweet. Good.', 2.4); }, 1.1);
+    },
+  });
+  // the lounge's beer pumps: lean over, pull the handle down, a proper pint
+  SPT('pump', {
+    radius: 1.3, label: 'Pull a pint', sub: c => calmNow() ? 'nobody\'s behind the bar — it\'s the cup final' : 'the hospitality lounge\'s finest',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, S = c.S; st.busy = true; let t = 0;
+      c.pose('lean', { at: { x: r.x, z: r.z, y: r.y, yaw: r.yaw, floorY: r.fy }, back: 0.45, bend: 0.22, stand: here(c), leaveLabel: 'Step back', onLeave() { st.busy = false; c.hands(0, null); },
+        update(dt, h) { if (h.phase === 'on') t += dt; } });
+      c.hands(1, out => { const k = clamp((t - 0.2) / 1.4, 0, 1), d = Math.sin(k * Math.PI); out.set(r.h.x, r.h.y - 0.05 - d * 0.12, r.h.z); axes(r.yaw); out.addScaledVector(fwV, -0.04 - d * 0.16); return true; }, { inT: 0.35, hold: 1.8, out: 0.3, curl: 0.85 });
+      c.hands(-1, { x: r.h.x + 0.1, y: L1 + 1.12, z: r.h.z + 0.25 }, { inT: 0.4, hold: 1.8, out: 0.01, curl: 0.9 });
+      c.later(() => c.sound('act/d_pour', r.h, { gain: 0.38, rate: 1.25, ref: 1.5 }), 0.5);
+      c.later(() => c.hands(-1, mouthOf(S), { inT: 0.45, hold: 1.4, out: 0.45, curl: 0.9 }), 2.3);
+      c.later(() => { if (c.SND.drink) c.SND.drink(); feed(c, 3, 16); c.buff('sd_pint', 90, { label: 'A pint inside you', icon: '🍺', strength: 1.05 }); c.think(pick(['Perfect head on it. Wasted on a night like this.', 'Cheers, Harbor City.']), 2.6); }, 2.9);
+      c.later(() => { if (c.posed() === 'lean') c.leave(); st.busy = false; }, 4.2);
+    },
+  });
+  // the executive boxes' wine (three glasses a bottle)
+  SPT('wine', {
+    radius: 1.3, label: c => (c.state.n || 0) >= 3 ? 'The wine bottle' : 'Pour a glass of wine', sub: c => (c.state.n || 0) >= 3 ? 'empty' : 'the directors\' red',
+    canUse: (G, P, c) => (c.state.n || 0) >= 3 ? 'Empty.' : c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.busy = true; st.n = (st.n || 0) + 1;
+      c.face(r.bottle.x, r.bottle.z);
+      c.hands(1, r.bottle, { inT: 0.35, hold: 0.3, out: 0.01, curl: 0.9 });
+      c.later(() => c.hands(1, { x: r.glass.x + 0.05, y: r.glass.y + 0.18, z: r.glass.z }, { inT: 0.35, hold: 0.9, out: 0.35, curl: 0.9 }), 0.55);
+      c.later(() => c.sound('act/d_pour', r.glass, { gain: 0.22, rate: 1.5, ref: 1 }), 1.0);
+      c.later(() => c.hands(-1, r.glass, { inT: 0.3, hold: 0.2, out: 0.01, curl: 0.9 }), 1.9);
+      c.later(() => c.hands(-1, mouthOf(c.S), { inT: 0.4, hold: 1.0, out: 0.4, curl: 0.9 }), 2.35);
+      c.later(() => { if (c.SND.drink) c.SND.drink(); feed(c, 1, 8); c.buff('sd_wine', 60, { label: 'A glass of red', icon: '🍷', strength: 1.03 }); c.think(pick(['Fancy. The directors\' box gets the good stuff.', 'Tastes like a cup final win. Or vinegar.']), 2.6); st.busy = false; }, 2.9);
+    },
+  });
+
+  // ---------------------------------------------------------------- the press box, the dressing rooms, physio, the officials, the grounds store
+  const COMM = {
+    calm: s => [`And it's ${s} here at Harbor City — what a night for it!`, 'Okafor, on the half-turn... and the whole stand\'s on its feet!', 'You can feel it up here: this crowd wants the cup.'],
+    ob: () => ['Is this thing on? If anyone\'s listening: the Main Stand. Survivors.', 'Live from Harbor City: the pitch is empty, the lights are out, and the dead are in the stands.', 'This is not a drill. Stay away from the stadium.'],
+  };
+  SPT('commentary', {
+    radius: 1.2, label: 'Put on the headset and commentate', sub: c => calmNow() ? 'live on HCTV Sport' : 'is anyone still on the other end?',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const S = c.S, r = c.rec, st = c.state; st.busy = true;
+      standAt(c, { back: 0.4, leaveLabel: 'Take it off', onLeave() { st.busy = false; c.hands(0, null); } });
+      c.hands(1, r.hs, { inT: 0.35, hold: 0.15, out: 0.01, curl: 0.9 });
+      c.later(() => { for (const sd of [1, -1]) c.hands(sd, out => { if (!S.B.Head) return false; S.B.Head.getWorldPosition(out); axes(S.yaw); out.addScaledVector(lfV, sd * -0.11); out.y += 0.03; return true; }, { inT: 0.35, hold: 2.6, out: 0.4, curl: 0.6 }); }, 0.5);
+      c.later(() => { c.SND.mech && c.SND.mech('switch', r.hs); const score = SD && SD.score ? SD.score.join('–') : '0–0'; c.toast('🎙 "' + pick(calmNow() ? COMM.calm(score) : COMM.ob()) + '"', 'grey'); if (crowdOn()) roar(0.18, 2); else c.noise(c.at, 6); }, 1.0);
+      c.later(() => { if (c.posed() === 'stand') c.leave(); st.busy = false; }, 3.6);
+    },
+  });
+  SPT('tactics', {
+    radius: 1.3, label: 'Draw on the tactics board', sub: c => c.rec.x < 0 ? 'the gaffer\'s plan for tonight' : 'Ironbridge\'s plan — improve it',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.busy = true; let t = 0;
+      standAt(c, { back: 0.5, leaveLabel: 'Step back', update(dt, h) { if (h.phase === 'on') { t += dt; if ((st.sq = (st.sq || 0) - dt) <= 0) { st.sq = 0.35 + Math.random() * 0.3; c.sound('act/m_scrape', P3(r.b.x, 1.5, r.b.z), { n: 6, gain: 0.08, rate: 2.4, ref: 1 }); } if (t > 3.6) c.leave(); } },
+        onLeave() { st.busy = false; c.hands(1, null); } });
+      c.hands(1, out => { const k = t * 1.0; out.set(r.b.x - 0.5 + (k * 0.35) % 1.0, 1.5 + Math.sin(k * 6.3) * 0.12 + Math.cos(k * 2.1) * 0.1, r.b.z); axes(r.yaw); out.addScaledVector(fwV, -0.02); return true; }, { inT: 0.4, hold: Infinity, curl: 0.85 });
+      c.later(() => c.think(r.x < 0 ? pick(['Arrows everywhere. Get it to Okafor, basically.', 'I\'ve drawn a big arrow: RUN AWAY. Best tactic tonight.']) : 'A little moustache on their centre-forward. Much better.', 3), 1.6);
+    },
+  });
+  SPT('bottles', {
+    radius: 1.2, label: c => (c.state.n || 0) >= 2 ? 'Water bottles' : 'Take a water bottle', sub: c => (c.state.n || 0) >= 2 ? 'the rest are empty' : 'the players\' — they won\'t mind',
+    canUse: (G, P, c) => (c.state.n || 0) >= 2 ? 'The rest are empty.' : true,
+    use(c) { const r = c.rec; c.state.n = (c.state.n || 0) + 1; c.face(r.x, r.z); c.hands(1, r.p, { inT: 0.35, hold: 0.2, out: 0.3, curl: 0.95 }); c.later(() => { c.sound('r/rummage', r.p, { n: 8, gain: 0.25, ref: 1.2 }); c.addItem('water', 1); }, 0.45); },
+  });
+  SPT('ice', {
+    radius: 1.4, los: false, label: 'Get in the ice bath', sub: c => c.G.phase === 'outbreak' ? 'the ice has melted. It\'s still freezing.' : 'what the players do after the match',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.busy = true;
+      c.pose('sit', { at: { x: r.x, z: r.z, y: 0.42, yaw: r.yaw, floorY: 0 }, stand: here(c), slump: 0.16, spread: 0.1,
+        sub: c.touch ? 'move the stick to get out' : 'W A S D to get out',
+        update(dt, h) { if (h.phase === 'on') { c.G.stam = Math.min(100, (c.G.stam || 0) + dt * 8); if (!st.said) { st.said = true; c.think(pick(['COLD. COLD COLD COLD.', 'Every muscle says no. Every muscle feels better.']), 2.6); c.buff('sd_ice', 90, { label: 'Ice bath', icon: '🧊', heal: 0.25, stamina: 2 }); } } },
+        onLeave() { st.busy = false; st.said = false; c.sound('act/j_slosh', c.at, { gain: 0.45, ref: 1.5 }); } });
+      c.later(() => { c.sound('act/j_splash', c.at, { n: 2, gain: 0.35, rate: 1.3, ref: 1.5 }); c.sound(female() ? 'r/v_gasp_f' : 'r/v_hurt_m', null, { n: female() ? 6 : 51, gain: 0.35 }); c.noise(c.at, 5); }, 0.55);
+    },
+  });
+  SPT('whistle', {
+    radius: 1.3, label: 'Blow the referee\'s whistle', sub: c => crowdOn() ? 'the spare one on his desk' : 'loud. Very loud.',
+    use(c) {
+      const r = c.rec, S = c.S;
+      c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.35, hold: 0.15, out: 0.01, curl: 0.95 });
+      c.later(() => c.hands(1, mouthOf(S), { inT: 0.3, hold: 1.4, out: 0.35, curl: 0.95 }), 0.5);
+      c.later(() => { c.sound('act/sd_whistle', c.pos(0.6), { gain: 0.8, ref: 6 }); c.noise(c.at, crowdOn() ? 10 : 35); c.think(crowdOn() ? 'FOUL, ref! Oh — that\'s me. I\'m the ref.' : 'Every one of them heard that.', 2.6); }, 0.85);
+    },
+  });
+  SPT('mower', {
+    radius: 1.5, label: c => c.state.on ? 'Switch off the mower' : 'Start the ride-on mower', sub: c => c.state.on ? '' : c.G.phase === 'outbreak' ? 'loud — every dead thing for miles will hear it' : 'the groundsman\'s pride and joy',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, S = c.S; st.busy = true;
+      c.pose('sit', { at: { x: r.x, z: r.z, y: 0.98, yaw: r.yaw, floorY: 0 }, stand: here(c), slump: 0.05, spread: 0.16, hands: 'free', leaveLabel: 'Switch off and get off',
+        update(dt, h) { if (h.phase === 'on' && st.on && (st.nT = (st.nT || 0) - dt) <= 0) { st.nT = 2.5; c.noise(c.at, 26); } },
+        onLeave() { st.busy = false; st.on = false; c.hands(0, null); if (st.snd) st.snd.stop(0.6); st.snd = null; } });
+      for (const sd of [1, -1]) c.hands(sd, out => { axes(r.yaw); out.set(r.x, 1.4, r.z).addScaledVector(fwV, 0.38).addScaledVector(lfV, -sd * 0.16); return true; }, { inT: 0.6, hold: Infinity, curl: 0.9 });
+      c.later(() => { if (!st.busy) return; st.on = true; c.sound('r/keys', c.at, { n: 7, gain: 0.3 }); st.snd = c.sound('act/mp_mower', c.at, { loop: true, gain: 0.55, ref: 4 }); c.think(c.G.phase === 'outbreak' ? 'That\'s LOUD. Brilliant. Terrible. Brilliant.' : 'Vroom. I\'m not even allowed near the pitch in this.', 2.6); }, 1.0);
+    },
+  });
+  SPT('sack', {
+    radius: 1.3, label: 'Heave a sack of grass seed', sub: '25 kilos of it',
+    use(c) {
+      c.face(c.rec.p.x, c.rec.p.z); c.anim('PickUp_Table', { fade: 0.15 });
+      c.later(() => c.sound('r/rummage', c.rec.p, { n: 12, gain: 0.35, ref: 1.5 }), 0.5);
+      c.later(() => { c.sound('r/bodyfall', c.rec.p, { n: 12, gain: 0.22, rate: 0.85, ref: 1.5 }); feed(c, 0, 0, -6); c.think('Heavy. What did they need this much grass for?', 2.4); }, 1.4);
+    },
+  });
+  const BRK = ['CONCOURSE LIGHTING', 'CAR PARK', 'PA AMPLIFIERS', 'BIG SCREEN — BACKUP'];
+  SPT('breaker', {
+    radius: 1.2, label: c => 'Flip the breaker — ' + BRK[c.rec.k].toLowerCase(), sub: c => c.state.off ? 'it\'s off' : 'it\'s on',
+    use(c) {
+      const r = c.rec, st = c.state;
+      c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.3, hold: 0.25, out: 0.3, curl: 0.7 });
+      c.later(() => { c.SND.mech && c.SND.mech('switch', r.p); c.sound('r/metal_hit', r.p, { n: 5, gain: 0.1, rate: 1.8, ref: 1 }); st.off = !st.off; c.think(!powered() ? 'Clunk. Nothing changes — there\'s no mains to switch.' : st.off ? 'Click. Somewhere, something just went off.' : 'Back on.', 2.2); }, 0.3);
+    },
+    reset(I) { I.state.off = false; },
+  });
+  SPT('dish', {
+    radius: 1.3, label: c => c.state.on ? 'Stop the dishwasher' : 'Run the dishwasher', sub: c => c.state.on ? '' : 'the catering kitchen\'s',
+    canUse: (G, P, c) => !powered() && !c.state.on ? 'No power.' : true,
+    use(c) {
+      const r = c.rec, st = c.state;
+      c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.3, hold: 0.25, out: 0.3, curl: 0.6 });
+      c.later(() => {
+        c.SND.mech && c.SND.mech('switch', r.p);
+        if (st.on) { st.on = false; if (st.snd) st.snd.stop(0.5); st.snd = null; return; }
+        st.on = true; st.snd = c.sound('act/p_washer', r.p, { gain: 0.55, rate: 1.15, ref: 2.5 }); c.noise(r.p, 10);
+        c.later(() => { st.on = false; st.snd = null; }, 18);
+      }, 0.3);
+    },
+    reset(I) { if (I.state.snd) I.state.snd.stop(0.1); I.state.on = false; },
+  });
+
+  // ---------------------------------------------------------------- the control room's CCTV monitors and the fourth official's screen
+  // (their own spot: the monitors stand on deep desks, and a screen you switch on shows the ground's cameras — one shared
+  // canvas, redrawn four times a second only while one's on and you're near it)
+  const CC = { cv: null, tex: null, mat: null, on: new Set(), t: 0, acc: 0 };
+  const CAMS = ['GATE A', 'GATE C', 'SOUTH CONC.', 'EAST END', 'WEST END', 'TUNNEL', 'PLAZA', 'CAR PARK', 'PITCH N', 'PITCH S', 'REPLAY'];
+  function ccDraw() {
+    if (!CC.cv) { CC.cv = document.createElement('canvas'); CC.cv.width = 128; CC.cv.height = 80; CC.tex = new THREE.CanvasTexture(CC.cv); CC.tex.colorSpace = THREE.SRGBColorSpace; CC.mat = new THREE.MeshBasicMaterial({ map: CC.tex, toneMapped: false }); }
+    const g = CC.cv.getContext('2d'), w = 128, h = 80, t = CC.t, cam = Math.floor(t / 4) % CAMS.length;
+    g.fillStyle = '#1c2220'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++) { const y = 30 + i * 8; g.fillStyle = `rgba(150,170,160,${0.08 + i * 0.03})`; g.fillRect(0, y, w, 4); }
+    g.fillStyle = 'rgba(200,220,210,.35)'; for (let i = 0; i < 5; i++) g.fillRect((i * 29 + t * (cam % 3) * 3) % w, 34 + (i * 7) % 30, 3, 8);   // figures moving through
+    for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
+    g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < h; y += 2) g.fillRect(0, y, w, 1);
+    g.fillStyle = '#e8f0e0'; g.font = 'bold 9px monospace'; g.fillText('CAM ' + String(cam + 1).padStart(2, '0') + ' ' + CAMS[cam], 4, 10);
+    const hh = A.G ? A.G.hour || 0 : 0; g.fillText(`${String(Math.floor(hh)).padStart(2, '0')}:${String(Math.floor((hh % 1) * 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`, 4, h - 4);
+    if (Math.floor(t * 2) % 2) { g.fillStyle = '#e02020'; g.beginPath(); g.arc(w - 8, 7, 3, 0, 7); g.fill(); }
+    CC.tex.needsUpdate = true;
+  }
+  SPT('cctv', {
+    radius: 1.5, los: false, label: c => c.state.on ? 'Switch off the monitor' : c.rec.fourth ? 'Switch on the fourth official\'s monitor' : 'Switch on the CCTV monitor', sub: c => c.state.on ? 'cycling through the ground\'s cameras' : powered() ? 'the ground\'s cameras' : 'no power',
+    canUse: (G, P, c) => !powered() && !c.state.on ? 'Dead. No power.' : true,
+    use(c) {
+      const r = c.rec, st = c.state; c.face(r.s.x, r.s.z);
+      const btn = { x: r.s.x + 0.2, y: r.s.y - 0.17, z: r.s.z + 0.02 };
+      c.hands(1, btn, { inT: 0.3, hold: 0.2, out: 0.3, curl: 0.6 });
+      c.later(() => {
+        c.SND.mech && c.SND.mech('switch', btn);
+        if (!CC.cv) ccDraw();
+        if (!st.scr) { st.scr = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.31), CC.mat); st.scr.position.copy(r.s); c.scene.add(st.scr); }
+        st.on = !st.on; st.scr.visible = st.on; if (st.on) CC.on.add(st); else CC.on.delete(st); st.pos = r.s;
+        if (st.on && !CC.said) { CC.said = true; c.think(calmNow() ? 'Every gate, every concourse. Nobody\'s looking at these.' : 'Shapes in every concourse. They\'re everywhere.', 2.8); }
+      }, 0.3);
+    },
+    reset(I) { if (I.state.scr) I.state.scr.visible = false; I.state.on = false; CC.on.delete(I.state); },
+  });
+  A.tick(dt => {
+    if (!CC.on.size || !A.P || !ON()) return true;
+    CC.t += dt; CC.acc += dt;
+    if (CC.acc < 0.25) return true; CC.acc = 0;
+    const S = A.P.s; for (const st of CC.on) if (Math.hypot(st.pos.x - S.pos.x, st.pos.z - S.pos.z) < 14) { ccDraw(); break; }
+    return true;
+  });
+
+  // ---------------------------------------------------------------- the gym in the kit room: curls, the heavy bag
+  SPT('curls', {
+    radius: 1.3, label: 'Do some dumbbell curls', sub: c => (c.state.reps || 0) ? `${c.state.reps} reps so far` : 'tap E for each rep',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, S = c.S; st.busy = true; st.rep = 0; st.repT = 0; st.n = 0;
+      const h = standAt(c, { back: 0.15, leaveLabel: 'Rack them',
+        prompt: hh => hh.phase !== 'on' ? null : ({ label: 'Curl!', sub: `${st.n} rep${st.n === 1 ? '' : 's'} · ${c.touch ? 'move' : 'WASD'} to rack them`, go: () => { if (st.repT <= 0) { st.repT = 0.75; st.n++; st.reps = (st.reps || 0) + 1; if (st.n === 10) { c.buff('sd_pump', 150, { label: 'Pumped', icon: '💪', strength: 1.1 }); c.think('Ten. Arms like jelly. Strong jelly.', 2.4); } if (st.n % 4 === 0) c.sound(female() ? 'r/v_hurt_f' : 'r/v_pant', c.pos(), { n: female() ? 7 : 11, gain: 0.25, ref: 2 }); } } }),
+        update(dt, hh) {
+          st.repT = Math.max(0, st.repT - dt);
+          const k = st.repT > 0 ? Math.sin((1 - st.repT / 0.75) * Math.PI) : 0, on = hh.phase === 'on';
+          GYM.bells.forEach((g, i) => { const B = S.B[i ? 'LeftHand' : 'RightHand']; if (!B || !on) { g.visible = false; return; } B.getWorldPosition(g.position); g.rotation.set(0, S.yaw, 0); g.visible = true; });
+          st.k = k;
+        },
+        onLeave() { st.busy = false; c.hands(0, null); GYM.bells.forEach(g => (g.visible = false)); c.sound('r/metal_hit', r.p, { n: 5, gain: 0.22, rate: 1.3, ref: 1.5 }); } });
+      if (!h) { st.busy = false; return; }
+      c.anim('PickUp_Table', { fade: 0.15 });
+      c.later(() => c.sound('r/metal_hit', r.p, { n: 5, gain: 0.2, rate: 1.4, ref: 1.5 }), 0.5);
+      for (const sd of [1, -1]) c.later(() => c.hands(sd, out => { const B = S.B.Hips; if (!B) return false; B.getWorldPosition(out); axes(S.yaw); const k = st.k || 0; out.addScaledVector(fwV, 0.12 + k * 0.2).addScaledVector(lfV, -sd * 0.2); out.y += 0.02 + k * 0.42; return true; }, { inT: 0.4, hold: Infinity, curl: 1 }), 0.9);
+    },
+  });
+  SPT('heavybag', {
+    radius: 1.5, label: 'Hit the heavy bag', sub: 'jab, cross — tap E for each punch',
+    use(c) {
+      const r = c.rec, S = c.S, st = c.state; let side = 0;
+      const yaw = Math.atan2(r.x - S.pos.x, r.z - S.pos.z);
+      c.pose('stand', { at: { x: r.x, z: r.z, y: 1.35, yaw, floorY: 0 }, back: 0.62, stand: here(c), leaveLabel: 'Done', enter: 0.3,
+        prompt: hh => hh.phase !== 'on' ? null : ({ label: side ? 'Cross!' : 'Jab!', sub: c.touch ? 'or move to stop' : 'or WASD to stop', go: () => {
+          if (now() - (st.t || 0) < 0.38) return; st.t = now();
+          c.anim(side ? 'Punch_Cross' : 'Punch_Jab', { up: true }); side ^= 1;
+          c.later(() => { const p = P3(r.x, 1.35, r.z); c.sound('r/hit_punch', p, { n: 24, gain: 0.4, rate: 0.85, ref: 2 }); c.noise(p, 5); axes(yaw); GYM.vx += fwV.x * 0.7; GYM.vz += fwV.z * 0.7; st.hits = (st.hits || 0) + 1; if (st.hits === 12) { c.buff('sd_box', 120, { label: 'Warmed up', icon: '🥊', strength: 1.08 }); c.think('Twelve clean ones. Come on then, dead lot.', 2.4); } }, 0.2);
+        } }) });
+    },
+  });
+
+  // ---------------------------------------------------------------- the turnstiles: push the arm round, click-clack, through
+  const gateShut = r => { const W = A.world; for (const it of (W && W.chaos) || []) if (Math.abs(it.x - r.gate[0]) < 0.6 && Math.abs(it.z - r.gate[1]) < 0.6) return !!it.shown; return false; };
+  SPT('turn', {
+    radius: 1.6, los: false, label: 'Go through the turnstile', sub: c => calmNow() ? 'push the arm round' : 'push the arm round — it still turns',
+    canUse: (G, P, c) => c.state.busy ? false : gateShut(c.rec) ? 'The steel shutter\'s down over the turnstiles. Police orders.' : true,
+    use(c) {
+      const r = c.rec, st = c.state, S = c.S;
+      const dIn = Math.hypot(S.pos.x - r.inn.x, S.pos.z - r.inn.z), dOut = Math.hypot(S.pos.x - r.out.x, S.pos.z - r.out.z);
+      const from = dIn < dOut ? r.inn : r.out, to = dIn < dOut ? r.out : r.inn;
+      st.busy = true; c.face(to.x, to.z);
+      c.hands(1, r.arm, { inT: 0.3, hold: 0.7, out: 0.35, curl: 0.5 });
+      c.anim('Push', { up: true });
+      c.later(() => { c.SND.mech && c.SND.mech('bolt', r.arm); c.sound('r/metal_hit', r.arm, { n: 5, gain: 0.16, rate: 1.9, ref: 1.5 }); }, 0.3);
+      let t = 0; const x0 = S.pos.x, z0 = S.pos.z;
+      c.tick(dt => { t += dt; const k = ease(clamp((t - 0.25) / 1.0, 0, 1)); const Pl = A.P; if (!Pl || !Pl.alive) { st.busy = false; return false; }
+        const wx = from.x + (to.x - from.x) * k, wz = from.z + (to.z - from.z) * k, e = clamp(t / 0.25, 0, 1);
+        Pl.s.pos.x = x0 + (wx - x0) * e; Pl.s.pos.z = z0 + (wz - z0) * e; Pl.s.vel && Pl.s.vel.set(0, Pl.s.vel.y || 0, 0);
+        if (t >= 1.3) { st.busy = false; c.sound('r/metal_hit', r.arm, { n: 5, gain: 0.1, rate: 2.2, ref: 1.2 }); return false; } return true; });
+    },
+    reset(I) { I.state.busy = false; },
+  });
+
+  // ---------------------------------------------------------------- the pitch: corners, crossbars, nets, TV cameras, the dugouts, the tunnel sign
+  SPT('corner', {
+    radius: 1.6, los: false, label: 'Take a corner', sub: c => c.touch ? 'aim with the camera: the box, the far post' : 'point where you want it — the box, the far post',
+    canUse: (G, P, c) => KA || BALL.carry || PEN.on ? false : pitchBusy() ? 'Not now — there\'s a cup final on.' : true,
+    use(c) {
+      const r = c.rec, bx = r.s * (PX - 0.55), bz = r.sz * (PZ - 0.55);
+      c.hands(-1, { x: r.x, y: 1.3, z: r.z }, { inT: 0.3, hold: 0.25, out: 0.3, curl: 0.8 });   // (a hand on the flag)
+      c.sound('r/rummage', c.at, { n: 6, gain: 0.15, rate: 1.6, ref: 1.2 });
+      setBallAt(bx, bz);
+      c.later(() => { if (!KA && !BALL.carry) kickBall(c); }, 0.45);
+    },
+  });
+  SPT('bar', {
+    radius: 3.7, los: false, label: 'Hang from the crossbar', sub: c => c.touch ? 'then tap USE to pull up' : 'then tap E to pull up',
+    canUse: (G, P, c) => PEN.on && PEN.side === c.rec.s ? 'Not with the keeper there.' : pitchBusy() ? 'Not now — there\'s a cup final on.' : c.state.busy ? false : Math.abs(c.S.pos.z) > 3.4 || c.rec.s * (c.S.pos.x - c.rec.s * PX) > 0.3 ? false : true,
+    use(c) {
+      const r = c.rec, S = c.S, st = c.state; st.busy = true; st.lift = 0;
+      const yaw = r.s > 0 ? Math.PI / 2 : -Math.PI / 2, zc = clamp(S.pos.z, -3.0, 3.0), gx = r.s * PX; axes(yaw);
+      const bar = [V(gx, BAR, zc).addScaledVector(lfV, 0.28), V(gx, BAR, zc).addScaledVector(lfV, -0.28)];
+      const h = c.pose('hang', { at: { x: gx - r.s * 0.05, z: zc, y: BAR, yaw, floorY: 0 }, pivot: { x: gx - r.s * 0.2, z: zc }, stand: here(c), bar, liftH: 0.5, hangY: 0.25, enter: 0.5,
+        prompt: hh => hh.phase !== 'on' ? null : ({ label: 'Pull up!', sub: c.touch ? 'tap USE · move to drop' : 'tap E · WASD to drop', go: () => { st.lift = Math.min(1, st.lift + 0.4); if (st.lift >= 1 && !st.up) { st.up = true; c.think('Chin over the bar! Okafor does this when he scores.', 2.4); } } }),
+        update(dt, hh) { st.lift = Math.max(0, st.lift - dt * 0.55); hh.lift = ease(st.lift); },
+        onLeave() { st.busy = false; st.up = false; c.sound('r/bodyfall', c.pos(-2), { n: 12, gain: 0.15, rate: 1.4, ref: 1.5 }); } });
+      if (!h) { st.busy = false; return; }
+      { const B = S.B, a = V(), b2 = V(), c2 = V(); if (B.RightArm && B.RightForeArm && B.RightHand) { B.RightArm.getWorldPosition(a); B.RightForeArm.getWorldPosition(b2); B.RightHand.getWorldPosition(c2); const armL = a.distanceTo(b2) + b2.distanceTo(c2) + 0.06, sh = a.y - (S.gy || 0); h.opt.hangY = clamp(BAR - 0.02 - sh - armL, 0.05, 0.7); } }
+      c.later(() => c.sound('r/metal_hit', bar[0], { n: 5, gain: 0.25, rate: 1.3, ref: 2 }), 0.4);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+  SPT('net', {
+    radius: 2.6, los: false, label: 'Shake the net', sub: 'grab it and rattle it, like after a winner',
+    use(c) {
+      const r = c.rec, S = c.S, zc = clamp(S.pos.z, -3, 3), x = r.s * (PX + 2.0);
+      c.face(x, zc);
+      for (const sd of [1, -1]) c.hands(sd, out => { axes(S.yaw); out.set(x, 1.55 + Math.sin(performance.now() / 70 + sd) * 0.05, zc).addScaledVector(lfV, -sd * 0.3); return true; }, { inT: 0.3, hold: 1.4, out: 0.4, curl: 1 });
+      for (let i = 0; i < 4; i++) c.later(() => c.sound('act/mp_chain', P3(x, 1.5, zc), { n: 4, gain: 0.18, rate: 1.3, ref: 2 }), 0.35 + i * 0.3);
+      c.later(() => { if (crowdOn()) roar(0.14, 1.8); c.think(pick(['GET IN!', 'Back of the net. Well, the front of it.']), 2); }, 0.8);
+    },
+  });
+  SPT('tvcam', {
+    radius: 1.4, label: 'Work the TV camera', sub: c => powered() ? 'you\'re on the big screen' : 'no power — just a heavy lens',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const r = c.rec, st = c.state, S = c.S; st.busy = true; const was = MSG.text;
+      const h = standAt(c, { back: 0.62, leaveLabel: 'Step away', onLeave() { st.busy = false; c.hands(0, null); if (MSG.text === 'LIVE: CAM ' + (r.i + 1)) MSG.text = was || null; } });
+      if (!h) { st.busy = false; return; }
+      axes(r.yaw);
+      for (const sd of [1, -1]) c.hands(sd, out => { axes(r.yaw); out.set(r.x, 1.48, r.z).addScaledVector(fwV, -0.28).addScaledVector(lfV, -sd * (0.28 + Math.sin(performance.now() / 900) * 0.02)); return true; }, { inT: 0.4, hold: Infinity, curl: 0.9 });
+      c.later(() => { if (!st.busy) return; c.SND.mech && c.SND.mech('switch', c.at); if (powered()) { MSG.text = 'LIVE: CAM ' + (r.i + 1); c.think(crowdOn() ? 'I\'m on the big screen! Hi Ben!' : 'The big screen\'s showing whatever this sees. Nobody\'s watching. I hope.', 2.6); } }, 0.6);
+    },
+  });
+  const SHOUT = { home: ['REF! Are you BLIND?!', 'Push UP! Push up!', 'Okafor! OKAFOR! Square it!'], away: ['Wake UP, Ironbridge!', 'That\'s a dive! Book him!'] };
+  SPT('shout', {
+    radius: 1.7, label: 'Shout from the technical area', sub: c => c.rec.team === 'home' ? 'like the Harbor City manager' : 'like the Ironbridge manager',
+    use(c) {
+      const S = c.S;
+      for (const sd of [1, -1]) c.hands(sd, out => { if (!S.B.Head) return false; S.B.Head.getWorldPosition(out); axes(S.yaw); out.addScaledVector(fwV, 0.12).addScaledVector(lfV, sd * -0.06); out.y -= 0.06; return true; }, { inT: 0.3, hold: 1.0, out: 0.4, curl: 0.4 });
+      c.later(() => { c.sound(female() ? 'r/v_hey_f' : 'r/v_hey_m', c.pos(0.1), { n: female() ? 4 : 3, gain: 0.8, ref: 4 }); c.noise(c.at, crowdOn() ? 8 : 30); c.toast('📣 "' + pick(crowdOn() || c.rec.team === 'home' ? SHOUT[c.rec.team] : ['Is ANYONE out there?']) + '"', 'grey'); if (crowdOn()) roar(0.12, 1.5); }, 0.35);
+    },
+  });
+  SPT('tunnel', {
+    radius: 1.6, los: false, label: 'Slap the THIS IS HARBOR CITY sign', sub: 'every player touches it on the way out',
+    use(c) {
+      const r = c.rec;
+      c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.3, hold: 0.15, out: 0.35, curl: 0.1 });
+      c.later(() => { c.sound('act/mp_board', r.p, { n: 2, gain: 0.3, rate: 1.2, ref: 2 }); c.buff('sd_fired', 90, { label: 'Fired up', icon: '🔥', strength: 1.05, speed: 1.03 }); c.think('THIS. IS. HARBOR CITY.', 2.2); if (crowdOn()) roar(0.12, 1.5); }, 0.3);
+    },
+  });
+  SPT('takeball', {
+    radius: 1.6, los: false, label: 'Take a ball out of the bag', sub: 'the ball boys\' balls',
+    canUse: (G, P, c) => KA || PEN.on || BALL.carry ? false : true,
+    use(c) {
+      const r = c.rec, S = c.S;
+      c.face(r.x, r.z); c.anim('PickUp_Table', { fade: 0.15 });
+      c.sound('r/rummage', c.at, { n: 6, gain: 0.3, ref: 1.5 });
+      c.later(() => { axes(S.yaw); setBallAt(S.pos.x + fwV.x * 0.7, S.pos.z + fwV.z * 0.7); A.sound('act/sd_kick', BALL.p.clone(), { gain: 0.15, rate: 1.4, ref: 2 }); }, 0.8);
+    },
+  });
+
+  // ---------------------------------------------------------------- outside: the statue, flagpoles, the burger van, horns, drums, pylons
+  SPT('statue', {
+    radius: 1.6, label: 'Touch Jimmy Reid\'s plinth for luck', sub: '512 games. Every fan touches it on the way in.',
+    use(c) {
+      const r = c.rec; c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.35, hold: 0.7, out: 0.4, curl: 0.2 });
+      c.later(() => { c.sound('r/metal_hit', r.p, { n: 5, gain: 0.08, rate: 0.6, ref: 1.5 }); c.buff('sd_luck', 300, { label: 'Lucky', icon: '🍀', heal: 0.05 }); c.think(calmNow() ? 'For luck. Come on, Harbor.' : 'For luck. We\'re going to need all of it.', 2.4); }, 0.4);
+    },
+  });
+  SPT('flag', {
+    radius: 1.3, label: 'Haul on the flag\'s rope', sub: 'the halyard clanks on the pole',
+    use(c) {
+      const r = c.rec, S = c.S, t0 = performance.now();
+      c.face(r.p.x, r.p.z);
+      for (const sd of [1, -1]) c.hands(sd, out => { const k = ((performance.now() - t0) / 650 + (sd > 0 ? 0 : 0.5)) % 1; out.set(r.p.x + 0.04 * sd, 1.85 - k * 0.6, r.p.z + 0.12); return true; }, { inT: 0.3, hold: 1.8, out: 0.35, curl: 1 });
+      for (let i = 0; i < 4; i++) c.later(() => c.sound('act/mp_chain', P3(r.p.x, 3, r.p.z), { n: 4, gain: 0.2, rate: 0.9, ref: 3 }), 0.3 + i * 0.4);
+      c.later(() => c.think(calmNow() ? 'Cup final colours. They snap in the wind.' : 'If the helicopter sees anything, it\'ll see the flags.', 2.4), 1.2);
+      void S;
+    },
+  });
+  SPT('burger', {
+    radius: 1.4, label: c => calmNow() ? 'Order a Big Anchor burger' : c.state.taken ? 'The burger van' : 'Take a burger off the griddle',
+    sub: c => calmNow() ? '$6 — the van everyone\'s queuing at' : c.state.taken ? 'nothing left' : 'nobody\'s serving any more',
+    canUse: (G, P, c) => !calmNow() && c.state.taken ? 'Nothing left on the griddle.' : true,
+    use(c) {
+      const r = c.rec, st = c.state; st.taken = true;
+      c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.35, hold: 0.2, out: 0.01, curl: 0.95 });
+      c.sound('act/mp_sizzle', P3(-17.8, 1.4, -87.3), { gain: 0.3, ref: 2 });
+      c.later(() => { c.anim('Consume', { up: true }); c.hands(1, null); }, 0.7);
+      c.later(() => { if (c.SND.eat) c.SND.eat(); feed(c, 28, -4); c.think(calmNow() ? 'Tastes... a bit metallic? Probably fine.' : 'Cold. Greasy. That van is where all this started. I eat it anyway.', 3); }, 1.3);
+    },
+  });
+  SPT('horn', {
+    radius: 1.4, label: c => 'Sound ' + c.rec.name + '\'s horn', sub: c => c.G.phase === 'outbreak' ? 'the dead hear it a long way off' : 'reach in through the window',
+    canUse: (G, P, c) => c.rec.burn && !calmNow() ? 'It\'s on fire.' : true,
+    use(c) {
+      const r = c.rec, st = c.state, quick = now() - (st.t || -9) < 1.4; st.t = now();
+      c.face(r.w.x, r.w.z); c.hands(1, r.w, { inT: quick ? 0.15 : 0.35, hold: 0.6, out: 0.35, curl: 0.4 });
+      c.later(() => { c.sound('act/sd_horn_' + (quick ? 1 : 0), r.w, { gain: 0.9, ref: 8 }); c.noise(r.w, 55); if (!quick && c.G.phase === 'outbreak' && Math.random() < 0.5) c.later(() => c.think('Everything with ears heard that.', 2), 0.6); }, quick ? 0.15 : 0.35);
+    },
+  });
+  SPT('drum', {
+    radius: 1.5, label: 'Knock on the fuel drums', sub: 'full or empty?',
+    use(c) {
+      const r = c.rec; c.face(r.p.x, r.p.z);
+      for (let i = 0; i < 3; i++) { c.later(() => c.hands(1, { x: r.p.x + (i - 1) * 0.35, y: r.p.y, z: r.p.z }, { inT: 0.14, hold: 0.05, out: 0.12, curl: 1 }), i * 0.32); c.later(() => { c.sound('r/metal_hit', r.p, { n: 5, gain: 0.25, rate: 0.5 + i * 0.05, ref: 2 }); c.noise(r.p, 8); }, 0.14 + i * 0.32); }
+      c.later(() => c.think('Two hollow, one full. Diesel, by the smell.', 2.4), 1.1);
+    },
+  });
+  SPT('pylon', {
+    radius: 1.5, label: 'Climb the floodlight pylon', sub: 'a caged ladder, forty metres up',
+    use(c) {
+      const r = c.rec; c.face(r.p.x, r.p.z);
+      for (const sd of [1, -1]) c.hands(sd, { x: r.p.x, y: r.p.y + (sd > 0 ? 0.25 : 0.05), z: r.p.z - sd * 0.22 }, { inT: 0.3, hold: 0.9, out: 0.35, curl: 1 });
+      for (let i = 0; i < 3; i++) c.later(() => c.sound('act/mp_chain', r.p, { n: 4, gain: 0.3, rate: 1.0, ref: 2 }), 0.35 + i * 0.25);
+      c.later(() => c.think('Padlocked cage. And it\'s forty metres up. The switch room is the way.', 2.8), 0.9);
+    },
+  });
+  // the club shop: wrap a scarf round your neck (once a run — every shelf has them)
+  SPT('scarf', {
+    radius: 1.2, bias: -0.04, label: c => SCARF.on ? 'The scarves' : 'Wrap a Harbor City scarf round your neck', sub: c => SCARF.on ? 'you\'ve got one on' : 'claret and white, knitted',
+    canUse: () => SCARF.on ? 'Already wearing one.' : true,
+    use(c) {
+      const S = c.S, r = c.rec; c.face(r.x, r.z - 1);
+      c.hands(1, { x: r.x, y: 1.3, z: r.z - 0.4 }, { inT: 0.35, hold: 0.25, out: 0.01, curl: 0.95 });
+      c.sound('r/rummage', c.at, { n: 8, gain: 0.3, ref: 1.5 });
+      c.later(() => { for (const sd of [1, -1]) c.hands(sd, out => { if (!S.B.Neck) return false; S.B.Neck.getWorldPosition(out); axes(S.yaw); out.addScaledVector(fwV, 0.1).addScaledVector(lfV, sd * -0.1); return true; }, { inT: 0.3, hold: 0.6, out: 0.35, curl: 0.9 }); }, 0.6);
+      c.later(() => { SCARF.on = true; c.buff('sd_scarf', 1800, { label: 'Club scarf', icon: '🧣', stamina: 0.3 }); c.think(calmNow() ? 'Now I look the part.' : 'Warm. And if I die, I die in claret and white.', 2.6); }, 1.3);
+    },
+    reset() { SCARF.on = false; },
+  });
+
+  // the heavy bag swings (only while it's moving: a pendulum, damped)
+  A.tick(dt => {
+    if (!ON() || !GYM.bag) return true;
+    if (Math.abs(GYM.ax) + Math.abs(GYM.az) + Math.abs(GYM.vx) + Math.abs(GYM.vz) < 1e-4) return true;
+    dt = Math.min(dt, 0.05);
+    for (const k of ['x', 'z']) { const a = 'a' + k, v = 'v' + k; GYM[v] += (-9.81 / 1.1 * GYM[a] - 1.4 * GYM[v]) * dt; GYM[a] += GYM[v] * dt; if (Math.abs(GYM[a]) < 2e-4 && Math.abs(GYM[v]) < 2e-3) GYM[a] = GYM[v] = 0; }
+    GYM.bag.rotation.set(-GYM.az, 0, GYM.ax);
+    return true;
+  });
+
+  try { window.ZA_SD = { BALL, PEN, RUN, KEEPER, MSG, SEATED, SHOWER, KIT, OBJ, LST, GYM, SCARF, setBallAt, penTarget, kickTarget, get SD() { return SD; } }; } catch { }   // (tests)
 
   // ================================================================ every frame (core's ticks run after the player's step)
   A.tick(dt => {

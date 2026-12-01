@@ -62,6 +62,8 @@ export default function setup(api) {
   A.onBuild('prison', K => { try { build(K); } catch (e) { console.error('[act] prison build', e); } });
   try { window.ZA_PRISON = () => M; } catch { }   // (tests)
   registerWeights(); registerCourt(); registerHandball(); registerChow(); registerLaundry(); registerTowers(); registerControl();
+  A.onBuild('prison', K => { try { buildAll(K); } catch (e) { console.error('[act] prison all build', e); } });   // [all] 36: everything else
+  registerAll();   // [all]
 }
 
 // ================================================================ BUILD: the live things (instanced, few draw calls)
@@ -1177,3 +1179,598 @@ function cellPanel(c) {
     if (h.on) h.leave('done');
   });
 }
+
+// ================================================================ 36 · EVERYTHING ELSE IN BLACKWATER [all]
+// "I said EVERYTHING, not just the main stuff": every bunk (top ones too), every cell's shelf, photo and footlocker,
+// the segregation cells, the hospital beds and the exam table, every desk chair and computer, the booth stools and
+// visiting phones, the lobby benches, the picnic tables, the warden's couch and bookcases, every wall clock,
+// extinguisher, notice board and breaker panel, the CCTV, the kitchen's ranges / sinks / fryers / steam kettles /
+// dishwasher, the laundry's folding tables and carts, the sump pumps, the shop's vises, lathe, drill press and tool
+// boards, the metal detector and the X-ray belt, the sally-port button, the tower radios, both rims and the court's
+// loose ball. Plain kinds go into world.furn / world.containers so common.js treats them like every other one
+// (every bunk lies down the same, every sink runs the same); prison-only things are spots here.
+// Positions come from the map plan (maps/prison.js): built once, nothing scans the scene per frame.
+const BLOCKS = [{ id: 'A', cx: -70, cz: -5, yr: 1 }, { id: 'B', cx: 70, cz: -5, yr: -1 }];
+const forCells = fn => { for (const B of BLOCKS) for (const r of [-1, 1]) for (const y0 of [0, 3.4]) for (let k = 0; k < 24; k++) { if (!(y0 > 0) && r === B.yr && k === 18) continue; fn(B, r, y0, k, B.cz - 36 + 3 * k); } };
+const SEG = Array.from({ length: 6 }, (_, i) => ({ i, cx: -9 + i * 3.6, z: -44 }));
+const UY = 3.8;
+// desks (x, z, yaw as the kit built them: the sitter is at local +z, facing −z)
+const DESKS = [
+  { id: 'seg', x: 9, z: -40.4, yaw: Math.PI, name: 'the log computer' },
+  { id: 'hale', x: 33, z: -71, yaw: Math.PI, name: 'Dr. Hale\'s computer' },
+  { id: 'crib', x: 79, z: -86.8, yaw: 0, name: 'the tool crib computer' },
+  { id: 'okafor', x: 12, z: 85, yaw: -Math.PI / 2, name: 'Sgt. Okafor\'s computer' },
+];
+// wall things: [x, y (over the floor), z, the way the wall faces (into the room)]
+const CLOCKS = [[-73.2, 3.0, -44.8, 0], [66.8, 3.0, -44.8, 0], [-52.14, 3.2, -78, -Math.PI / 2], [-2.14, 3.0, -74, -Math.PI / 2], [39.84, 2.7, -81.2, -Math.PI / 2], [81.84, 3.6, -76, -Math.PI / 2], [12.84, 2.6, -42.6, -Math.PI / 2]];
+const EXTS = [[-52.14, 0.95, -75, -Math.PI / 2], [-41.84, 0.95, -76.5, Math.PI / 2], [39.84, 0.95, -83, -Math.PI / 2], [52.14, 0.95, -74, Math.PI / 2], [12.84, 0.95, -40.5, -Math.PI / 2]];
+const NOTICES = [
+  { k: 'dayroom', x: -64.8, y: 1.85, z: -44.75, wy: 0 }, { k: 'dayroom', x: 75.2, y: 1.85, z: -44.75, wy: 0 },
+  { k: 'count', x: -70, y: 3.1, z: -44.78, wy: 0 }, { k: 'count', x: 70, y: 3.1, z: -44.78, wy: 0 },
+  { k: 'gym', x: 8.5, y: 1.6, z: 9.64, wy: 0 },
+  { k: 'laundry', x: -52.17, y: 1.5, z: -81.5, wy: -Math.PI / 2 },
+  { k: 'dining', x: -41.8, y: 1.5, z: -72, wy: Math.PI / 2 }, { k: 'kitchen', x: -41.8, y: 1.9, z: -82.9, wy: Math.PI / 2 },
+];
+const PANELS = [[-52.3, 1.65, -72.8, -Math.PI / 2], [52.3, 1.75, -70.5, Math.PI / 2]];
+const PICNIC = [[6, 50], [14, 52], [22, 50], [-6, 52], [-14, 50]];
+const CARTS = [[-70.5, -72], [-55.5, -84], [-55, -74]];
+const BENCHES_W = [[59, -82], [65, -82], [71, -82], [59, -76], [65, -76], [71, -76]];
+MESS.push([-9, 79, 0], [-9, 85, 0], [-9, 90, 0]);   // [all] the visiting room's contact tables (same stools, same chow)
+
+let X = null;   // this build's bits for section 36
+
+// ---------------------------------------------------------------- records and containers (in the build, deduped)
+function buildAll(K) {
+  const W = K.W; if (!W) return;
+  X = { token: BUILD, MAT: K.MAT, hidden: [], ballHid: false, det: null };
+  const houseAt = (x, z, fy) => { try { return W.houseAt ? W.houseAt(x, z, fy + 0.5) || null : null; } catch { return null; } };
+  const R = (kind, x, z, y, yaw, o = {}) => {
+    if (!W.furnRec) return null;
+    const fy = o.floorY || 0;
+    if ((W.furn || []).some(r => r.kind === kind && Math.abs((r.floorY || 0) - fy) < 0.5 && Math.abs((r.y || 0) - y) < 0.3 && Math.hypot(r.x - x, r.z - z) < 0.3)) return null;   // (recorded already)
+    return W.furnRec(kind, x, z, y, yaw, { house: houseAt(x, z, fy), ...o });
+  };
+  const C = (kind, x, z, y, label, yaw, o = {}) => {
+    const fy = o.floorY || 0;
+    if (W.containers.some(c => Math.abs((c.floorY || 0) - fy) < 0.5 && Math.hypot(c.x - x, c.z - z) < 0.45)) return null;
+    return (K.container || W.container)(kind, x, z, y, label, yaw, houseAt(x, z, fy), o);
+  };
+  // ---- the cells: the TOP bunk too, the paperback on the shelf, the footlocker under every bunk (half had none)
+  forCells((B, r, y0, k, z0) => {
+    const bx = B.cx + r * 11.95;
+    R('bunk', bx, z0 + 0.58, 1.53, Math.PI / 2, { floorY: y0, w: 0.78, l: 1.95, name: 'the top bunk', edge: [bx + 0.25, z0 + 1.02] });
+    R('books', B.cx + r * 13.6, z0 + 1.45, 1.66, r > 0 ? Math.PI / 2 : -Math.PI / 2, { floorY: y0, name: 'a paperback off the shelf' });
+    C(k % 3 ? 'dresser' : 'nightstand', B.cx + r * 10.7, z0 + 0.55, 0.3, 'Footlocker', r * Math.PI / 2, { floorY: y0 });
+  });
+  // ---- segregation: the concrete bunk, its edge, the steel toilet-sink, under the bunk
+  for (const s of SEG) {
+    const tx = s.cx + 1.1, tz = s.z - 5.85;
+    R('bunk', s.cx - 1.1, s.z - 4.875, 0.53, Math.PI, { w: 0.9, l: 1.95, name: 'the concrete bunk', edge: [s.cx - 0.42, s.z - 4.6] });
+    R('chair', s.cx - 0.75, s.z - 4.5, 0.53, Math.PI / 2, { name: 'the edge of the bunk' });
+    R('toilet', tx, tz + 0.42, 0.41, 0, { name: 'the steel toilet', lever: [tx - 0.25, tz + 0.32], leverY: 0.75 });
+    R('sink', tx, tz + 0.22, 0.97, Math.PI, { tap: [tx + 0.12, tz + 0.08], tapY: 1.0 });
+    C('dresser', s.cx - 1.1, s.z - 3.6, 0.3, 'Under the bunk', 0);
+  }
+  // ---- the infirmary: eight hospital beds (head to the north wall), the exam table, the exam room sink, the wall
+  // medicine cabinets, the staff lockers
+  for (let i = 0; i < 8; i++) R('bunk', 11 + i * 3.6, -88.5, 0.74, Math.PI, { w: 0.9, l: 2.0, name: i === 0 ? 'patient zero\'s bed' : 'the hospital bed', edge: [11 + i * 3.6, -87.35] });   // [all-i] the spot on the open foot of the bed (its frame is solid), like every bunk
+  R('bed', 24, -72.6, 0.96, -Math.PI / 2, { w: 0.7, l: 2.3, name: 'the exam table' });
+  R('sink', 28.57, -69.9, 0.9, Math.PI / 2, { tap: [28.83, -70.06], tapY: 1.1, name: 'the exam room sink' });
+  C('medicine', 8.75, -75.5, 1.2, 'Medicine cabinet', Math.PI / 2);
+  C('medicine', 39.25, -85.5, 1.2, 'Medicine cabinet', -Math.PI / 2);
+  C('closet', 37, -68.0, 1.0, 'Staff lockers', Math.PI);
+  // ---- desk chairs (sit), the kitchen's six ranges and two sinks
+  for (const D of DESKS) { const P = frame(D.x, D.z, D.yaw), [x, z] = P(0, 0.75); R('chair', x, z, 0.5, D.yaw + Math.PI, { name: 'the desk chair' }); }
+  for (const px of [-35.2, -33.0, -30.8]) for (const dx of [-0.5, 0.5]) R('stove', px + dx, -89.3, 0.95, Math.PI, { gas: true, hobY: 0.93, name: 'the range' });
+  for (const sz of [-85.2, -87.0]) R('sink', -41.51, sz, 0.9, -Math.PI / 2, { tap: [-41.78, sz + 0.2], tapY: 1.1, name: 'the pot sink' });
+  // ---- Administration: the lobby benches, the visiting booths' stools, the warden's chair, couch and bookcases;
+  // records' filing cabinets
+  for (const bz of [82, 84]) for (const bx of [-4.5, -3.5]) R('bench', bx, bz, 0.45, 0, { name: 'the lobby bench' });
+  for (let i = 0; i < 5; i++) for (const sd of [-1, 1]) R('stool', -14 + sd * 0.8, 75.75 + i * 2.8, 0.47, sd < 0 ? Math.PI / 2 : -Math.PI / 2, { name: 'the booth stool' });
+  R('chair', 14, 86.95, 0.5, Math.PI, { floorY: UY, name: 'the warden\'s chair' });
+  for (const sx of [18.5, 19.25, 20.0]) R('sofa', sx, 81.75, 0.45, 0, { floorY: UY, name: 'the warden\'s couch' });
+  for (const bz of [75.4, 78.0]) for (const sd of [-1, 1]) for (let k = 0; k < 6; k++) R('books', 9 + k * 2, bz + sd * 0.38, 1.3, sd > 0 ? Math.PI : 0, { floorY: UY, name: 'a book off the warden\'s shelves' });
+  for (const fz of [76.2, 78.2, 80.2]) C('cabinet', -21, fz, 0.9, 'Filing cabinet', Math.PI / 2, { floorY: UY });
+  // ---- the shop: a tool drawer in every workbench pedestal; the laundry carts are searched by hand (a spot)
+  for (const [wx, wz] of BENCHES_W) C('shed', wx, wz + 0.4, 0.95, 'Workbench tool drawer', 0);
+  // ---- the yard's picnic tables (each was set down a little askew: its yaw is on its collision box), the dock's edge
+  for (const [tx, tz] of PICNIC) {
+    const b = (W.boxes || []).find(o => Math.abs(o.x - tx) < 0.01 && Math.abs(o.z - tz) < 0.01 && Math.abs(o.hx - 1.1) < 0.01 && Math.abs(o.hz - 0.4) < 0.01);
+    const ty = b ? b.yaw : 0, P = frame(tx, tz, ty);
+    for (const e of [-0.85, 0.85]) for (const lx of [-0.5, 0.5]) { const [x, z] = P(lx, e); R('bench', x, z, 0.45, e < 0 ? ty : ty + Math.PI, { name: 'the picnic bench' }); }
+  }
+  R('seat', -145, -80.95, 0.42, Math.PI, { name: 'the edge of the dock' });
+  // per frame: the loose ball's pick-up spot follows the ball; the metal detector notices you walk through it
+  const token = BUILD;
+  A.tick(dt => { if (token !== BUILD || !X) return false; if (A.map === 'prison' && A.G && A.P) { try { allTick(dt); } catch (e) { console.error('[act] prison all', e); } } return true; });
+}
+
+// hide a small piece of the merged / instanced scenery (the court's loose ball, an extinguisher lifted off its
+// bracket): every triangle wholly inside the box collapses to a point. Returns restore(). Runs once per use, only over
+// meshes of the given materials whose bounds reach the box.
+function hideRegion(cx, cy, cz, hx, hy, hz, mats) {
+  const lo = V(cx - hx, cy - hy, cz - hz), hi = V(cx + hx, cy + hy, cz + hz), bb = new THREE.Box3(lo, hi), saved = [];
+  const inB = (x, y, z) => x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y && z >= lo.z && z <= hi.z;
+  const mm = new THREE.Matrix4(), pv = V(), sv = V(), qv = new THREE.Quaternion(), sb = new THREE.Sphere();
+  A.scene.traverse(o => {
+    if (!o.isMesh || !o.geometry || !mats.includes(o.material)) return;
+    if (o.isInstancedMesh) {
+      for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mm); mm.decompose(pv, qv, sv); pv.applyMatrix4(o.matrixWorld); if (!inB(pv.x, pv.y, pv.z) || sv.lengthSq() < 1e-8) continue; saved.push({ o, i, m: mm.clone() }); o.setMatrixAt(i, mm.makeScale(0, 0, 0)); o.instanceMatrix.needsUpdate = true; }
+      return;
+    }
+    const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+    sb.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); if (!bb.intersectsSphere(sb)) return;
+    const pa = g.attributes.position, A0 = pa.array, idx = g.index ? g.index.array : null, n = idx ? idx.length : pa.count;
+    const wv = i => { pv.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); return inB(pv.x, pv.y, pv.z); };
+    const hit = new Set();
+    for (let t = 0; t + 2 < n; t += 3) { const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2; if (wv(a) && wv(b) && wv(c)) { hit.add(a); hit.add(b); hit.add(c); } }
+    if (!hit.size) return;
+    const first = [...hit][0], keep = [A0[first * 3], A0[first * 3 + 1], A0[first * 3 + 2]], old = [];
+    for (const i of hit) { old.push([i, A0[i * 3], A0[i * 3 + 1], A0[i * 3 + 2]]); A0[i * 3] = keep[0]; A0[i * 3 + 1] = keep[1]; A0[i * 3 + 2] = keep[2]; }
+    pa.needsUpdate = true; saved.push({ o, old });
+  });
+  return () => { for (const s of saved) { if (s.old) { const A0 = s.o.geometry.attributes.position.array; for (const [i, x, y, z] of s.old) { A0[i * 3] = x; A0[i * 3 + 1] = y; A0[i * 3 + 2] = z; } s.o.geometry.attributes.position.needsUpdate = true; } else { s.o.setMatrixAt(s.i, s.m); s.o.instanceMatrix.needsUpdate = true; } } };
+}
+
+function allTick(dt) {
+  if (!M) return;
+  const b = M.ball;
+  // the court's second ball (merged into the court when it was built) goes: there's one ball, the live one, and it
+  // starts where that one lay
+  if (!X.ballHid && A.scene) {
+    X.ballHid = true;
+    try { hideRegion(-21, 0.12, 23, 0.14, 0.14, 0.14, [X.MAT.orange]); } catch (e) { console.error(e); }
+    if (b && b.rest && !b.held && b.pos.distanceTo(b.home) < 0.05) { b.pos.set(-21, b.r, 23); b.mesh.position.copy(b.pos); }
+  }
+  // "Pick up the basketball" is wherever the ball is
+  if (!X.ballI || (X.ballN = (X.ballN || 0) + 1) % 90 === 0) X.ballI = A.find.spots('prison.ball')[0];
+  const I = X.ballI;
+  if (I && b) { I.x = b.pos.x; I.z = b.pos.z; I.y = Math.max(0.12, b.pos.y); }
+  // the metal detector in the lobby: walk through it with anything metal and it goes off
+  const S = A.P && A.P.s; if (!S) return;
+  const inArch = Math.abs(S.pos.x) < 1.05 && Math.abs(S.pos.z - 88) < 0.35 && (S.gy || 0) < 0.5;
+  if (inArch && !X.det && A.world.powerOn !== 0) { X.det = true; detectorBeep(); } else if (!inArch && Math.abs(S.pos.z - 88) > 0.8) X.det = false;
+}
+function metalOn(G) { const inv = (G && G.inv) || {}; return ['pistol', 'shotgun', 'sniper', 'knife', 'machete', 'axe', 'crowbar', 'keys', 'ammo9', 'shells', 'rifleAmmo', 'keycardRed', 'keycardBlue', 'keycardGreen', 'keycardGold', 'sewerKey', 'flashlight', 'battery'].filter(k => (inv[k] || 0) > 0); }
+function detectorBeep() {
+  const at = V(0, 2.2, 88);
+  if (metalOn(A.G).length) { A.sound('act/sd_beep_long', at, { gain: 0.8, ref: 5 }); A.noise(at, 14); }
+  else A.sound('act/sd_beep', at, { gain: 0.35, ref: 3 });
+}
+
+// ---------------------------------------------------------------- small shared pieces
+// a soft puff of spray / steam (a few sprites, pooled, fading as they grow)
+let PUFF = null;
+function puff(p, v, { n = 3, col = 0xffffff, life = 1.4, s0 = 0.12, s1 = 0.9, a = 0.5, rise = 0.2 } = {}) {
+  if (!PUFF) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, 'rgba(255,255,255,0.9)'); rg.addColorStop(0.5, 'rgba(255,255,255,0.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(cv);
+    PUFF = { list: Array.from({ length: 48 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 })); s.visible = false; s.frustumCulled = false; A.scene.add(s); return { s, t: 0, life: 1, v: V(), s0: 0, s1: 1, a: 0.5, rise: 0 }; }), i: 0, on: false };
+  }
+  if (!PUFF.list[0].s.parent) for (const q of PUFF.list) A.scene.add(q.s);   // (a new map's scene)
+  for (let k = 0; k < n; k++) {
+    const q = PUFF.list[PUFF.i++ % PUFF.list.length];
+    q.s.position.set(p.x + rnd(-0.03, 0.03), p.y + rnd(-0.03, 0.03), p.z + rnd(-0.03, 0.03)); q.v.set(v.x * rnd(0.8, 1.2) + rnd(-0.2, 0.2), v.y + rnd(-0.1, 0.1), v.z * rnd(0.8, 1.2) + rnd(-0.2, 0.2));
+    q.t = 0; q.life = life * rnd(0.8, 1.2); q.s0 = s0; q.s1 = s1; q.a = a; q.rise = rise; q.s.material.color.set(col); q.s.visible = true;
+  }
+  if (!PUFF.on) { PUFF.on = true; A.tick(dt => { let live = 0; for (const q of PUFF.list) { if (!q.s.visible) continue; q.t += dt; const k = q.t / q.life; if (k >= 1) { q.s.visible = false; continue; } live++; q.v.multiplyScalar(Math.max(0, 1 - dt * 2.2)); q.v.y += q.rise * dt; q.s.position.addScaledVector(q.v, dt); q.s.scale.setScalar(lerp(q.s0, q.s1, Math.sqrt(k))); q.s.material.opacity = q.a * (1 - k) * Math.min(1, k * 8); } if (!live) { PUFF.on = false; return false; } return true; }); }
+}
+// a terminal screen (a computer, the CCTV): green text on black
+function screen(c, title, html, foot = '') {
+  return c.minigame(host => {
+    host.title(title);
+    const d = document.createElement('div');
+    d.style.cssText = 'align-self:stretch;max-width:560px;margin:0 auto;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#a6ffbc;background:#04120a;border:1px solid #1f5a33;border-radius:6px;padding:12px 14px;white-space:pre-wrap;word-break:break-word;box-shadow:inset 0 0 28px rgba(60,255,120,.14)';
+    d.innerHTML = html; host.el.appendChild(d);
+    host.el.appendChild(host.button('Done', () => host.close(true)));
+    host.foot(foot || (c.touch ? '' : 'E or Esc to close'));
+    host.onKey((code, down) => { if (down && (code === 'KeyE' || code === 'Enter' || code === 'Space')) host.close(true); });
+  }, { title });
+}
+// a sheet of paper (a notice board): dark ink on paper, a tip in green under it
+function paper(c, title, lines, tip) {
+  return c.minigame(host => {
+    host.title(title);
+    const d = document.createElement('div');
+    d.style.cssText = 'align-self:stretch;max-width:480px;margin:0 auto;font:16px/1.5 Georgia,serif;color:#2a2418;background:#efe7d2;border-radius:4px;padding:14px 16px;box-shadow:0 6px 18px rgba(0,0,0,.4)';
+    d.innerHTML = lines.map(l => `<div>· ${esc(l)}</div>`).join('');
+    host.el.appendChild(d);
+    if (tip) { const t = document.createElement('div'); t.style.cssText = 'max-width:480px;font:14px/1.4 Oswald,system-ui,sans-serif;color:#bfe8b0'; t.textContent = '✎ ' + tip; host.el.appendChild(t); }
+    host.el.appendChild(host.button('OK', () => host.close(true)));
+    host.foot(c.touch ? '' : 'E or Esc to close');
+    host.onKey((code, down) => { if (down && (code === 'KeyE' || code === 'Enter' || code === 'Space')) host.close(true); });
+  }, { title });
+}
+const esc = s => String(s).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+const hhmm = G => { const h = ((G.hour ?? 12) % 24 + 24) % 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60); return `${(hh + 11) % 12 + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`; };
+const powered = c => c.world.powerOn !== 0;
+// press a button / flip a switch: a hand to it, a click
+function press(c, p, side = 1) { c.hands(side, p, { inT: 0.25, hold: 0.2, out: 0.3, curl: 0.5 }); c.later(() => c.SND.mech && c.SND.mech('switch', V(p.x, p.y, p.z)), 0.25); }
+const S0 = c => ({ x: c.S.pos.x, z: c.S.pos.z });   // where you stood (where you step back to)
+const spot = def => A.registerSpot({ map: 'prison', ...def });
+
+// ---------------------------------------------------------------- the spots
+function registerAll() {
+  // ---- a photo taped up in every cell
+  const PHOTOS = ['a little girl holding up a fish almost as big as she is', 'a woman on a porch swing, laughing at whoever took it', 'a birthday cake with way too many candles', 'two boys in matching Little League uniforms', 'a dog in a Santa hat. It does not look happy about it', 'a pickup with JUST MARRIED on the tailgate', 'a beach. On the back, in pencil: COME HOME', 'a baby asleep on a big man\'s chest'];
+  spot({
+    id: 'prison.photo', radius: 1.3,
+    where: () => { const o = []; forCells((B, r, y0, k, z0) => o.push({ x: B.cx + r * 13.79, z: z0 + 0.51, y: 1.9, yaw: r > 0 ? Math.PI / 2 : -Math.PI / 2, floorY: y0, rec: { n: (k * 7 + (r > 0 ? 3 : 0) + (y0 > 0 ? 5 : 0) + (B.id === 'B' ? 1 : 0)) % PHOTOS.length } })); return o; },
+    label: 'Look at the photo', sub: 'taped to the wall',
+    use(c) {
+      c.face(); c.hands(1, { x: c.at.x - Math.sin(c.spot.yaw) * 0.03, y: c.at.y - 0.08, z: c.at.z - Math.cos(c.spot.yaw) * 0.03 }, { inT: 0.4, hold: 1.4, out: 0.4, curl: 0.2 });
+      c.later(() => c.sound('act/page', c.at, { n: 3, gain: 0.25, rate: 1.3, ref: 1 }), 0.4);
+      c.think(`A photo: ${PHOTOS[c.rec.n]}.`, 3.5);
+    },
+  });
+  // ---- every wall clock
+  spot({
+    id: 'prison.clock', radius: 3.2,
+    where: CLOCKS.map(([x, y, z, wy]) => ({ x, z, y, yaw: wy + Math.PI, floorY: 0 })),
+    label: 'Check the time', sub: c => hhmm(c.G),
+    use(c) {
+      c.face(); c.anim('Interact', { up: true });
+      const h = c.G.hour ?? 12, pre = c.G.phase !== 'outbreak';
+      const tail = pre ? (h < 11.5 ? 'Count\'s at 11:30.' : h < 16 ? 'Next count\'s at four.' : h < 21.5 ? 'Count at 9:30, then lights out.' : 'Lights out.') : (h >= 19 || h < 6 ? 'Dark soon. Or dark already.' : 'Still daylight. Use it.');
+      c.think(`${hhmm(c.G)}. ${tail}`, 3);
+    },
+  });
+  // ---- every fire extinguisher: lift it off the bracket, turn round, spray, hang it back
+  spot({
+    id: 'prison.ext', radius: 1.4,
+    where: [...EXTS.map(([x, y, z, wy]) => { const n = fwOf(wy); return { x: x + n.x * 0.1, z: z + n.z * 0.1, y: y + 0.28, yaw: wy + Math.PI, floorY: 0, rec: { x: x + n.x * 0.1, y: y, z: z + n.z * 0.1, wy, box: false } }; }),
+      ...BLOCKS.map(B => ({ x: B.cx - 6.15, z: -44.6, y: 1.3, yaw: Math.PI, floorY: 0, rec: { x: B.cx - 6.15, y: 1.05, z: -44.6, wy: 0, box: true } }))],
+    label: c => (c.state.charge ?? 3) > 0 ? 'Use the fire extinguisher' : 'The fire extinguisher', sub: c => (c.state.charge ?? 3) > 0 ? 'pull the pin, squeeze' : 'empty',
+    canUse: (G, P, c) => (c.state.charge ?? 3) <= 0 ? 'Empty. Just a red can now.' : c.state.busy ? false : true,
+    use(c) { extinguisher(c); },
+    reset(I) { if (I.state.hide) I.state.hide(); if (I.state.held) I.state.held.removeFromParent(); },
+  });
+  // ---- notice boards, the count board, the gym rules
+  spot({
+    id: 'prison.notice', radius: 2.2,
+    where: NOTICES.map(n => { const f = fwOf(n.wy); return { x: n.x + f.x * 0.02, z: n.z + f.z * 0.02, y: n.y, yaw: n.wy + Math.PI, floorY: 0, rec: n }; }),
+    label: c => c.rec.k === 'count' ? 'Read the count board' : c.rec.k === 'gym' ? 'Read the yard rules' : 'Read the notices',
+    use(c) { const N = NOTE_TEXT[c.rec.k]; c.face(); c.anim('Interact', { up: true }); c.sound('act/page', c.at, { n: 3, gain: 0.3, ref: 1.2 }); c.later(() => paper(c, N[0], N[1], N[2]), 0.35); },
+  });
+  // ---- breaker panels (laundry, shop)
+  spot({
+    id: 'prison.panel', radius: 1.4,
+    where: PANELS.map(([x, y, z, wy]) => ({ x, z, y, yaw: wy + Math.PI, floorY: 0 })),
+    label: 'Open the breaker panel', sub: c => powered(c) ? 'everything\'s on' : 'the power\'s out',
+    use(c) {
+      const h = c.pose('stand', { stand: S0(c), back: 0.5 }); if (!h) return;
+      c.hands(-1, c.at, { inT: 0.3, hold: 0.3, out: 0.3, curl: 0.8 }); c.later(() => c.sound('r/door_open', c.at, { n: 3, gain: 0.2, rate: 1.8, ref: 1.5 }), 0.3);
+      for (let i = 0; i < 3; i++) c.later(() => press(c, { x: c.at.x, y: c.at.y + 0.15 - i * 0.12, z: c.at.z }), 0.8 + i * 0.45);
+      c.later(() => { c.think(powered(c) ? 'Every breaker ON. You flick a couple anyway — click, click. Fine.' : 'All tripped. You throw the main: clunk. Nothing. The fault\'s further up the line.', 3.5); if (h.on) h.leave('done'); }, 2.3);
+    },
+  });
+  // ---- the CCTV: the wall in Control and the monitors in each block's bubble
+  spot({
+    id: 'prison.cctv', radius: 1.6,
+    where: [...[78, 82, 84, 86, 90].map(z => ({ x: 19.75, z, y: 1.15, yaw: Math.PI / 2, floorY: 0, rec: { where: 'Control' } })), ...BLOCKS.map(B => ({ x: B.cx - B.yr * 2.15, z: B.cz, y: 1.2, yaw: B.yr > 0 ? Math.PI / 2 : -Math.PI / 2, floorY: 0, rec: { where: B.id + ' Block bubble', block: B.id } })).map(o => ({ ...o, y: 1.45 }))],   // [all-i] the bubble's monitors stand on top of its desk: aim at the screens, seen over the counter
+    label: c => c.rec.block ? 'Peer at the bubble\'s monitors' : 'Watch the security cameras', sub: c => powered(c) ? 'every camera in the compound' : 'the screens are dark',
+    canUse: (G, P, c) => powered(c) ? true : 'Dark screens. No power.',
+    use(c) {
+      const h = c.pose(c.rec.block ? 'stand' : 'lean', { stand: S0(c), back: c.rec.block ? 0.45 : 0.55, bend: 0.2 }); if (!h) return;
+      if (!c.rec.block) c.hands(0, { x: c.at.x + 0.3, y: 1.02, z: c.at.z }, { inT: 0.35, hold: Infinity, curl: 0.4 });
+      c.sound('act/sd_beep', c.at, { gain: 0.15, ref: 1.2 });
+      c.later(() => screen(c, 'CCTV — ' + c.rec.where, cctvText(c), 'red: the dead the cameras can see').then(() => { if (h.on) h.leave('done'); }), 0.5);
+    },
+  });
+  // ---- the desk computers (sit in the chair, type)
+  spot({
+    id: 'prison.computer', radius: 1.5, bias: -0.03,
+    where: DESKS.map(D => { const P = frame(D.x, D.z, D.yaw), [x, z] = P(0, 0.08), [mx, mz] = P(0, -0.12), [sx, sz] = P(0, 0.75); return { x: mx, z: mz, y: 1.12,   /* [all-i] the monitor, not the keyboard (clear of the chair and the desk drawer) */ yaw: D.yaw + Math.PI, floorY: 0, rec: { ...D, chair: { x: sx, z: sz }, key: { x, z } } }; }),
+    label: c => 'Use ' + c.rec.name, sub: c => powered(c) ? 'it\'s still logged in' : 'no power',
+    canUse: (G, P, c) => powered(c) ? true : 'The screen\'s dead. No power.',
+    use(c) {
+      const r = c.rec, k = r.key;
+      const h = c.pose('sit', { at: { x: r.chair.x, z: r.chair.z, y: 0.5, yaw: c.spot.yaw, floorY: 0 }, hands: 'free', stand: S0(c), slump: 0.02 }); if (!h) return;
+      c.later(() => c.sound('act/creak', c.at, { n: 2, gain: 0.3, rate: 1.4, ref: 1.2 }), 0.6);
+      let t = 0, typing = true;
+      c.tick(dt => { if (!h.on || !typing) return false; t += dt; if (t > 0.8) { for (const sd of [1, -1]) c.hands(sd, out => (out.set(k.x + Math.cos(c.spot.yaw) * 0.1 * -sd + Math.sin(t * 13 + sd) * 0.015, 0.8, k.z - Math.sin(c.spot.yaw) * 0.1 * -sd + Math.cos(t * 11) * 0.012), true), { inT: 0.2, hold: 0.08, out: 0.3, curl: 0.3 }); if (Math.random() < dt * 9) c.SND.mech && c.SND.mech('dry', V(k.x, 0.8, k.z)); } return true; });
+      c.later(() => { if (!h.on) { typing = false; return; } typing = false; screen(c, r.name.replace(/^the /, '').replace(/^./, ch => ch.toUpperCase()), COMPUTER[r.id]).then(() => { if (h.on) h.leave('done'); }); }, 2.2);
+    },
+  });
+  // ---- the laundry: fold what's on the tables, dig through the carts
+  spot({
+    id: 'prison.fold', radius: 1.3,
+    where: () => { const o = []; for (const tz of [-81, -75]) for (let i = 0; i < 5; i++) o.push({ x: -67.6 + i * 2.2, z: tz, y: 0.98, yaw: 0, floorY: 0, rec: { tz } }); return o; },
+    label: 'Fold the laundry', sub: c => (c.state.n || 0) ? `${c.state.n} folded` : 'jumpsuits, still warm',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const st = c.state, side = c.S.pos.z > c.rec.tz ? 1 : -1, yaw = side > 0 ? Math.PI : 0;
+      st.busy = true;
+      const h = c.pose('lean', { at: { x: c.spot.x, z: c.rec.tz + side * 0.55, y: 0.98, yaw, floorY: 0 }, pivot: { x: c.spot.x, z: c.rec.tz + side * 1.05 }, stand: S0(c), bend: 0.3, onLeave: () => { st.busy = false; } }); if (!h) { st.busy = false; return; }
+      const p = V(c.spot.x, 1.0, c.rec.tz + side * 0.3), lf = leftOf(yaw);
+      // grab two corners, shake it out, fold in half, fold again, smooth it down
+      const steps = [[0.35, 0.18, 1.0], [0.25, 0.2, 1.25], [0.12, 0.08, 1.05], [0.06, 0.05, 1.03], [0.0, 0.0, 1.01]];
+      steps.forEach(([w, f, y], i) => c.later(() => { if (!h.on) return; for (const sd of [1, -1]) c.hands(sd, { x: p.x + lf.x * w * sd + Math.sin(yaw) * -f, y, z: p.z + lf.z * w * sd + Math.cos(yaw) * -f }, { inT: 0.25, hold: 0.25, out: 0.3, curl: 0.8 }); if (i === 1) c.sound('r/rummage', p, { n: 29, gain: 0.25, rate: 1.3, ref: 1.2 }); }, 0.45 + i * 0.5));
+      c.later(() => { if (!h.on) return; st.n = (st.n || 0) + 1; c.toast(st.n === 1 ? 'Folded. Sleeves in, half, half again — the trusty way.' : st.n === 5 ? 'Five folded. The laundry trusty would hire you.' : `${st.n} folded`, 'grey'); h.leave('done'); }, 3.2);
+    },
+  });
+  spot({
+    id: 'prison.cart', radius: 1.3,
+    where: CARTS.map(([x, z]) => ({ x, z, y: 1.1, yaw: 0, floorY: 0 })),
+    label: c => c.state.searched ? 'Laundry cart' : 'Dig through the laundry cart', sub: c => c.state.searched ? 'nothing but laundry' : 'people leave things in their pockets',
+    canUse: (G, P, c) => c.state.searched ? 'Just dirty laundry now.' : true,
+    use(c) {
+      const yaw = yawTo(c.S.pos.x, c.S.pos.z, c.spot.x, c.spot.z);
+      const h = c.pose('lean', { at: { x: c.spot.x, z: c.spot.z, y: 0.9, yaw, floorY: 0 }, back: 0.75, stand: S0(c), bend: 0.45 }); if (!h) return;
+      const p = V(c.spot.x, 0.75, c.spot.z);
+      c.tick((() => { let t = 0; return dt => { t += dt; if (!h.on || t > 1.8) return false; if (t > 0.4) for (const sd of [1, -1]) c.hands(sd, out => (out.set(p.x + Math.sin(t * 7 + sd) * 0.12, p.y + Math.cos(t * 9 * sd) * 0.05, p.z + Math.cos(t * 6) * 0.1), true), { inT: 0.15, hold: 0.06, out: 0.3, curl: 0.6 }); return true; }; })());
+      c.later(() => c.sound('r/rummage', p, { n: 29, gain: 0.5, ref: 1.5 }), 0.45);
+      c.later(() => {
+        c.state.searched = true;
+        let tot = FINDS.reduce((s, f) => s + f[1], 0), r = Math.random() * tot, got = null;
+        for (const [id, w] of FINDS) { r -= w; if (r <= 0) { got = id; break; } }
+        if (got === 'zlux') { const amt = 5 + Math.floor(Math.random() * 4) * 5; c.addItem('zlux', amt); c.toast(`Folded bills in a jumpsuit pocket (+${amt} zLux)`, 'good'); }
+        else if (!got || got === 'cigs') c.toast(pick(['Jumpsuits. Socks. A sock with no friend.', 'Towels, sheets, nothing in the pockets.', 'A letter, soaked through. The ink\'s all run.']), 'grey');
+        else { c.addItem(got, 1); c.toast(`In a pocket in the cart: ${{ bandage: 'a clean towel — it tears into a bandage', battery: 'a battery', pills: 'a twist of painkillers', chips: 'a bag of chips', soda: 'a can of soda', bar: 'an energy bar' }[got] || got}`, 'good'); }
+        if (h.on) h.leave('done');
+      }, 1.9);
+    },
+    reset(I) { I.state.searched = false; },
+  });
+  // ---- machines you switch on and walk away from: the sump pumps, the dishwasher, the fryers
+  const MACH = [
+    ...[-85, -81.5].map(pz => ({ x: -77.45, z: pz, y: 1.0, yaw: -Math.PI / 2, rec: { kind: 'pump', name: 'the sump pump', snd: 'act/p_washer', rate: 0.55, gain: 0.9, noise: 16, dur: 40 } })),
+    { x: -41.25, z: -86.1, y: 0.85, yaw: -Math.PI / 2, rec: { kind: 'dish', name: 'the dishwasher', snd: 'act/p_washer', rate: 1.25, gain: 0.7, noise: 10, dur: 35 } },
+    ...[-29.05, -28.15].map(fx => ({ x: fx, z: -89.0, y: 0.95, yaw: Math.PI, rec: { kind: 'fryer', name: 'the fryer', snd: 'act/mp_fry', rate: 1, gain: 0.6, noise: 5, dur: 45 } })),
+  ];
+  spot({
+    id: 'prison.machine', radius: 1.4,
+    where: MACH.map(m => ({ ...m, floorY: 0 })),
+    label: c => (c.state.run ? 'Switch off ' : 'Switch on ') + c.rec.name, sub: c => c.state.run ? `running · ${Math.ceil(c.state.run.dur - c.state.run.t)} s` : !powered(c) ? 'no power' : c.rec.kind === 'fryer' ? 'hot oil — it spits' : 'loud — the dead come to the noise',
+    canUse: (G, P, c) => !c.state.run && !powered(c) ? 'Dead. No power.' : true,
+    use(c) {
+      const st = c.state, r = c.rec, p = V(c.at.x, c.at.y, c.at.z);
+      c.face(); press(c, p);
+      if (st.run) { stopMachine2(st); c.later(() => c.sound('r/metal_hit', p, { n: 5, gain: 0.1, rate: 1.6, ref: 1.5 }), 0.3); return; }
+      c.later(() => {
+        st.snd = c.sound(r.snd, p, { loop: true, gain: r.gain, rate: r.rate, ref: 3, vary: 0 }); st.run = { t: 0, dur: r.dur }; c.noise(p, r.noise);
+        if (r.kind === 'fryer') c.think('The oil starts to crackle. Nothing to fry — but it sure smells like the chow hall.', 3);
+        else if (r.kind === 'pump') c.think('The pump coughs, then roars. You can feel it in your teeth.', 3);
+        let nt = 0;
+        c.tick(dt => { const R2 = st.run; if (!R2) return false; R2.t += dt; nt += dt; if (nt > 4) { nt = 0; c.noise(p, r.noise); } if (r.kind === 'fryer' && Math.random() < dt * 2) puff(V(p.x, p.y + 0.05, p.z - 0.15), V(0, 0.25, 0), { n: 1, col: 0xdddddd, life: 2, s0: 0.1, s1: 0.5, a: 0.25, rise: 0.15 }); if (r.kind === 'dish' && Math.random() < dt * 0.6) puff(V(p.x, p.y + 0.1, p.z), V(0.1, 0.3, 0), { n: 1, life: 1.8, s0: 0.1, s1: 0.5, a: 0.25, rise: 0.2 }); if (R2.t >= R2.dur) { stopMachine2(st); return false; } return true; });
+      }, 0.35);
+    },
+    reset(I) { stopMachine2(I.state); },
+  });
+  // ---- the steam kettles: stir (and on a calm day, a ladle of grits)
+  spot({
+    id: 'prison.kettle', radius: 1.4,
+    where: [-23.5, -21].map(px => ({ x: px, z: -88.1, y: 1.0, yaw: Math.PI, floorY: 0, rec: { px, pz: -88.65 } })),
+    label: 'Stir the steam kettle', sub: c => c.G.phase !== 'outbreak' && !c.state.ate ? 'grits — still warm' : 'the paddle\'s still in it',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const st = c.state, r = c.rec; st.busy = true;
+      const h = c.pose('lean', { stand: S0(c), back: 0.55, bend: 0.25, onLeave: () => { st.busy = false; } }); if (!h) { st.busy = false; return; }
+      const ctr = V(r.px, 1.02, r.pz); let t = 0;
+      c.tick(dt => { if (!h.on) return false; t += dt; if (t > 0.4 && t < 3.6) { const a = t * 4; c.hands(0, out => (out.set(ctr.x + Math.cos(a) * 0.22, 1.12, ctr.z + Math.sin(a) * 0.22), true), { inT: 0.25, hold: 0.06, out: 0.3, curl: 0.9 }); if (Math.random() < dt * 3) puff(V(ctr.x + rnd(-0.3, 0.3), 1.05, ctr.z + rnd(-0.3, 0.3)), V(0, 0.4, 0), { n: 1, life: 2.2, s0: 0.15, s1: 0.8, a: 0.22, rise: 0.25 }); } return t < 3.8; });
+      c.later(() => c.sound('act/j_slosh', ctr, { gain: 0.5, ref: 1.5 }), 0.5); c.later(() => c.sound('act/j_slosh', ctr, { gain: 0.4, rate: 0.9, ref: 1.5 }), 2.0);
+      c.later(() => {
+        if (!h.on) return;
+        if (c.G.phase !== 'outbreak' && !st.ate) { st.ate = true; c.anim('Consume', { up: true }); c.G.food = clamp((c.G.food ?? 50) + 12, 0, 100); c.toast('A ladle of grits, straight off the paddle. (+food)', 'good'); }
+        else c.think(c.G.phase === 'outbreak' ? 'Cold grits, set like cement. The paddle stands up in it.' : 'Stirred. Somebody\'s got to.', 3);
+        h.leave('done');
+      }, 3.9);
+    },
+    reset(I) { I.state.ate = false; I.state.busy = false; },
+  });
+  // ---- the shop: grind a shiv at any vise; run the lathe and the drill press; read the tool boards
+  spot({
+    id: 'prison.vise', radius: 1.3,
+    where: BENCHES_W.map(([wx, wz]) => ({ x: wx + 0.9, z: wz + 0.25, y: 1.0, yaw: Math.PI, floorY: 0 })),
+    label: c => c.state.made ? 'Work at the vise' : 'Grind a shiv in the vise', sub: c => c.state.made ? 'nothing left to grind' : 'scrap steel and a file — a blade',
+    canUse: (G, P, c) => c.state.busy ? false : true,
+    use(c) {
+      const st = c.state; st.busy = true;
+      const h = c.pose('lean', { stand: S0(c), back: 0.55, bend: 0.28, onLeave: () => { st.busy = false; } }); if (!h) { st.busy = false; return; }
+      const p = V(c.at.x, 1.08, c.at.z), lf = leftOf(Math.PI); let t = 0, nx = 0;
+      c.hands(-1, { x: p.x + lf.x * 0.12, y: 1.06, z: p.z + 0.05 }, { inT: 0.3, hold: Infinity, curl: 0.9 });
+      const dur = st.made ? 1.6 : 4.2;
+      c.tick(dt => { if (!h.on) return false; t += dt; if (t > 0.4 && t < dur) { const k = Math.sin(t * 7); c.hands(1, out => (out.set(p.x - lf.x * (0.05 + k * 0.12), 1.12 + k * 0.01, p.z + 0.06), true), { inT: 0.2, hold: 0.06, out: 0.3, curl: 0.9 }); nx -= dt; if (nx <= 0) { nx = 0.55; c.sound('act/m_scrape', p, { n: 6, gain: 0.35, rate: 1.5, ref: 1.5 }); if (Math.random() < 0.5 && window.ZA && ZA.fx && ZA.fx.sparks) ZA.fx.sparks(p, 3); } } return t < dur + 0.2; });
+      c.later(() => {
+        if (!h.on) return;
+        if (!st.made) { st.made = true; c.addItem('knife', 1); c.toast('A shiv: scrap steel, filed to a point, tape for a grip. (+knife)', 'good'); c.noise(p, 4); }
+        else c.think('Tightened. Loosened. Nothing else in here worth sharpening.', 2.5);
+        h.leave('done');
+      }, dur + 0.1);
+    },
+    reset(I) { I.state.made = false; I.state.busy = false; },
+  });
+  spot({
+    id: 'prison.lathe', radius: 1.4,
+    where: [{ x: 56.0, z: -68.75, y: 1.3, yaw: Math.PI, floorY: 0, rec: { name: 'the lathe', rate: 1.7, sparks: false } }, { x: 59.75, z: -68.95, y: 1.2, yaw: Math.PI, floorY: 0, rec: { name: 'the drill press', rate: 2.1, sparks: true } }],
+    label: c => 'Run ' + c.rec.name, sub: c => powered(c) ? 'loud — the dead come to the noise' : 'no power',
+    canUse: (G, P, c) => c.state.busy ? false : !powered(c) ? 'Dead. No power.' : true,
+    use(c) {
+      const st = c.state, r = c.rec, p = V(c.at.x, c.at.y, c.at.z); st.busy = true;
+      const h = c.pose('stand', { stand: S0(c), back: 0.55, onLeave: () => { st.busy = false; if (st.snd) st.snd.stop(0.4); } }); if (!h) { st.busy = false; return; }
+      press(c, V(p.x + 0.35, p.y - 0.1, p.z + 0.2));
+      c.later(() => { st.snd = c.sound('act/p_washer', p, { loop: true, gain: 0.7, rate: r.rate, ref: 3, vary: 0 }); c.noise(p, 15); }, 0.35);
+      let t = 0, nx = 0;
+      c.tick(dt => { if (!h.on) return false; t += dt; if (t > 0.8 && t < 5) { const k = Math.sin(t * 2.5); c.hands(0, out => (out.set(p.x + k * 0.04, p.y + (r.sparks ? 0.25 - Math.min(0.2, (t - 0.8) * 0.06) : 0), p.z + 0.12), true), { inT: 0.3, hold: 0.06, out: 0.3, curl: 0.8 }); nx -= dt; if (nx <= 0) { nx = 0.7; c.sound('act/m_scrape', p, { n: 6, gain: 0.45, rate: r.sparks ? 1.8 : 1.2, ref: 2 }); if (window.ZA && ZA.fx && ZA.fx.sparks) ZA.fx.sparks(V(p.x, p.y - (r.sparks ? 0.1 : 0), p.z), 5); c.noise(p, 15); } } return t < 5.4; });
+      c.later(() => { if (!h.on) return; if (st.snd) st.snd.stop(0.6); st.snd = null; c.toast(r.sparks ? 'Three clean holes in a steel plate. Shop teacher would be proud.' : 'A bar of steel turned smooth and shiny. Useless — but nice.', 'grey'); h.leave('done'); }, 5.5);
+    },
+    reset(I) { if (I.state.snd) I.state.snd.stop(0.1); I.state.busy = false; },
+  });
+  spot({
+    id: 'prison.tools', radius: 2.2,
+    where: [{ x: 66, z: -66.3, y: 2.0, yaw: 0, floorY: 0, rec: { crib: false } }, { x: 74.65, z: -88.95, y: 1.3, yaw: Math.PI, floorY: 0, rec: { crib: true } }],
+    label: 'Look over the tool board', sub: 'a shadow board: every tool has its outline',
+    use(c) { c.face(); c.anim('Interact', { up: true }); c.later(() => c.sound('r/keys', c.at, { n: 7, gain: 0.25, ref: 1.5 }), 0.3); c.think(c.rec.crib ? 'Every hook padlocked. Three outlines are empty: a hammer, a box cutter, a chisel. Somebody signed those out and never came back.' : 'Every tool on a cable, every cable padlocked to the board. Nobody\'s walking out of shop with a wrench.', 4.5); },
+  });
+  // ---- the infirmary's eye chart
+  spot({
+    id: 'prison.eyechart', radius: 3.6,
+    where: [{ x: 20.15, z: -70, y: 1.6, yaw: -Math.PI / 2, floorY: 0 }],
+    label: 'Read the eye chart', sub: 'cover one eye',
+    use(c) {
+      c.face(); c.hands(-1, out => { const B = c.S.B.Head; if (!B) return false; B.getWorldPosition(out); out.x += Math.sin(c.S.yaw) * 0.1 + Math.cos(c.S.yaw) * 0.04; out.z += Math.cos(c.S.yaw) * 0.1 - Math.sin(c.S.yaw) * 0.04; return true; }, { inT: 0.35, hold: 2.6, out: 0.4, curl: 0.2 });
+      const L = ['E.', 'F... P.', 'T, O, Z.', 'L, P, E, D.', 'P... E, C, F, D?', 'The bottom line\'s a grey smudge. Good enough to see them coming.'];
+      L.forEach((l, i) => c.later(() => c.think(l, 1.1), i * 0.6));
+    },
+  });
+  // ---- the lobby: the metal detector, the X-ray belt
+  spot({
+    id: 'prison.detector', radius: 1.6,
+    where: [{ x: 0, z: 88.0, y: 1.3, yaw: 0, floorY: 0 }],
+    label: 'Test the metal detector', sub: c => powered(c) ? (c.touch ? 'or just walk through it' : 'or just walk through it') : 'no power',
+    canUse: (G, P, c) => powered(c) ? true : 'Dead. No power.',
+    use(c) { const sd = c.S.pos.z < 88 ? -1 : 1; c.face(0, 88); c.hands(1, out => (out.set(c.S.pos.x * 0.5, 1.2, 88 + sd * 0.1 + Math.sin(performance.now() / 120) * 0.15), true), { inT: 0.3, hold: 1.0, out: 0.3, curl: 0.9 }); c.later(() => { c.sound('r/keys', V(0, 1.2, 88), { n: 7, gain: 0.4, ref: 1.5 }); }, 0.3); c.later(() => { A.sound('act/sd_beep_long', V(0, 2.2, 88), { gain: 0.8, ref: 5 }); c.noise(c.at, 14); c.think('BEEEP. Yep, it works. So does everybody\'s hearing.', 2.5); }, 0.8); },
+  });
+  spot({
+    id: 'prison.xray', radius: 1.5,
+    where: [{ x: -3.5, z: 89.35, y: 1.08, yaw: 0, floorY: 0 }],
+    label: 'Put your stuff through the X-ray', sub: c => powered(c) ? 'see your own bag the way the guards do' : 'no power',
+    canUse: (G, P, c) => c.state.busy ? false : powered(c) ? true : 'The belt won\'t move. No power.',
+    use(c) {
+      const st = c.state; st.busy = true;
+      const yaw = c.S.pos.z > 89.35 ? Math.PI : 0, h = c.pose('lean', { at: { x: -3.5, z: 89.35, y: 1.08, yaw, floorY: 0 }, back: 0.65, stand: S0(c), bend: 0.25, onLeave: () => { st.busy = false; if (st.snd) st.snd.stop(0.2); } }); if (!h) { st.busy = false; return; }
+      c.hands(0, { x: -3.9, y: 1.12, z: 89.35 }, { inT: 0.35, hold: 0.4, out: 0.3, curl: 0.6 });
+      c.later(() => { st.snd = c.sound('act/p_washer', V(-3.5, 1.0, 89.35), { loop: true, gain: 0.3, rate: 2.4, ref: 2, vary: 0 }); }, 0.5);
+      c.later(() => { if (st.snd) st.snd.stop(0.3); st.snd = null; if (!h.on) return; screen(c, 'X-RAY — Lane 1', xrayText(c.G)).then(() => { if (h.on) h.leave('done'); }); }, 2.2);
+    },
+  });
+  // ---- the visiting booths' phones
+  spot({
+    id: 'prison.vphone', radius: 1.3,
+    where: () => { const o = []; for (let i = 0; i < 5; i++) for (const sd of [-1, 1]) o.push({ x: -14 + sd * 0.36, z: 75.75 + i * 2.8, y: 1.32, yaw: sd < 0 ? Math.PI / 2 : -Math.PI / 2, floorY: 0, rec: { sd, i } }); return o; },
+    label: 'Pick up the visiting phone', sub: c => c.G.phase === 'outbreak' ? 'nobody on the other side of the glass' : 'talk through the glass',
+    use(c) {
+      const ear = out => { const B = c.S.B.Head; if (!B) return false; B.getWorldPosition(out); out.x += Math.cos(c.S.yaw) * 0.09; out.z -= Math.sin(c.S.yaw) * 0.09; out.y -= 0.02; return true; };
+      c.face(); c.hands(-1, c.at, { inT: 0.3, hold: 0.1, out: 0.2, curl: 0.9 });
+      c.later(() => { c.hands(-1, ear, { inT: 0.35, hold: 3.0, out: 0.45, curl: 0.9 }); c.sound('r/metal_hit', c.at, { n: 5, gain: 0.08, rate: 2.2, ref: 1 }); }, 0.35);
+      c.later(() => { c.sound('r/v_murmur', V(c.at.x - c.rec.sd * 1.2, 1.4, c.at.z), { n: 9, gain: c.G.phase === 'outbreak' ? 0.08 : 0.25, rate: 0.9, ref: 1.2 }); c.think(c.G.phase === 'outbreak' ? 'Dead line. Just your own breathing in the earpiece, and the glass.' : 'Just a hum on the line. Visiting hours are Sunday.', 3); }, 0.8);
+      c.later(() => c.sound('r/metal_hit', c.at, { n: 5, gain: 0.1, rate: 2, ref: 1 }), 3.8);
+    },
+  });
+  // ---- the sally-port booth's gate button
+  spot({
+    id: 'prison.sally', radius: 1.4,
+    where: [{ x: 51.9, z: 97.75, y: 1.0, yaw: 0, floorY: 0 }],
+    label: 'Hit the sally-port gate button', sub: 'the big gates on the road',
+    use(c) { press(c, c.at); c.later(() => { c.sound('act/p_buzzer', V(44, 3, 100), { gain: 0.9, ref: 8 }); c.noise(V(44, 0, 100), 30); c.think(powered(c) ? 'BZZT. The gates don\'t budge. Lockdown overrides come from Control — and Control\'s gone quiet.' : 'Nothing. No power, no gates.', 3.5); }, 0.35); },
+  });
+  // ---- every guard tower's radio
+  spot({
+    id: 'prison.tradio', radius: 1.3,
+    where: () => TOWERS.map(T => { const P = frame(T.tx, T.tz, T.yaw), [x, z] = P(0.9, -1.8); return { x, z, y: 1.05, yaw: T.yaw + Math.PI, floorY: TOWER_Y, rec: T }; }),
+    label: 'Call Control on the tower radio', sub: c => `Tower ${c.rec.n}`,
+    use(c) {
+      c.face(); c.hands(-1, out => { const B = c.S.B.Head; if (!B) return false; B.getWorldPosition(out); out.x += Math.sin(c.S.yaw) * 0.12; out.z += Math.cos(c.S.yaw) * 0.12; out.y -= 0.08; return true; }, { inT: 0.35, hold: 3.2, out: 0.4, curl: 0.9 });
+      c.later(() => c.sound('r/v_radio', c.at, { n: 13, gain: 0.35, rate: 0.95, ref: 1.5 }), 0.5);
+      c.later(() => c.think(c.G.phase === 'outbreak' ? `"Control, Tower ${c.rec.n}, come in." ... Static. Then a voice, very far off, and gone.` : `"Tower ${c.rec.n} to Control, radio check." — "Loud and clear, ${c.rec.n}."`, 3.5), 0.9);
+    },
+  });
+  // ---- both rims: jump up and hang on it (the chain net rattles)
+  spot({
+    id: 'prison.rim', radius: 1.7, los: false,
+    where: HOOPS.map(H => ({ x: H.rim.x, z: H.rim.z, y: 2.9, yaw: H.e > 0 ? Math.PI / 2 : -Math.PI / 2, floorY: 0, rec: H })),
+    label: 'Jump and hang on the rim', sub: 'like you just dunked it',
+    canUse: (G) => !M || M.ball.held || M.lift ? false : (G.stam ?? 100) < 15 ? 'Legs are done. Catch your breath.' : true,
+    use(c) { rimHang(c, c.rec); },
+  });
+}
+function stopMachine2(st) { if (!st) return; if (st.snd) st.snd.stop(0.6); st.snd = null; st.run = null; }
+function extinguisher(c) {
+  const st = c.state, r = c.rec, n = fwOf(r.wy), p = V(r.x, r.y + 0.25, r.z);
+  const MATS = [X.MAT.redPaint, X.MAT.black].filter(Boolean);
+  st.busy = true;
+  // (interrupted at any point: it goes back on its bracket)
+  const done = () => { st.busy = false; if (st.held) { st.held.removeFromParent(); st.held = null; } if (st.snd) { st.snd.stop(0.2); st.snd = null; } if (st.hide) { st.hide(); st.hide = null; } };
+  // 1: face the wall, lift it off the bracket (both hands)
+  const h1 = c.pose('stand', { at: { x: p.x, z: p.z, y: 1.0, yaw: r.wy + Math.PI, floorY: 0 }, back: 0.5, stand: S0(c), onLeave: () => done() }); if (!h1) { done(); return; }
+  c.hands(0, p, { inT: 0.35, hold: 0.3, out: 0.3, curl: 0.9 });
+  c.later(() => {
+    if (!h1.on) return;
+    try { st.hide = hideRegion(r.x, r.y + 0.3, r.z, 0.12, 0.32, 0.12, MATS); } catch (e) { console.error(e); }
+    st.held = makeExt(); A.scene.add(st.held);
+    c.sound('r/metal_hit', p, { n: 5, gain: 0.25, rate: 0.8, ref: 1.5 });
+    // 2: turn round into the room, pull the pin, squeeze
+    h1.opt.onLeave = () => { };
+    const back = V(r.x + n.x * 0.55, 0, r.z + n.z * 0.55);
+    const h2 = c.pose('stand', { at: { x: back.x + n.x * 0.4, z: back.z + n.z * 0.4, y: 1.0, yaw: r.wy, floorY: 0 }, pivot: { x: back.x, z: back.z }, stand: { x: back.x, z: back.z }, enter: 0.5, onLeave: () => done(), prompt: () => ({ label: 'Hang it back', sub: (st.charge ?? 3) + ' left', go: () => c.leave('use') }) });
+    if (!h2) { done(); return; }
+    let t = 0;
+    const tmp = V(), fw = V();
+    c.tick(dt => {
+      if (!st.held || !h2.on) return false; t += dt;
+      const S = c.S, B = S.B.RightHand; if (!B) return true;
+      B.getWorldPosition(tmp); fw.set(Math.sin(S.yaw), 0, Math.cos(S.yaw));
+      st.held.position.copy(tmp).addScaledVector(fw, 0.06); st.held.position.y -= 0.32; st.held.rotation.set(0, S.yaw, 0);
+      // hands: the right on the handle, the left steering the hose out front
+      c.hands(1, out => (out.set(back.x + fw.x * 0.28 - Math.cos(S.yaw) * 0.1, 1.0, back.z + fw.z * 0.28 + Math.sin(S.yaw) * 0.1), true), { inT: 0.3, hold: 0.06, out: 0.3, curl: 0.9 });
+      c.hands(-1, out => (out.set(back.x + fw.x * 0.55 + Math.cos(S.yaw) * 0.12, 1.05, back.z + fw.z * 0.55 - Math.sin(S.yaw) * 0.12), true), { inT: 0.3, hold: 0.06, out: 0.3, curl: 0.9 });
+      if (t > 0.7 && t < 3.7) {
+        if (!st.snd) { st.snd = c.sound('act/mp_spray', tmp, { loop: true, gain: 0.7, rate: 0.55, ref: 2, vary: 0 }); c.sound('act/m_hiss', tmp, { n: 3, gain: 0.5, ref: 2 }); c.noise(tmp, 8); }
+        if (Math.random() < dt * 22) puff(V(back.x + fw.x * 0.65, 1.05, back.z + fw.z * 0.65), V(fw.x * 4.5, 0.1, fw.z * 4.5), { n: 2, life: 1.8, s0: 0.15, s1: 1.4, a: 0.55, rise: 0.05 });
+      }
+      if (t >= 3.7 && st.snd) { st.snd.stop(0.3); st.snd = null; st.charge = (st.charge ?? 3) - 1; c.think(st.charge > 0 ? 'Whoosh. That could blind a few of them, at least.' : 'Pfft. Empty.', 2.5); }
+      if (t >= 4.4) {   // 3: hang it back on its bracket
+        c.sound('r/metal_hit', p, { n: 5, gain: 0.2, rate: 0.9, ref: 1.5 });
+        h2.leave('done');   // (onLeave: done() puts it back)
+        return false;
+      }
+      return true;
+    });
+  }, 0.55);
+}
+let EXT_GEO = null;
+function makeExt() {
+  if (!EXT_GEO) EXT_GEO = { body: new THREE.CylinderGeometry(0.075, 0.075, 0.42, 14).translate(0, 0.21, 0), top: new THREE.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.42, 0), head: new THREE.BoxGeometry(0.03, 0.1, 0.03).translate(0, 0.49, 0), lever: new THREE.BoxGeometry(0.03, 0.02, 0.15).translate(0, 0.54, 0.03), red: new THREE.MeshStandardMaterial({ color: 0xb01a14, roughness: 0.4, metalness: 0.2 }), blk: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }) };
+  const g = new THREE.Group(), E2 = EXT_GEO;
+  g.add(new THREE.Mesh(E2.body, E2.red), new THREE.Mesh(E2.top, E2.red), new THREE.Mesh(E2.head, E2.blk), new THREE.Mesh(E2.lever, E2.blk));
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+function rimHang(c, H) {
+  const S = c.S, e = H.e, yaw = e > 0 ? Math.PI / 2 : -Math.PI / 2, fw = fwOf(yaw), lf = leftOf(yaw);
+  const front = V(H.rim.x - e * 0.2, H.rim.y + 0.01, H.rim.z);   // the near edge of the ring (you came at it from the court)
+  const bar = [front.clone().addScaledVector(lf, 0.16), front.clone().addScaledVector(lf, -0.16)];
+  const at = { x: front.x - fw.x * 0.12, z: front.z, y: H.rim.y, yaw, floorY: 0 };
+  let t = 0;
+  const h = c.pose('hang', {
+    at, pivot: { x: front.x - fw.x * 0.2, z: front.z - fw.z * 0.2 }, stand: { x: front.x - fw.x * 0.9, z: front.z - fw.z * 0.9 }, bar, liftH: 0.3, hangY: 0.9, enter: 0.45,
+    prompt: () => ({ label: 'Let go', sub: c.touch ? 'or move' : 'or WASD', go: () => c.leave('use') }),
+    update(dt, hh) { t += dt; if (hh.phase === 'on') { hh.lift = 0.5 + Math.sin(t * 3.2) * 0.25 * Math.max(0, 1 - t * 0.3); c.G.stam = Math.max(0, (c.G.stam ?? 100) - dt * 6); if ((c.G.stam ?? 100) < 5 || t > 8) c.leave('tired'); } },
+    onLeave: () => c.later(() => c.sound('r/bodyfall', c.pos(-2.9), { n: 12, gain: 0.2, rate: 1.3, ref: 1.5 }), 0.35),
+  });
+  if (!h) return;
+  { const B = S.B, a = V(), b2 = V(), c2 = V(); if (B.RightArm && B.RightForeArm && B.RightHand) { B.RightArm.getWorldPosition(a); B.RightForeArm.getWorldPosition(b2); B.RightHand.getWorldPosition(c2); const armL = a.distanceTo(b2) + b2.distanceTo(c2) + 0.06, sh = a.y - (S.gy || 0); h.opt.hangY = clamp(H.rim.y - 0.15 - sh - armL, 0.2, 1.4); } }
+  c.later(() => { c.sound('act/mp_rim', front, { n: 2, gain: 0.6, ref: 2 }); c.sound('act/mp_chain', front, { n: 4, gain: 0.5, ref: 2 }); c.noise(front, 6); }, 0.3);
+  c.later(() => { if (h.on) c.sound('act/mp_chain', front, { n: 4, gain: 0.3, ref: 2 }); }, 1.4);
+}
+const CCTV_ZONES = [['A Block', -84, -45, -56, 35], ['B Block', 56, -45, 84, 35], ['The yard', -40, 4, 40, 62], ['Dining hall', -42, -90, -2, -66], ['Laundry', -82, -90, -52, -66], ['Infirmary', 8, -90, 40, -66], ['Vocational shop', 52, -90, 82, -66], ['Segregation', -13, -50, 13, -38], ['Administration', -22, 74, 22, 94], ['Sally port', 36, 62, 52, 100], ['Staff lot', -60, 112, 32, 152]];
+function cctvText(c) {
+  const zs = zList().filter(u => u.active && u.alive !== false && !u.dead && u.s && u.s.pos), me = c.S.pos;
+  const rows = CCTV_ZONES.map(([n, x0, z0, x1, z1], i) => {
+    const k = zs.filter(u => u.s.pos.x > x0 && u.s.pos.x < x1 && u.s.pos.z > z0 && u.s.pos.z < z1).length, here = me.x > x0 && me.x < x1 && me.z > z0 && me.z < z1;
+    return `CAM ${String(i + 1).padStart(2, '0')}  ${esc(n).padEnd(16, '.')} ${k ? `<span style="color:#ff6a5a">● ${k} moving</span>` : '<span style="color:#6a9a76">clear</span>'}${here ? '  <span style="color:#ffd27a">◀ you</span>' : ''}`;
+  });
+  return `<span style="color:#ff5a4a">● REC</span>  ${hhmm(c.G)}\n\n` + rows.join('\n');
+}
+const NICE = { ammo9: '9mm rounds', shells: 'shotgun shells', rifleAmmo: 'rifle rounds', keycardRed: 'red keycard', keycardBlue: 'blue keycard', keycardGreen: 'green keycard', keycardGold: 'gold keycard', sewerKey: 'a big old key', gascan: 'gas can', medkit: 'first-aid kit' };
+function xrayText(G) {
+  const inv = (G && G.inv) || {}, ids = Object.keys(inv).filter(k => (inv[k] || 0) > 0 && k !== 'zlux');
+  const metal = metalOn(G);
+  if (!ids.length) return 'LANE 1: empty tray.\n\nNothing on the screen but the belt.';
+  return ids.map(id => `${metal.includes(id) ? '<span style="color:#ff9a5a">▣</span>' : '<span style="color:#7fd0ff">▢</span>'} ${esc(NICE[id] || id.replace(/([A-Z])/g, ' $1').toLowerCase())}${inv[id] > 1 ? ' ×' + inv[id] : ''}`).join('\n') + `\n\n${metal.length ? '<span style="color:#ff9a5a">METAL — SECONDARY SEARCH</span>' : 'CLEAR'}`;
+}
+const NOTE_TEXT = {
+  dayroom: ['DAYROOM NOTICES', ['Count times: 6:00 · 11:30 · 16:00 · 21:30 — be standing at your door.', 'Commissary is Tuesday. $85 a week, max.', 'No standing on tables. No passing items between tiers.', 'Phone calls: 15 minutes, collect only.', 'Law library sign-up: see your unit officer.'], 'Control can rack a whole block\'s doors shut from one panel.'],
+  count: ['THE COUNT', ['A Block: 392', 'B Block: 388', 'Segregation: 6', 'Infirmary: 9', 'Last count 06:00 — CLEAR', '11:30 count: (never written in)'], 'Nobody finished the 11:30 count. That\'s when it started.'],
+  gym: ['YARD RULES', ['Weights: two sets, then rotate.', 'Spot each other on the bench.', 'No contact on the court. Fights = 30 days, no yard.', 'When the recall horn sounds, walk to the gate.'], 'Pumped muscles hit harder: lift before a fight.'],
+  laundry: ['LAUNDRY EXCHANGE', ['A Block: Monday & Thursday', 'B Block: Tuesday & Friday', 'Whites separate. NO bleach without the officer.', 'Anything left in a machine is contraband.'], 'The washers are loud. Loud draws them in — or draws them away from you.'],
+  dining: ['MENU — SATURDAY', ['Breakfast: grits, toast, coffee', 'Lunch: chili mac, cornbread, peaches', 'Dinner: turkey loaf, mashed potatoes, green beans', 'Special diets: see the line officer.'], 'A hot tray of chow at a table heals you.'],
+  kitchen: ['KITCHEN — SHARPS', ['Every knife is on a tether and signed out.', 'Sharps count at the end of every shift.', 'Burns: cold water for 10 minutes, then report it.'], 'The prep table drawers still have a knife or two.'],
+};
+const COMPUTER = {
+  seg: 'SEGREGATION UNIT — OBSERVATION LOG\n\n10:48  Cell 4 (Dorsey) banging. Says the man in 3 "won\'t wake up".\n11:02  Cell 3 checked through the slot. Inmate unresponsive.\n       Called medical.\n11:20  Medical not answering.\n11:34  Cell 3 — inmate ON HIS FEET at the door. Not answering.\n       Hands on the slot. Won\'t let go.\n11:41  LOCKDOWN from Control. Holding position.\n11:4_',
+  hale: 'Dr. R. HALE — PATIENT NOTES\n\nPt #0, transfer from County.\n  Fever 104.9. Pupils fixed, but he TRACKS movement.\n  Bit Nurse Ames, 10:52 — right forearm.\n  Restraints applied. Sedation: no effect at 3x dose.\n\nAmes: fever by 11:20.\n\nAnyone bitten is infected. Antibiotics slow the fever.\nThey do not stop it.\n\nRequested CDC 11:05. Line busy. Line busy. Line busy.',
+  crib: 'TOOL CRIB — SIGN-OUT                  SAT\n\nHammer, 16 oz ........ OUT  (#4471)\nBox cutter ........... MISSING\nChisel, 1" ........... OUT  (#3302)\nCrowbar .............. IN   (desk)\nBolt cutters ......... OUT  (Maintenance)\n\n09:10  Count discrepancy reported to Control.\n       Shop closed till it\'s found.',
+  okafor: 'CONTROL 1 — SHIFT LOG   Sgt. D. Okafor\n\n06:00  Morning count clear. 1,184.\n09:30  Transport from County, 3 inmates. One sick.\n10:55  Code blue, Infirmary.\n11:12  Code blue, Infirmary (2nd).\n11:30  No radio from Tower 3.\n11:41  FACILITY LOCKDOWN. Gates sealed.\n\nNote to relief: blue card\'s in my desk. Stair gate\n needs red, blue AND green. Warden\'s upstairs.',
+};

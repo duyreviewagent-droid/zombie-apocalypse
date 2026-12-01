@@ -2204,11 +2204,11 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         Lm(GEO.ubox, YK.board, hx2 - 0.72, 3.25, hz2, Math.PI / 2, 1.2, 0.8, 0.04); Lm(YK.rim, MAT.orange, hx2 - 0.98, 3.0, hz2, 0, 1, 1, 1, 0, 0, false);
         Lm(YK.net, YK.netMat, hx2 - 0.98, 2.99, hz2, 0, 1, 1, 1, 0, 0, false);
         const [px, pz] = P(hx2, hz2); solid(px, pz, 0.09, 0.09, 0, 3.0, 'metal');
-        if (r6() < 0.6) { const [bx, bz] = P(9.6 + r6(), 0.5 + r6() * 2); xadd(YK.ball, YK.ballMat, mat4(bx, 0.15, bz, r6() * 6), false); }
+        if (r6() < 0.6) { const [bx, bz] = P(9.6 + r6(), 0.5 + r6() * 2); r6(); (W.actBalls ||= []).push({ kind: 'ball', x: bx, z: bz }); }   // [all] a real ball (js/act/common.js: pick up, bounce, shoot)
       }
       if (r6() < 0.4) {   // toys on the front lawn: a ball, a plastic trike or a wagon
         const tx = -4 + r6() * 3, tz = 7.4 + r6() * 1.6;
-        Lm(YK.toyBall, YK.toyM[Math.floor(r6() * 3)], tx, 0.11, tz, r6() * 6, 1, 1, 1, 0, 0, false);
+        { const ti = Math.floor(r6() * 3); r6(); const [bx, bz] = P(tx, tz); (W.actBalls ||= []).push({ kind: 'toy', x: bx, z: bz, ci: ti }); }   // [all] a real rubber ball (js/act/common.js)
         if (r6() < 0.6) { const kx = tx - 1.2 - r6(), kz = tz + (r6() - 0.5) * 1.2, ry = r6() * 6, tip = r6() < 0.35;
           Lm(YK.trike, YK.toyM[Math.floor(r6() * 3)], kx, tip ? 0.17 : 0, kz, ry, 1, 1, 1, 0, tip ? Math.PI / 2 * 0.95 : 0); }
       }
@@ -2587,7 +2587,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       for (let k = 0; k < 3; k++) AB(pick(['bookC', 'magazine', 'cream']), -3.9 + r8() * 0.05, 0.155 + k * 0.012, 2.75, r8() * 0.4, 0.22, 0.011, 0.28);
       if (r8() < 0.6 && !LOWH) for (const o of [-0.06, 0.06]) AG('shoe', 'knitG', IK.shoe, -4.75 + o, 0.035, 1.25, -1.4 + (r8() - 0.5) * 0.4, 0.95, 0, 0, false);
       // -- a toy or two left out on the rug (a house with kids) --
-      if (r8() < 0.45 && !LOWH) { AG('ball', pick(cols), IK.ball, -2.1 + r8() * 0.6, 0.15, 3.6 + r8() * 0.8, r8() * 6);
+      if (r8() < 0.45 && !LOWH) { { pick(cols); const lx = -2.1 + r8() * 0.6, lz = 3.6 + r8() * 0.8; r8(); const [bx, bz] = P(lx, lz); (W.actBalls ||= []).push({ kind: 'toy', x: bx, z: bz, ci: 1, inside: true }); }   // [all] a real ball (js/act/common.js)
         for (let k = 0; k < 4; k++) AB(pick(cols), -2.6 + r8() * 0.7, 0.07, 3.2 + r8() * 0.6, r8() * 6, 0.06, 0.06, 0.06); }
       // -- frames on the bookshelf and the TV cabinet; a canvas over the TV; a plant --
       frame(pick(['photo1', 'photo2', 'photo3']), -5.35, 1.9, 4.75, Math.PI, 0.16, 0.2); frame(pick(['photo1', 'photo2', 'photo3']), -4.85, 1.9, 4.72, Math.PI - 0.25, 0.13, 0.17, MAT.black);
@@ -4352,7 +4352,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     paint(...P(-6, -5), 2.2, 'dirt', 0.3);   // worn round the sandbox
     // [fix100] kids' clutter left behind: a bucket and spade in the sand, a ball by the swings
     pm(Y.bucket, Y.toyM[1], -5.5, 0.25, -4.6, 0.4); pm(Y.spade, Y.toyM[2], -5.2, 0.27, -4.9, 1.1, 1, 1, 1, 0, Math.PI / 2 - 0.08, false);
-    pm(Y.bucket, Y.toyM[0], -6.6, 0.33, -5.4, 0, 1, 1, 1, 1.4, 0, false); pm(Y.toyBall, Y.toyM[0], -0.6, 0.14, 3.3);
+    pm(Y.bucket, Y.toyM[0], -6.6, 0.33, -5.4, 0, 1, 1, 1, 1.4, 0, false); { const [bx, bz] = P(-0.6, 3.3); (W.actBalls ||= []).push({ kind: 'toy', x: bx, z: bz, ci: 0 }); }   // [all] a real ball (js/act/common.js)
     // [fix100] dirt paths worn through the grass: in from the gap in the fence, out to the benches and the slide
     for (const [ax, az, bx2, bz2] of [[0, 10.4, -0.5, 2.2], [-0.4, 6, -6, 5.2], [-0.4, 6, 4, 5.2], [-0.2, 3.6, 5, 1.0], [-2.2, 2.2, -5.2, -3.3]]) {
       const n = Math.ceil(Math.hypot(bx2 - ax, bz2 - az) / 0.7);

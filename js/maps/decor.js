@@ -429,11 +429,12 @@ export function decor(K) {
   };
   // ---- placing atlas pieces ----
   // a box whose faces each show an atlas cell (faces: { pz, nz, px, nx, top, bot, side, all }); local +z = front
-  D.abox = (A, faces, x, y0, z, hx, y1, hz, yaw = 0, shadow = true) => K.xadd(boxGeo(A, faces, geoCache), A.mat, K.mat4(x, y0, z, yaw, hx * 2, y1 - y0, hz * 2), shadow);
+  const AR = (cell, how, x, y0, z, yaw, hx, y1, hz) => { if (cell && K.W) (K.W.actRec ||= []).push({ cell, how, x, y0, z, yaw, hx, y1, hz }); };   // [all] what each designed piece is, for js/act/common.js (every oven, locker, screen... usable)
+  D.abox = (A, faces, x, y0, z, hx, y1, hz, yaw = 0, shadow = true) => (AR(faces.pz, 'box', x, y0, z, yaw, hx, y1, hz), faces.nz && faces.nz !== faces.pz && AR(faces.nz, 'boxN', x, y0, z, yaw + Math.PI, hx, y1, hz), K.xadd(boxGeo(A, faces, geoCache), A.mat, K.mat4(x, y0, z, yaw, hx * 2, y1 - y0, hz * 2), shadow));   // [all]
   // a flat panel facing local +z, centred at (x, yc, z)
-  D.face = (A, cell, x, yc, z, yaw, w, h, shadow = false) => K.xadd(planeGeo(A, cell, geoCache), A.mat, K.mat4(x, yc, z, yaw, w, h, 1), shadow);
+  D.face = (A, cell, x, yc, z, yaw, w, h, shadow = false) => (AR(cell, 'face', x, yc - h / 2, z, yaw, w / 2, yc + h / 2, 0), K.xadd(planeGeo(A, cell, geoCache), A.mat, K.mat4(x, yc, z, yaw, w, h, 1), shadow));   // [all]
   // a flat panel lying on a top surface at height y (its "up" in the texture points along local −z: the back)
-  D.top = (A, cell, x, y, z, yaw, w, d) => K.xadd(planeGeo(A, cell, geoCache), A.mat, K.mat4(x, y, z, yaw, w, d, 1, -Math.PI / 2, 0), false);
+  D.top = (A, cell, x, y, z, yaw, w, d) => (AR(cell, 'top', x, y, z, yaw, w / 2, y, d / 2), K.xadd(planeGeo(A, cell, geoCache), A.mat, K.mat4(x, y, z, yaw, w, d, 1, -Math.PI / 2, 0), false));   // [all]
   // chrome bits
   D.bar = (x, y, z, yaw, len, vertical = false, r = 0.011) => K.xadd(vertical ? GG.cylY : GG.cylX, M.chrome, vertical ? K.mat4(x, y - len / 2, z, yaw, r, len, r) : K.mat4(x, y, z, yaw, len, r, r), false);
   D.knobs = (P, yaw, lz, y, xs, mat = M.black) => { for (const lx of xs) { const [kx, kz] = P(lx, lz); K.xadd(GG.knob, mat, K.mat4(kx, y, kz, yaw), false); } };

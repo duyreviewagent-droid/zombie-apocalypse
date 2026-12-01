@@ -704,6 +704,636 @@ export default function setup(A) {
     use(c) { const r = c.rec; hopOver(c, r.wx + r.nx * 0.85, r.wz + r.nz * 0.85, D().pool.H + 0.06); },
   });
 
+  // ================================================================================================ [all] EVERYTHING ELSE IN ARROYO SECO
+  // The rule: if you'd expect to use it, you can — and every one of a kind works the same. Every teapot, lantern,
+  // courtyard water jar, bread oven (tannur), kitchen jar shelf, rooftop tank, satellite dish and washing line in all the
+  // adobe houses; every stall's goods, sacks and hanging rugs; the gas pumps, the garage's tyres
+  // and drums; the airstrip's windsock, fuel drums and the old crop-duster; the water tower's
+  // tank; the road signs; the chapel's pews and altar; the clinic beds; the grove's crops and the date palms.
+  // Found ONCE per build (one pass over the instanced props + the houses' own records), never scanned per frame.
+  // Things that are instanced glow through an invisible twin that only shows while the chooser lights it (no circles).
+
+  // ---- [all] the seats and beds the village never recorded (the generic sit / sleep / microwave in common.js use them)
+  A.onBuild('desert', K => {
+    const W = K.W; if (!W.furnRec) return;
+    const HS = W.houses || [], hN = n => HS.find(h => h.name === n) || null;
+    const rec = (kind, x, z, y, yaw, o = {}) => { if (!(W.furn || []).some(r => r.kind === kind && Math.hypot(r.x - x, r.z - z) < 0.4)) W.furnRec(kind, x, z, y, yaw, o); };
+    const chapel = hN('the chapel'), cafe = hN('Café Oasis'), clinic = hN('the clinic'), kiosk = hN('gas station kiosk');
+    // the chapel pews: two places on each, facing the altar (north); the backs are on their south side
+    for (let r2 = 0; r2 < 5; r2++) for (const sx of [-1, 1]) for (const o of [-0.95, 0.95]) rec('bench', -6 + sx * 2.9 + o, -30 + 2.8 - r2 * 1.25, 0.47, PI, { house: chapel, name: 'the pew' });
+    // the four stone benches round the square (they face into it)
+    for (const [x, z] of [[-8, 6.5], [0, 6.5], [-8, -16.2], [0, -16.2]]) for (const o of [-0.45, 0.45]) rec('bench', x + o, z, 0.45, z > 0 ? PI : 0, { name: 'the stone bench' });
+    // the café terrace stools, either side of the three brass tables
+    for (const z of [-14.5, -11, -8.5]) for (const s of [-1, 1]) rec('stool', 12.5 + s * 0.7, z, 0.45, s < 0 ? PI / 2 : -PI / 2, { house: cafe, name: 'the café stool' });
+    // the two clinic beds (the pillow at the east end)
+    for (const sx of [-1, 1]) rec('bed', -73 + sx * 3, 13.6, 0.66, PI / 2, { house: clinic, w: 0.9, l: 2.0, name: 'the clinic bed' });
+    // the gas station kiosk's microwave on the counter (hot snacks for the drivers)
+    rec('microwave', 55.0, 13.5, 1.1, PI, { house: kiosk });
+    // Father Tomás's cushion up in the belfry
+    rec('seat', 3.4, -32.6, 0.14, 0.3, { floorY: 16, name: 'Father Tomás\'s cushion' });
+    // a group for the glow twins
+    const d = W.actDesert; if (d) { d.allG = new THREE.Group(); d.allG.name = 'desertAll'; K.level.add(d.allG); }
+  });
+
+  // ---- [all] the one-time scan: instanced props by material, the adobe houses' frames
+  const ZM = new THREE.Matrix4().makeScale(0, 0, 0), m4 = new THREE.Matrix4(), pq = new THREE.Quaternion(), ps = V(), pp = V();
+  const WANT = /^d_(brass|copper|clay|clayDark|lanternOn|jerry[RWB]|whiteMetal|beam|fruit3)$/;
+  function scanOf(W) {
+    const d = W && W.actDesert; if (!d) return null; if (d.scan) return d.scan;
+    const names = new Map(); for (const [k, m] of Object.entries(W.kit ? W.kit.MAT : {})) names.set(m, k);
+    const by = {}, root = (W.kit && W.kit.level) || A.scene;
+    const visit = o => {
+      if (!o.isInstancedMesh) return;
+      const n = names.get(o.material); if (!n || !WANT.test(n)) return;
+      if (n === 'd_lanternOn' && o.geometry.type === 'BoxGeometry') return;   // (the road posts' reflectors)
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m4); m4.decompose(pp, pq, ps); if (ps.x < 1e-4) continue;
+        if (n === 'd_beam' && (Math.abs(ps.y - 1.65) > 0.02 || pp.y < 2)) continue;   // (only the washing-line poles on the roofs)
+        if (n === 'd_fruit3' && o.geometry.type !== 'SphereGeometry') continue;
+        (by[n] ||= []).push({ im: o, i, x: pp.x, y: pp.y, z: pp.z, sx: ps.x, sy: ps.y, m: m4.clone(), geo: o.geometry.type, gid: o.geometry.uuid, hidden: false });
+      }
+    };
+    (A.scene || root).traverse(visit);
+    // the adobe houses: their frame (P: local → world), the stair side ss, sizes, from the bed the village recorded
+    const houses = [];
+    for (const r of (W.furn || [])) {
+      const H = r.house; if (r.kind !== 'bed' || !H || !H.desert || houses.some(h => h.H === H)) continue;
+      const c = Math.cos(H.yaw), s = Math.sin(H.yaw), P = (lx, lz) => [H.x + lx * c + lz * s, H.z - lx * s + lz * c];
+      const L = (x, z) => { const dx = x - H.x, dz = z - H.z; return [dx * c - dz * s, dx * s + dz * c]; };
+      const w = H.hw * 2, dd = H.hd * 2, ss = L(r.x, r.z)[0] > 0 ? -1 : 1, yd = H.court ? 2 * (L(H.court[0], H.court[1])[1] - dd / 2) : 0;
+      houses.push({ H, P, L, w, d: dd, ss, yd, yaw: H.yaw });
+    }
+    d.scan = { by, houses, all: (...ns) => ns.flatMap(n => by[n] || []) };
+    return d.scan;
+  }
+  const hideInst = r => { if (!r || r.hidden) return; r.hidden = true; r.im.setMatrixAt(r.i, ZM); r.im.instanceMatrix.needsUpdate = true; };
+  const showInst = r => { if (!r || !r.hidden) return; r.hidden = false; r.im.setMatrixAt(r.i, r.m); r.im.instanceMatrix.needsUpdate = true; };
+  // the glow twin: invisible until the chooser swaps its material for its own glowing copy (then it shows, a hair bigger)
+  const HULL = new THREE.MeshStandardMaterial({ color: 0xffe6b0, emissive: 0x2a1a00, roughness: 0.6, transparent: true, opacity: 0.2, depthWrite: false });
+  const HULLG = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 16) };
+  function twin(d, geo, mat, matrix, grow = 1.04) {
+    if (!d || !d.allG) return null;
+    const o = new THREE.Mesh(geo, mat); matrix.decompose(o.position, o.quaternion, o.scale); o.scale.multiplyScalar(grow);
+    let cur = mat; Object.defineProperty(o, 'material', { get: () => cur, set: v => { cur = v; o.visible = v !== mat; }, configurable: true });
+    o.visible = false; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 3; d.allG.add(o); return o;
+  }
+  const twinOf = (d, r) => twin(d, r.im.geometry, r.im.material, r.m, 1.05);
+  const hull = (d, kind, x, y, z, sx, sy, sz, ry = 0) => twin(d, HULLG[kind], HULL, new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, ry), V(sx, sy, sz)), 1);
+  // groups of instances within r of each other (a row of jars on a shelf, a fruit pile) → one record each
+  function clusters(list, r = 0.8) {
+    const out = [];
+    for (const it of list) { const g = out.find(g => Math.hypot(g.x - it.x, g.z - it.z) < r && Math.abs(g.y - it.y) < 0.6); if (g) { g.items.push(it); const n = g.items.length; g.x += (it.x - g.x) / n; g.z += (it.z - g.z) / n; g.y += (it.y - g.y) / n; } else out.push({ x: it.x, y: it.y, z: it.z, items: [it] }); }
+    return out;
+  }
+  const gY = (W, x, z) => (W.groundY ? W.groundY(x, z) : 0) || 0;
+
+  // ---- [all] doing it: step up to the thing, facing it; a held copy of an instanced prop that the hand really carries
+  function stepUp(c, name = 'stand', o = {}) {
+    const S = c.S, x = c.spot.x, z = c.spot.z, yaw = Math.atan2(x - S.pos.x, z - S.pos.z);
+    return c.pose(name, { at: { x, z, y: c.spot.y, yaw, floorY: c.spot.floorY }, back: o.back ?? 0.6, stand: { x: S.pos.x, z: S.pos.z }, ...o });
+  }
+  const bye = (c, s) => c.later(() => { if (c.posed()) c.leave(); }, s);
+  // carry(c, r, path(k, out) → world position of the prop at 0..1 (and out.tilt), dur, side): hides the instance, shows a
+  // real mesh copy that follows the path, the hand on it; back in place (or gone: keep) at the end
+  function carry(c, r, path, dur, o = {}) {
+    const side = o.side ?? 1, m = new THREE.Mesh(r.im.geometry, r.im.material); r.m.decompose(m.position, m.quaternion, m.scale);
+    const q0 = m.quaternion.clone(), p0 = m.position.clone(); m.castShadow = true; c.scene.add(m); hideInst(r);
+    const out = V(); let t = 0; out.tilt = 0;
+    c.hands(side, o2 => (o2.set(m.position.x, m.position.y + (o.grip ?? 0.1), m.position.z), true), { inT: 0.3, hold: Infinity, curl: o.curl ?? 0.9 });
+    c.tick(dt => {
+      t += dt; const k = clamp(t / dur, 0, 1); out.copy(p0); out.tilt = 0; path(k, out, p0);
+      m.position.copy(out); m.quaternion.copy(q0); if (out.tilt) { axes(o.yaw ?? c.S.yaw); m.quaternion.premultiply(q2.setFromAxisAngle(lf, out.tilt)); }
+      if (k >= 1 || !c.posed()) { c.scene.remove(m); c.hands(side, null); if (!o.keep) showInst(r); return false; }
+      return true;
+    });
+    return m;
+  }
+  const phase = (k, a, b) => ease((k - a) / (b - a));   // 0..1 between a and b
+  const calm = G => G.phase === 'calm';
+  const VV = (x, y, z) => V(x, y, z);
+
+  function S0(W) { return scanOf(W); }
+  // ================================================================================================ [all] TEA (every teapot)
+  // Lift the pot high and pour a long thin stream into the glass, the way it's done — sweet mint tea, twice a pot.
+  A.registerSpot({
+    id: 'desert.tea', map: 'desert', radius: 1.35,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return clusters(sc.all('d_brass', 'd_copper'), 0.9).map(g => { const r = g.items[Math.floor(g.items.length / 2)], low = r.y < 0.5;
+        return { x: r.x, z: r.z, y: r.y + 0.12, yaw: 0, floorY: 0, obj: twinOf(d, r), rec: { r, low, kitchen: r.im.material === W.kit.MAT.d_copper, cafe: r.x > 11 && r.x < 23 && r.z < -7 && r.z > -16 } }; }); },
+    label: c => c.rec.kitchen ? 'Pour a glass from the copper teapot' : 'Pour a glass of mint tea',
+    sub: c => (c.state.n || 0) >= 2 ? 'the pot is empty' : calm(c.G) ? 'sweet, strong, a long thin pour' : 'cold now, but sweet — it\'ll keep you going',
+    canUse: (G, P, c) => c.state.busy ? false : (c.state.n || 0) >= 2 ? 'Empty. Just mint leaves at the bottom.' : true,
+    use(c) {
+      const r = c.rec.r, st = c.state; st.busy = true;
+      const low = c.rec.low, h = stepUp(c, low ? 'crouch' : 'lean', { back: low ? 0.55 : 0.6, bend: 0.15, onLeave() { st.busy = false; c.hands(0, null); } });
+      if (!h) { st.busy = false; return; }
+      const yaw = Math.atan2(r.x - c.S.pos.x, r.z - c.S.pos.z); axes(yaw);
+      const gx = r.x - fw.x * 0.18 - lf.x * 0.22, gz = r.z - fw.z * 0.18 - lf.z * 0.22, gy = r.y + 0.02;   // the glass, in the other hand by the pot
+      c.later(() => {
+        c.hands(-1, { x: gx, y: gy + 0.05, z: gz }, { inT: 0.4, hold: 2.6, out: 0.4, curl: 0.7 });
+        carry(c, r, (k, o, p0) => { const up = phase(k, 0.05, 0.3) - phase(k, 0.78, 0.97); o.x = lerp(p0.x, gx + lf.x * 0.06, up * 0.7); o.z = lerp(p0.z, gz + lf.z * 0.06, up * 0.7); o.y = p0.y + up * (low ? 0.55 : 0.45); o.tilt = -0.9 * (phase(k, 0.32, 0.42) - phase(k, 0.68, 0.76)); }, 3.4, { yaw });
+        c.later(() => c.sound('act/d_pour', VV(gx, gy + 0.2, gz), { gain: 0.45, rate: 1.5, ref: 1.5 }), 1.15);
+      }, low ? 0.45 : 0.3);
+      c.later(() => { c.anim('Consume', { up: true }); c.later(() => c.SND.drink && c.SND.drink(), 0.4); }, low ? 4.2 : 4.0);
+      c.later(() => {
+        st.n = (st.n || 0) + 1; const G = c.G; G.water = Math.min(100, G.water + 10);
+        c.buff('tea', 90, { label: 'Mint tea', icon: '🍵', stamina: 2.5 });
+        c.toast(calm(G) ? 'Mint tea — sweet enough to stand a spoon in' : 'Cold mint tea. Still sugar. Still something.', 'good', 'water');
+        if (calm(G) && Math.random() < 0.5) c.later(() => c.think(pick(['Grandma pours it from way up high. Bubbles on top mean it\'s good.', 'Three glasses, she says. The first is bitter like life…']), 3), 0.6);
+        c.leave();
+      }, low ? 5.4 : 5.2);
+      c.noise(c.at, 1.5);
+    },
+    reset(I) { if (I.rec && I.rec.r) showInst(I.rec.r); },
+  });
+
+  // ================================================================================================ [all] LANTERNS (every one)
+  // Turn the wick down and the flame dies; strike a match to light it again. The lantern's own light (if it throws one
+  // on the lane) goes with it.
+  const DARKGLASS = new THREE.MeshStandardMaterial({ color: 0x3a3226, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.85 });
+  A.registerSpot({
+    id: 'desert.lantern', map: 'desert', radius: 1.5,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return (sc.by.d_lanternOn || []).map(r => {
+        // standing on the belfry floor, a rooftop or the ground: whichever is just below it
+        const floorY = r.y > 15 ? 16 : 0, L = (W.lamps || []).find(l => Math.hypot(l.x - r.x, l.z - r.z) < 0.9 && Math.abs(l.y - r.y) < 0.8);
+        return { x: r.x, z: r.z, y: r.y - floorY, yaw: 0, floorY, obj: twinOf(d, r), rec: { r, L } };
+      }).filter(p => p.y < 2.5); },
+    label: c => c.state.off ? 'Light the lantern' : 'Turn down the lantern',
+    sub: c => c.state.off ? 'strike a match' : outbreak(c.G) && c.world.daylight < 0.5 ? 'darker — harder to see you' : 'turn the wick right down',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const r = c.rec.r, st = c.state, hi = c.spot.y > 1.7; st.busy = true;
+      stepUp(c, hi ? 'stand' : 'lean', { back: 0.5, bend: 0.25, onLeave() { st.busy = false; } });
+      c.later(() => c.hands(1, { x: r.x, y: r.y + (hi ? -0.05 : 0.02), z: r.z }, { inT: 0.35, hold: 0.7, out: 0.35, curl: 0.55 }), 0.25);
+      if (st.off) { c.later(() => c.hands(-1, { x: r.x, y: r.y - 0.05, z: r.z }, { inT: 0.3, hold: 0.6, out: 0.3, curl: 0.8 }), 0.35); c.later(() => c.sound('act/j_match', VV(r.x, r.y, r.z), { n: 2, gain: 0.5, ref: 1.5 }), 0.6); }
+      c.later(() => {
+        if (st.off) lanternOn(c, r, true); else { lanternOn(c, r, false); c.SND.mech && c.SND.mech('switch', VV(r.x, r.y, r.z)); }
+        st.off = !st.off; st.busy = false; c.noise(c.at, 1);
+      }, st.off ? 1.0 : 0.6);
+      bye(c, st.off ? 1.4 : 1.0);
+    },
+    reset(I) { if (I.state.off) lanternOn(null, I.rec.r, true, I); },
+  });
+  function lanternOn(c, r, on, I) {
+    const rec = c ? c.rec : I.rec;
+    if (!rec.dark) { rec.dark = new THREE.Mesh(r.im.geometry, DARKGLASS); r.m.decompose(rec.dark.position, rec.dark.quaternion, rec.dark.scale); rec.dark.visible = false; const d = D(); (d && d.allG || A.scene).add(rec.dark); }
+    if (on) { showInst(r); rec.dark.visible = false; } else { hideInst(r); rec.dark.visible = true; }
+    if (rec.L) rec.L.power = on ? 1 : 0;
+  }
+
+  // ================================================================================================ [all] THE COURTYARD WATER JARS
+  // Every courtyard keeps a big clay jar of water by the door — the clay sweats and keeps it cool. Dip the cup, drink;
+  // and any empty bottle you carry comes out full. Three cups a jar.
+  A.registerSpot({
+    id: 'desert.jar', map: 'desert', radius: 1.5,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return sc.all('d_clay', 'd_clayDark').filter(r => r.sx > 1.2 && r.y < 0.2).map(r => ({ x: r.x, z: r.z, y: 1.15, yaw: 0, floorY: 0, obj: twinOf(d, r), rec: { r } })); },
+    label: c => (c.G.inv.bottle || 0) > 0 ? 'Fill a bottle at the water jar' : 'Drink from the water jar',
+    sub: c => (c.state.n || 0) >= 3 ? 'dry' : 'cool water, kept in clay',
+    canUse: (G, P, c) => c.state.busy ? false : (c.state.n || 0) >= 3 ? 'Empty. Just a wet ring at the bottom.' : true,
+    use(c) {
+      const st = c.state, r = c.rec.r; st.busy = true;
+      stepUp(c, 'lean', { back: 0.6, bend: 0.4, onLeave() { st.busy = false; } });
+      c.later(() => { c.hands(1, { x: r.x, y: 0.82, z: r.z }, { inT: 0.4, hold: 0.7, out: 0.4, curl: 0.4 }); c.sound('act/j_slosh', VV(r.x, 0.8, r.z), { gain: 0.35, ref: 1.5 }); }, 0.3);
+      const fill = (c.G.inv.bottle || 0) > 0;
+      if (fill) {
+        c.later(() => { c.hands(-1, { x: r.x, y: 0.86, z: r.z }, { inT: 0.3, hold: 0.9, out: 0.3, curl: 1 }); c.sound('act/j_plop', VV(r.x, 0.8, r.z), { n: 2, gain: 0.4, ref: 1.5 }); }, 0.6);
+        c.later(() => { c.G.inv.bottle--; c.addItem('water', 1); st.n = (st.n || 0) + 1; c.SND.pickup && c.SND.pickup(); c.toast('Filled a bottle from the water jar', 'good', 'water'); st.busy = false; c.leave(); }, 2.0);
+      } else {
+        c.later(() => { c.anim('Consume', { up: true }); c.later(() => c.SND.drink && c.SND.drink(), 0.4); }, 1.3);
+        c.later(() => { const G = c.G; G.water = Math.min(100, G.water + 18); st.n = (st.n || 0) + 1; c.toast('Cool water from the jar', 'good', 'water'); if ((st.n || 0) === 1) c.think(pick(['Rainwater. Not the well. Grandma never let anyone near the well.', 'Cold! The clay keeps it cold. Magic.']), 3); st.busy = false; c.leave(); }, 2.6);
+      }
+    },
+  });
+
+  // ================================================================================================ [all] THE BREAD OVENS (tannur, every courtyard)
+  // The clay oven in the courtyard corner. In the morning the embers are still hot from the dawn bake: slap a round of
+  // dough onto the inside wall, it sizzles, peel it off — flatbread. Once a day an oven. Later, only warm ashes.
+  const EMBER = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.0, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false });
+  const DOUGH = new THREE.MeshStandardMaterial({ color: 0xe8d2a0, roughness: 0.9 }), BREAD = new THREE.MeshStandardMaterial({ color: 0xc08a48, roughness: 0.85 });
+  const breadGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.015, 18);
+  A.registerSpot({
+    id: 'desert.tannur', map: 'desert', radius: 1.6,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return sc.houses.filter(h => h.yd > 0).map(h => { const cw = h.w / 2 + 0.2, zf = h.d / 2 + h.yd, [x, z] = h.P(h.ss * (cw - 0.8), zf - 0.7);
+        return { x, z, y: 0.9, yaw: 0, floorY: 0, obj: hull(d, 'cyl', x, 0.42, z, 0.92, 0.86, 0.92), rec: { h } }; }); },
+    label: c => c.state.baked ? 'Warm your hands at the oven' : calm(c.G) ? 'Bake flatbread in the tannur' : 'Bake on the last embers',
+    sub: c => c.state.baked ? 'the clay is still warm' : 'slap the dough on the hot clay wall',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, x = c.spot.x, z = c.spot.z; st.busy = true;
+      stepUp(c, 'crouch', { back: 0.7, onLeave() { st.busy = false; c.hands(0, null); if (st.L) st.L.intensity = 0; EMBER.opacity = 0; if (st.fire) st.fire.stop(0.5); } });
+      if (!st.glow) { st.glow = new THREE.Mesh(new THREE.CircleGeometry(0.26, 18).rotateX(-PI / 2), EMBER); st.glow.position.set(x, 0.8, z); const d = D(); (d && d.allG || c.scene).add(st.glow); }
+      if (!st.L) { st.L = new THREE.PointLight(0xff8a3a, 0, 3.5, 1.8); st.L.position.set(x, 1.0, z); c.world.addLight ? c.world.addLight(st.L) : c.scene.add(st.L); }
+      let t = 0; const hot = !st.baked;
+      c.tick(dt => { t += dt; if (!c.posed()) return false; const k = clamp(t / 0.6, 0, 1) * (hot ? 1 : 0.35); EMBER.opacity = k * (0.55 + Math.sin(t * 9) * 0.08); st.L.intensity = k * (1.6 + Math.sin(t * 13) * 0.3); return t < 9; });
+      st.fire = c.sound('act/j_fire', VV(x, 0.6, z), { gain: hot ? 0.35 : 0.15, ref: 1.5, loop: true });
+      if (!hot) { c.later(() => c.hands(0, { x, y: 0.95, z }, { inT: 0.4, hold: 2.2, out: 0.4, curl: 0.2 }), 0.4); c.later(() => { c.think(pick(['Warm. Somebody baked here this morning.', 'Still warm. Like the house is still alive.']), 2.5); c.buff('warm', 30, { label: 'Warm hands', icon: '🔥', stamina: 1 }); }, 1.5); bye(c, 3.2); return; }
+      // the round of dough: from your hand onto the inside wall of the oven, then off again, baked
+      const dough = new THREE.Mesh(breadGeo, DOUGH); dough.visible = false; c.scene.add(dough);
+      axes(Math.atan2(x - c.S.pos.x, z - c.S.pos.z));
+      c.later(() => { dough.visible = true; dough.position.set(x - fw.x * 0.35, 0.75, z - fw.z * 0.35); c.hands(1, o => (o.copy(dough.position), true), { inT: 0.3, hold: Infinity, curl: 0.2 }); }, 0.5);
+      c.later(() => { dough.position.set(x + fw.x * 0.12, 0.62, z + fw.z * 0.12); dough.rotation.set(PI / 2.4, Math.atan2(fw.x, fw.z), 0); c.sound('act/j_sizzle', VV(x, 0.6, z), { gain: 0.5, ref: 1.5 }); c.hands(1, { x: x - fw.x * 0.25, y: 0.95, z: z - fw.z * 0.25 }, { inT: 0.25, hold: 2.4, out: 0.3, curl: 0.3 }); }, 1.3);
+      c.later(() => { dough.material = BREAD; c.hands(1, o => (o.copy(dough.position), true), { inT: 0.35, hold: Infinity, curl: 0.9 }); }, 4.0);
+      c.later(() => { dough.rotation.set(0, 0, 0); dough.position.set(x - fw.x * 0.4, 1.0, z - fw.z * 0.4); }, 4.5);
+      c.later(() => {
+        c.scene.remove(dough); c.hands(0, null); st.baked = true; c.addItem('bread', 1); c.SND.pickup && c.SND.pickup();
+        c.toast('Hot flatbread, straight off the oven wall', 'good', 'food'); c.later(() => c.think(pick(['Ow, ow, hot! Worth it.', 'Smells like Saturday morning.']), 2.5), 0.5); c.leave();
+      }, 5.3);
+      c.noise(c.at, 3);
+    },
+    reset(I) { I.state.baked = false; },
+  });
+
+  // ================================================================================================ [all] THE KITCHEN JAR SHELF (and the store's sweet jars)
+  // A row of lidded clay jars up on the kitchen shelf: lift a lid and look. Olives, dates, lentils, salt… once a house.
+  const JARS = [['dates', 'A jar of dates — sticky and sweet', 'dates'], [null, 'Lentils. Dry. Not without a pot and a fire.'], [null, 'Salt. A whole jar of it.'], ['dates', 'Dried figs! Grandma hides these.', 'dates'], [null, 'Cumin seeds. Achoo.'], ['bread', 'Somebody\'s hidden flatbread in here, wrapped in a cloth', 'bread'], [null, 'Rice. Raw rice. No.']];
+  A.registerSpot({
+    id: 'desert.jars', map: 'desert', radius: 1.5,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return clusters(sc.all('d_clay', 'd_clayDark').filter(r => r.sx < 0.5 && r.y > 0.9 && r.y < 2), 1.3).map(g => { const r = g.items[Math.floor(g.items.length / 2)];
+        return { x: r.x, z: r.z, y: r.y + 0.1, yaw: 0, floorY: 0, obj: twinOf(d, r), rec: { r, store: r.y < 1.3 } }; }); },
+    label: c => c.rec.store ? 'Look in the sweet jars' : 'Look in the jars on the shelf',
+    sub: c => c.state.looked ? 'you\'ve been through them' : 'lift a lid',
+    canUse: (G, P, c) => c.state.busy ? false : c.state.looked ? 'Nothing else in them you want.' : true,
+    use(c) {
+      const r = c.rec.r, st = c.state; st.busy = true;
+      stepUp(c, 'stand', { back: 0.55, onLeave() { st.busy = false; } });
+      c.later(() => { c.hands(1, { x: r.x, y: r.y + 0.2, z: r.z }, { inT: 0.35, hold: 0.5, out: 0.3, curl: 0.7 }); c.hands(-1, { x: r.x, y: r.y + 0.08, z: r.z }, { inT: 0.4, hold: 1.2, out: 0.4, curl: 0.8 }); }, 0.2);
+      c.later(() => c.sound('act/mp_lid', VV(r.x, r.y, r.z), { n: 2, gain: 0.4, rate: 1.3, ref: 1.5 }), 0.55);
+      c.later(() => {
+        st.looked = true; st.busy = false;
+        if (c.rec.store) { if (calm(c.G)) c.think('Boiled sweets. Mr Haddad counts them. Better not.', 3); else { c.addItem('dates', 1); c.toast('A bag of sugared dates from the sweet jar', 'good', 'food'); } }
+        else { const j = pick(JARS); if (j[0]) { c.addItem(j[0], 1); c.SND.pickup && c.SND.pickup(); c.toast(j[1], 'good', 'food'); } else c.think(j[1], 2.8); }
+        c.sound('act/mp_lid', VV(r.x, r.y, r.z), { n: 2, gain: 0.35, ref: 1.5 }); c.leave();
+      }, 1.5);
+    },
+    reset(I) { I.state.looked = false; },
+  });
+
+  // ================================================================================================ [all] ROOFTOPS: the water tank, the dish, the washing line
+  A.registerSpot({
+    id: 'desert.roofTank', map: 'desert', radius: 1.6,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return (sc.by.d_whiteMetal || []).filter(r => r.geo === 'CylinderGeometry' && r.y > 2.5 && r.y < 4).map(r => ({ x: r.x, z: r.z, y: 1.3, yaw: 0, floorY: r.y, obj: twinOf(d, r), rec: { r } })); },
+    label: c => (c.G.inv.bottle || 0) > 0 ? 'Fill a bottle at the roof tank' : 'Wash your face at the roof tank',
+    sub: 'sun-warm water from the rooftop tank',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const r = c.rec.r, st = c.state; st.busy = true; const tap = { x: r.x, y: r.y + 0.35, z: r.z };
+      stepUp(c, 'lean', { back: 0.85, bend: 0.35, onLeave() { st.busy = false; if (st.s) st.s.stop(0.3); } });
+      axes(Math.atan2(r.x - c.S.pos.x, r.z - c.S.pos.z)); tap.x -= fw.x * 0.5; tap.z -= fw.z * 0.5;
+      c.later(() => { c.hands(1, tap, { inT: 0.35, hold: 0.25, out: 0.3, curl: 0.6 }); c.SND.mech && c.SND.mech('switch', VV(tap.x, tap.y, tap.z)); }, 0.3);
+      c.later(() => st.s = c.sound('act/mp_tap', VV(tap.x, tap.y, tap.z), { gain: 0.45, ref: 1.5, loop: true }), 0.6);
+      if ((c.G.inv.bottle || 0) > 0) { c.later(() => c.hands(-1, { x: tap.x, y: tap.y - 0.15, z: tap.z }, { inT: 0.3, hold: 1.3, out: 0.3, curl: 1 }), 0.7); c.later(() => { c.G.inv.bottle--; c.addItem('water', 1); c.toast('Filled a bottle from the roof tank', 'good', 'water'); }, 2.1); }
+      else {
+        c.later(() => c.hands(0, { x: tap.x, y: tap.y - 0.12, z: tap.z }, { inT: 0.3, hold: 0.5, out: 0.3, curl: 0.3 }), 0.8);
+        c.later(() => c.hands(0, o => { c.S.B.Head.getWorldPosition(o); o.addScaledVector(fw, 0.12); return true; }, { inT: 0.3, hold: 0.5, out: 0.4, curl: 0.2 }), 1.6);
+        c.later(() => { c.sound('act/j_splash', VV(tap.x, tap.y, tap.z), { n: 2, gain: 0.25, rate: 1.5, ref: 1.5 }); c.G.water = Math.min(100, c.G.water + 6); c.buff('fresh', 45, { label: 'Fresh', icon: '💦', stamina: 2 }); c.think(pick(['Warm as a bath, but it\'s wet.', 'Ahh. Dust off, at least.']), 2.5); }, 1.9);
+      }
+      c.later(() => { if (st.s) st.s.stop(0.3); st.busy = false; c.leave(); }, 2.7);
+    },
+  });
+  A.registerSpot({
+    id: 'desert.dish', map: 'desert', radius: 1.6,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
+      return (sc.by.d_whiteMetal || []).filter(r => r.geo === 'SphereGeometry' && r.y > 3.5 && r.y < 5).map(r => ({ x: r.x, z: r.z, y: 1.35, yaw: 0, floorY: r.y - 0.9, obj: twinOf(d, r), rec: { r } })); },
+    label: 'Turn the satellite dish', sub: c => calm(c.G) ? 'the football\'s on tonight' : 'maybe someone\'s still broadcasting',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const r = c.rec.r, st = c.state; st.busy = true;
+      stepUp(c, 'stand', { back: 0.6, onLeave() { st.busy = false; } });
+      c.later(() => { c.hands(0, { x: r.x, y: r.y + 0.05, z: r.z }, { inT: 0.35, hold: 1.4, out: 0.4, curl: 0.9 }); }, 0.2);
+      // the dish really turns (a few degrees round its post) and squeals
+      const q0 = r.m.clone(); let t = 0;
+      c.later(() => { c.sound('act/creak', VV(r.x, r.y, r.z), { n: 2, gain: 0.4, rate: 1.6, ref: 1.5 }); c.tick(dt => { t += dt; const a = Math.sin(clamp(t / 1.0, 0, 1) * PI / 2) * 0.35; r.m.copy(q0).premultiply(m4.makeTranslation(-r.x, 0, -r.z)).premultiply(new THREE.Matrix4().makeRotationY(a)).premultiply(new THREE.Matrix4().makeTranslation(r.x, 0, r.z)); if (!r.hidden) { r.im.setMatrixAt(r.i, r.m); r.im.instanceMatrix.needsUpdate = true; } return t < 1.0; }); }, 0.5);
+      c.later(() => { st.busy = false; c.think(calm(c.G) ? pick(['There. Dad will say it was him.', 'Better. Probably.']) : pick(['Nothing on any channel. Just snow.', 'If anyone\'s out there, they\'re not on TV.']), 2.8); c.leave(); }, 1.9);
+    },
+  });
+  A.registerSpot({
+    id: 'desert.laundry', map: 'desert', radius: 1.7,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert, posts = (sc.by.d_beam || []).slice(), out = [];
+      while (posts.length) { const a = posts.shift(); let bi = -1, bd = 7; posts.forEach((b, i) => { const dd = Math.hypot(a.x - b.x, a.z - b.z); if (Math.abs(a.y - b.y) < 0.1 && dd < bd) { bd = dd; bi = i; } }); if (bi < 0) continue; const b = posts.splice(bi, 1)[0];
+        const t = 0.37, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; let roof = true; try { roof = !W.groundY || Math.abs(W.groundY(x, z, a.y + 0.3) - a.y) < 0.6; } catch { } if (!roof) { posts.push(b); continue; }   /* [all-i] posts of two houses: no line over the gap */ out.push({ x, z, y: 1.15, yaw: 0, floorY: a.y, obj: hull(d, 'box', x, a.y + 1.3, z, 0.3, 0.6, 0.3, Math.atan2(b.x - a.x, b.z - a.z)), rec: { a, b } }); }
+      return out; },
+    label: c => c.state.torn ? 'Feel the washing' : outbreak(c.G) ? 'Tear a shirt into bandages' : 'Feel the washing',
+    sub: c => c.state.torn ? 'stiff with dust' : outbreak(c.G) ? 'clean cotton, sun-dried' : 'bone dry already',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state; st.busy = true; const p = { x: c.spot.x, y: c.spot.floorY + 1.15, z: c.spot.z };
+      stepUp(c, 'stand', { back: 0.5, onLeave() { st.busy = false; } });
+      c.later(() => { c.hands(1, p, { inT: 0.35, hold: 0.9, out: 0.35, curl: 0.9 }); c.hands(-1, { x: p.x, y: p.y + 0.05, z: p.z }, { inT: 0.4, hold: 0.8, out: 0.35, curl: 0.9 }); c.sound('r/rummage', VV(p.x, p.y, p.z), { n: 29, gain: 0.25, ref: 1.5 }); }, 0.2);
+      c.later(() => {
+        st.busy = false;
+        if (outbreak(c.G) && !st.torn) { st.torn = true; c.anim('Interact', { up: true }); c.sound('r/rummage', VV(p.x, p.y, p.z), { n: 29, gain: 0.4, rate: 1.4, ref: 1.5 }); c.addItem('bandage', 2); c.toast('Two strips of clean cotton — bandages', 'good', 'bandage'); }
+        else c.think(pick(['Dry as paper. The sun here does it in an hour.', 'Somebody\'s school shirt. Still pegged out.', 'It smells of soap and sun.']), 2.6);
+        c.leave();
+      }, 1.4);
+    },
+    reset(I) { I.state.torn = false; },
+  });
+
+  // ================================================================================================ [all] THE MARKET: every stall's goods, sacks and rugs
+  // (haggling over them in the morning is 26 · above; these are the hands-on things: pick, knock, smell, feel, lift)
+  const GOODS = {
+    'Fruit stall': { kind: 'fruit', calm: 'Pick out an apple', out: 'Take an apple', item: 'apple', price: 1 },
+    'Melon cart': { kind: 'melon', calm: 'Knock on a melon', out: 'Split a melon open' },
+    'Spice stall': { kind: 'spice', calm: 'Smell the spices', out: 'Smell the spices' },
+    'Date seller\'s baskets': { kind: 'dates', calm: 'Taste a date', out: 'Take a bag of dates', item: 'dates' },
+    'Potter\'s stall': { kind: 'pots', calm: 'Tap the clay pots', out: 'Take a clay water jug', item: 'bottle' },
+    'Cloth merchant\'s chest': { kind: 'cloth', calm: 'Feel the cloth', out: 'Tear the cotton into bandages', item: 'bandage' },
+    'Water seller\'s crates': { kind: 'water', calm: 'Lift a jerrycan', out: 'Take a bottle of water', item: 'water' },
+  };
+  const stallsOf = W => (W.containers || []).filter(c => GOODS[c.label] && Math.abs(c.x + 4) < 26 && Math.abs(c.z + 5) < 14);
+  const stallP = (s, lx, lz) => { const c = Math.cos(s.yaw || 0), sn = Math.sin(s.yaw || 0), ox = s.x - sn * 0.55, oz = s.z - c * 0.55; return [ox + lx * c + lz * sn, oz - lx * sn + lz * c]; };   // (the stall's own frame: counter at local z 0.55)
+  A.registerSpot({
+    id: 'desert.goods', map: 'desert', radius: 2.0,
+    where: W => { const d = W.actDesert; return stallsOf(W).map(s => { const [x, z] = stallP(s, 0.75, 0.6); return { x, z, y: 0.98, yaw: 0, floorY: 0, obj: hull(d, 'box', x, 1.0, z, 1.2, 0.22, 0.5, s.yaw || 0), rec: { s, g: GOODS[s.label] } }; }); },
+    label: c => calm(c.G) ? c.rec.g.calm : c.rec.g.out,
+    sub: c => { const g = c.rec.g; if ((c.state.n || 0) >= 2) return 'nothing left worth taking'; if (calm(c.G)) return g.price ? g.price + ' zLux, the sign says' : g.kind === 'dates' ? 'the date seller lets you try one' : ''; return outbreak(c.G) ? 'nobody\'s minding the stall now' : ''; },
+    canUse: (G, P, c) => c.state.busy ? false : (c.state.n || 0) >= 2 && !calm(G) ? 'Picked clean.' : true,
+    use(c) { goods(c); },
+    reset(I) { I.state = {}; },
+  });
+  function goods(c) {
+    const st = c.state, g = c.rec.g, s = c.rec.s, G = c.G, on = calm(G), p = { x: c.spot.x, y: 0.95, z: c.spot.z };
+    const seller = V(...(() => { const [x, z] = stallP(s, 0, -0.9); return [x, 1.5, z]; })());
+    st.busy = true;
+    stepUp(c, 'lean', { back: 0.75, bend: g.kind === 'spice' ? 0.45 : 0.3, onLeave() { st.busy = false; } });
+    const reach = (t = 0.25, side = 1, dy = 0) => c.later(() => c.hands(side, { x: p.x, y: p.y + dy, z: p.z }, { inT: 0.35, hold: 0.6, out: 0.35, curl: 0.8 }), t);
+    const take = (item, n, msg) => { c.addItem(item, n); c.SND.pickup && c.SND.pickup(); st.n = (st.n || 0) + 1; c.toast(msg, 'good', 'food'); };
+    let end = 1.6;
+    if (g.kind === 'fruit') {
+      reach();
+      if (on) c.later(() => { if ((G.inv.zlux || 0) >= 1) { G.inv.zlux -= 1; take('apple', 1, 'An apple — 1 zLux in the seller\'s tin'); say('thanks', seller, false); } else { say('hey', seller, false); c.think('"Hey! Money first!" …I put it back.', 2.5); } }, 1.0);
+      else c.later(() => take('apple', 1, 'A bruised apple from the stall'), 1.0);
+    } else if (g.kind === 'melon') {
+      if (on) { for (let k = 0; k < 3; k++) c.later(() => { c.hands(1, { x: p.x, y: p.y + 0.12, z: p.z }, { inT: 0.12, hold: 0.06, out: 0.12, curl: 1 }); c.later(() => c.sound('act/knock', VV(p.x, p.y, p.z), { gain: 0.35, rate: 0.55, ref: 1.5 }), 0.12); }, 0.3 + k * 0.35); c.later(() => c.think(pick(['Hollow. That one\'s ripe — Dad taught me that.', 'Thunk. Not ready yet.']), 2.5), 1.5); end = 2.0; }
+      else { reach(0.25, 0); c.later(() => { c.anim('Punch_Jab', { up: true }); c.sound('r/squish', VV(p.x, p.y, p.z), { n: 6, gain: 0.5, ref: 1.5 }); }, 0.8); c.later(() => { c.anim('Consume', { up: true }); }, 1.5); c.later(() => { G.water = Math.min(100, G.water + 22); G.food = Math.min(100, G.food + 6); st.n = (st.n || 0) + 1; c.toast('Warm melon. Sticky. Wet. Amazing.', 'good', 'water'); }, 2.4); end = 2.8; }
+    } else if (g.kind === 'spice') {
+      reach(0.25, 1, 0.05); c.later(() => c.hands(1, o => { c.S.B.Head.getWorldPosition(o); axes(c.S.yaw); o.addScaledVector(fw, 0.12); o.y -= 0.06; return true; }, { inT: 0.35, hold: 0.6, out: 0.4, curl: 0.6 }), 0.9);
+      c.later(() => { if (Math.random() < 0.55) { c.sound('r/v_cough_m', null, { n: 4, gain: 0.5 }); c.noise(c.at, 6); c.think('Achoo! Chilli. Definitely chilli.', 2.5); } else c.think(pick(['Cumin. Cinnamon. Something that smells like Grandma\'s kitchen.', 'Saffron — that little pile costs more than my bike.']), 3); }, 1.7);
+      end = 2.4;
+    } else if (g.kind === 'dates') {
+      reach(); c.later(() => { if (on) { c.anim('Consume', { up: true }); c.SND.eat && c.SND.eat(); G.food = Math.min(100, G.food + 3); say('ok', seller, true); c.think('Medjool. Like caramel.', 2.2); } else take('dates', 1, 'A bag of dates'); }, 1.0);
+    } else if (g.kind === 'pots') {
+      if (on) { for (let k = 0; k < 3; k++) c.later(() => { c.hands(1, { x: p.x + (k - 1) * 0.3, y: p.y + 0.12, z: p.z }, { inT: 0.12, hold: 0.05, out: 0.1, curl: 1 }); c.later(() => c.SND.mech && c.SND.mech('spoon', VV(p.x, p.y, p.z)), 0.1); }, 0.3 + k * 0.3); c.later(() => c.think('Good ones ring. That one clunks — cracked.', 2.5), 1.4); }
+      else { reach(); c.later(() => take('bottle', 1, 'A stoneware water jug (fill it at a pump or a jar)'), 1.0); }
+    } else if (g.kind === 'cloth') {
+      reach(0.25, 1); reach(0.35, -1);
+      c.later(() => { c.sound('r/rummage', VV(p.x, p.y, p.z), { n: 29, gain: 0.3, ref: 1.5 }); if (on) c.think(pick(['Soft. Egyptian cotton, she says. Nearly.', 'This one has gold thread in it.']), 2.5); else { c.anim('Interact', { up: true }); take('bandage', 2, 'Clean cotton torn into bandages'); } }, 1.0);
+    } else if (g.kind === 'water') {
+      if (on) { c.later(() => c.hands(0, { x: p.x, y: 1.25, z: p.z }, { inT: 0.35, hold: 0.9, out: 0.4, curl: 1 }), 0.25); c.later(() => { c.SND.struggle && c.SND.struggle(); c.think('Twenty litres. Heavy! Amira carries two.', 2.5); }, 0.9); }
+      else { reach(); c.later(() => take('water', 1, 'A bottle of water from the crates'), 1.0); }
+    }
+    c.later(() => { st.busy = false; c.leave(); }, end);
+    c.noise(c.at, 1.5);
+  }
+  // the open sacks along the stall fronts (and the general store's): run your hand through the grain
+  const SACKS = ['Lentils, cool and dry. Running my hand through them is the best feeling.', 'Dried chickpeas. Rattle rattle.', 'Rice. Long grain. It gets everywhere.', 'Red chilli flakes — my fingers are burning!', 'Bulgur wheat. Smells like bread.'];
+  A.registerSpot({
+    id: 'desert.sacks', map: 'desert', radius: 1.6,
+    where: W => { const d = W.actDesert, out = stallsOf(W).filter(s => /Spice|Potter|Cloth/.test(s.label)).map(s => { const [x, z] = stallP(s, 0, 1.25); return { x, z, y: 0.45, yaw: 0, floorY: 0, obj: hull(d, 'cyl', x, 0.3, z, 0.55, 0.6, 0.55), rec: { k: s.label.length } }; });
+      out.push({ x: 15.6, z: 4.1, y: 0.85, yaw: 0,   /* [all-i] the top of the sack: seen over its own box */ floorY: 0, obj: hull(d, 'box', 15.6, 0.35, 4.1, 0.75, 0.7, 2.4), rec: { k: 3, store: true } }); return out; },
+    label: c => 'Run your hand through the sack', sub: c => c.rec.store ? 'the general store\'s sacks' : 'grain, beans, spice',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, p = { x: c.spot.x, y: c.spot.y + 0.1, z: c.spot.z }; st.busy = true;
+      stepUp(c, 'crouch', { back: 0.6, onLeave() { st.busy = false; } });
+      for (let k = 0; k < 3; k++) c.later(() => { c.hands(1, { x: p.x + (k % 2 ? 0.05 : -0.05), y: p.y - k * 0.04, z: p.z }, { inT: 0.25, hold: 0.15, out: 0.2, curl: 0.3 + k * 0.2 }); c.sound('r/rummage', VV(p.x, p.y, p.z), { n: 29, gain: 0.2, rate: 1.2, ref: 1.5 }); }, 0.5 + k * 0.45);
+      c.later(() => { c.think(SACKS[(c.rec.k + (st.n = (st.n || 0) + 1)) % SACKS.length], 2.8); st.busy = false; c.leave(); }, 2.0);
+    },
+  });
+  A.registerSpot({
+    id: 'desert.rug', map: 'desert', radius: 2.0,
+    where: W => { const d = W.actDesert; return stallsOf(W).filter(s => /Spice|Potter|Cloth/.test(s.label)).map(s => { const [x, z] = stallP(s, 0, -1.6); const [rx, rz] = stallP(s, 0, -0.95); return { x, z, y: 1.3, yaw: 0, floorY: 0, obj: hull(d, 'box', rx, 1.35, rz, 2.42, 1.6, 0.05, s.yaw || 0), rec: { rx, rz, s } }; }); },
+    label: 'Beat the dust out of the rug', sub: c => calm(c.G) ? 'the cloth seller won\'t mind… probably' : 'whack',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, r = c.rec; st.busy = true;
+      c.pose('stand', { at: { x: r.rx, z: r.rz, y: 1.3, yaw: Math.atan2(r.rx - c.S.pos.x, r.rz - c.S.pos.z), floorY: 0 }, pivot: { x: c.spot.x, z: c.spot.z }, stand: { x: c.S.pos.x, z: c.S.pos.z }, onLeave() { st.busy = false; } });
+      for (let k = 0; k < 4; k++) c.later(() => { c.anim('Punch_Jab', { up: true }); c.later(() => { c.sound('r/hit_punch', VV(r.rx, 1.3, r.rz), { n: 24, gain: 0.35, rate: 0.7, ref: 2 }); }, 0.18); }, 0.4 + k * 0.5);
+      c.later(() => { c.think(pick(['Pff — a cloud of sand. How?', 'That\'s a lot of desert in one rug.']), 2.3); st.busy = false; c.leave(); }, 2.6);
+      c.noise(c.at, 5);
+    },
+  });
+  // the jerrycans queued at the well (empty: take one to carry water in)
+  A.registerSpot({
+    id: 'desert.jerry', map: 'desert', radius: 1.3,
+    where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert; return sc.all('d_jerryR', 'd_jerryW', 'd_jerryB').filter(r => r.y < 0.3).map(r => ({ x: r.x, z: r.z, y: 0.55, yaw: 0, floorY: 0, obj: twinOf(d, r), rec: { r } })); },
+    label: 'Take an empty jerrycan', sub: c => calm(c.G) ? 'somebody\'s place in the queue…' : 'something to carry water in',
+    canUse: (G, P, c) => c.rec.r.hidden ? false : calm(G) ? '"Hey! That\'s my place in the line!" — better not.' : true,
+    use(c) {
+      const r = c.rec.r; stepUp(c, 'crouch', { back: 0.55 });
+      c.later(() => carry(c, r, (k, o, p0) => { o.y = p0.y + phase(k, 0.1, 0.9) * 0.6; }, 1.2, { keep: true, grip: 0.38 }), 0.45);
+      c.later(() => { c.addItem('bottle', 1); c.SND.pickup && c.SND.pickup(); c.toast('An empty jerrycan — fill it at the pump', 'good', 'water'); c.leave(); }, 1.8);
+    },
+    reset(I) { showInst(I.rec.r); },
+  });
+
+  // ================================================================================================ [all] THE GAS STATION AND RAFI'S GARAGE
+  // (the café's coffee machine and chalk menu, Rafi's tool wall and the retablos are common.js's: every one on every map works alike)
+  A.registerSpot({
+    id: 'desert.gasPump', map: 'desert', radius: 1.4,
+    where: W => [-1.3, 1.3].flatMap(dz => [-1, 1].map(sx => ({ x: 65 + sx * 0.6, z: 11 + dz, y: 1.0, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', 65, 1.0, 11 + dz, 0.7, 1.6, 0.52), rec: { sx, dz } }))),
+    label: 'Lift the pump nozzle', sub: 'GASOLINA — CLOSED',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, r = c.rec, hx = 65 + r.sx * 0.34, hz = 11 + r.dz + 0.1; st.busy = true;
+      stepUp(c, 'stand', { back: 0.4, onLeave() { st.busy = false; } });
+      c.later(() => c.hands(1, { x: hx, y: 0.9, z: hz }, { inT: 0.35, hold: 0.3, out: 0.2, curl: 1 }), 0.2);
+      c.later(() => { c.sound('r/metal_hit', VV(hx, 0.9, hz), { n: 5, gain: 0.25, rate: 1.5, ref: 1.5 }); c.hands(1, { x: hx + r.sx * 0.35, y: 1.0, z: hz + 0.3 }, { inT: 0.3, hold: 1.2, out: 0.4, curl: 1 }); }, 0.6);
+      c.later(() => { c.SND.mech && c.SND.mech('dry', VV(hx, 1, hz)); c.later(() => c.SND.mech && c.SND.mech('dry', VV(hx, 1, hz)), 0.25); }, 1.2);
+      c.later(() => { c.think(pick(['Click. Click. Dry — they pumped the tanks out last week.', 'Nothing. The tanks are empty, the sign wasn\'t kidding.']), 2.8); c.sound('r/metal_hit', VV(hx, 0.9, hz), { n: 5, gain: 0.25, rate: 1.4, ref: 1.5 }); }, 1.9);
+      bye(c, 2.6);
+    },
+  });
+  // tyres: kick them (the garage's stack, the crop-duster's wheels)
+  const PL = { x: 103, z: 70, yaw: 0.3 }, plP = (lx, lz) => { const c = Math.cos(PL.yaw), s = Math.sin(PL.yaw); return [PL.x + lx * c + lz * s, PL.z - lx * s + lz * c]; };
+  A.registerSpot({
+    id: 'desert.tyre', map: 'desert', radius: 1.3,
+    where: W => [[51.9, 23.2, 1.15], [...plP(1.1, 1.8), 0.4], [...plP(-2.2, 3.6), 0.15]].map(([x, z, y]) => ({ x, z, y, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'cyl', x, y < 0.5 ? 0.25 : 0.55, z, 0.85, y < 0.5 ? 0.5 : 1.1, 0.85), rec: {} })),
+    label: 'Kick the tyre', sub: 'the oldest test there is',
+    use(c) {
+      c.face(); c.anim('Push', { up: true });
+      c.later(() => { c.sound('r/hit_punch', c.at, { n: 24, gain: 0.4, rate: 0.6, ref: 1.5 }); c.noise(c.at, 3); c.think(pick(['Thump. Flat. All of them are flat.', 'Bald as an egg.', 'Ow. That was harder than it looked.']), 2.3); }, 0.35);
+    },
+  });
+  // oil drums: rock them and listen (the airstrip's still have fuel: fill a bottle → a firebomb, with a strip of rag)
+  A.registerSpot({
+    id: 'desert.drum', map: 'desert', radius: 1.6,
+    where: W => [[58.6, 18.7, 'garage', 0.32, 1.0], [101.45, -73.7, 'fuel', 1.0, 0.65], [6.4, 73.2, 'grove', 0.3, 0.3]].map(([x, z, k, hx, hz]) => ({ x, z, y: 0.98, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', x, 0.45, z, hx * 2 + 0.1, 0.95, hz * 2 + 0.1), rec: { k } })),
+    label: c => c.rec.k === 'fuel' && (c.G.inv.bottle || 0) > 0 ? 'Fill a bottle with fuel' : 'Rock the drum',
+    sub: c => c.rec.k === 'fuel' ? ((c.G.inv.bottle || 0) > 0 ? 'with a rag in the neck, it\'s a firebomb' : 'is there anything in it?') : 'full or empty?',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, p = c.at, fuel = c.rec.k === 'fuel'; st.busy = true;
+      stepUp(c, 'lean', { back: 0.7, bend: 0.3, onLeave() { st.busy = false; } });
+      c.later(() => c.hands(0, { x: p.x, y: 0.88, z: p.z }, { inT: 0.35, hold: 1.0, out: 0.35, curl: 0.8 }), 0.2);
+      c.later(() => c.sound(fuel ? 'act/j_slosh' : 'r/metal_hit', VV(p.x, 0.6, p.z), fuel ? { gain: 0.5, rate: 0.8, ref: 1.5 } : { n: 5, gain: 0.35, rate: 0.6, ref: 1.5 }), 0.7);
+      if (fuel && (c.G.inv.bottle || 0) > 0) {
+        c.later(() => { c.sound('act/d_pour', VV(p.x, 0.6, p.z), { gain: 0.3, rate: 0.8, ref: 1.5 }); c.hands(-1, { x: p.x, y: 0.7, z: p.z }, { inT: 0.3, hold: 1.0, out: 0.3, curl: 1 }); }, 1.2);
+        c.later(() => { c.G.inv.bottle--; c.addItem('molotov', 1); c.toast('A bottle of avgas with a rag in it — a molotov', 'good', 'flame'); st.busy = false; c.leave(); }, 2.6);
+      } else c.later(() => { c.think(fuel ? 'Slosh. There\'s fuel in these. Avgas, for the mail plane.' : pick(['Clang. Empty.', 'Hollow. Somebody already drained it.']), 2.6); st.busy = false; c.leave(); }, 1.6);
+    },
+  });
+
+  // ================================================================================================ [all] THE AIRSTRIP: windsock, crop-duster
+  A.registerSpot({
+    id: 'desert.windsock', map: 'desert', radius: 2.2,
+    where: W => [{ x: 101.3, z: -65.8, y: 1.4, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'cyl', 101, 3, -66, 0.22, 6, 0.22), rec: {} }],
+    label: 'Check the wind', sub: 'the windsock on its pole',
+    use(c) {
+      c.face(101.8, -65.6); c.anim('Interact', { up: true });
+      c.later(() => c.think(pick(['Wind from the west. A plane would land into it… from the east end.', 'It\'s barely moving. Hot, still air.', 'Stiff breeze. Sand in my teeth.']), 3), 0.6);
+    },
+  });
+  A.registerSpot({
+    id: 'desert.cockpit', map: 'desert', radius: 1.7,
+    where: W => { const [x, z] = plP(0, 0.6), [ox, oz] = plP(-0.95, 0.6); return [{ x: ox, z: oz, y: 1.2, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', x, 1.35, z, 0.75, 0.35, 1.05, PL.yaw), rec: { x, z } }]; },
+    label: 'Climb into the cockpit', sub: 'the old crop-duster — will it start?',
+    canUse: (G, P, c) => !G.vault,
+    use(c) {
+      const r = c.rec, y0 = 0.55 - 0.6 * Math.sin(0.12) + 0.62;   // (the seat, low in the tub)
+      let tries = 0;
+      c.pose('sit', {
+        at: { x: r.x, z: r.z, y: y0 + 0.2, yaw: PL.yaw, floorY: 0 }, stand: { x: c.spot.x, z: c.spot.z }, hands: 'free',
+        prompt: hh => hh.phase !== 'on' ? null : ({ label: tries ? 'Try the starter again' : 'Try the starter', sub: (c.touch ? 'move the stick' : 'W A S D') + ' to climb out', go: () => {
+          tries++; axes(PL.yaw);
+          c.hands(1, { x: r.x + fw.x * 0.45 + lf.x * 0.15, y: y0 + 0.75, z: r.z + fw.z * 0.45 + lf.z * 0.15 }, { inT: 0.25, hold: 0.4, out: 0.3, curl: 0.6 });
+          c.later(() => { c.SND.mech && c.SND.mech('switch', c.pos(0.4)); c.sound('r/metal_hit', c.pos(0), { n: 5, gain: 0.3, rate: 0.5, ref: 2 }); }, 0.3);
+          c.later(() => c.think(tries < 3 ? pick(['Click… whirr… nothing.', 'A cough of black smoke. Then nothing.']) : 'The prop\'s bent double and a wing\'s in the sand. It\'s never flying again.', 2.6), 1.0);
+          c.noise(c.at, 5);
+        } }),
+        update(dt, hh) { if (hh.phase === 'on' && !hh.held) { hh.held = true; axes(PL.yaw); c.hands(-1, { x: r.x + fw.x * 0.35, y: y0 + 0.55, z: r.z + fw.z * 0.35 }, { inT: 0.4, hold: Infinity, curl: 1 }); } },
+        onLeave() { c.hands(0, null); },
+      });
+      c.sound('act/creak', c.at, { n: 2, gain: 0.4, rate: 0.7, ref: 1.5, delay: 0.5 });
+    },
+  });
+  A.registerSpot({
+    id: 'desert.prop', map: 'desert', radius: 1.6,
+    where: W => { const [x, z] = plP(0, 3.6), [sx, sz] = plP(0.3, 4.4); return [{ x: sx, z: sz, y: 1.0, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', x, 1.1, z, 0.25, 1.75, 0.12, PL.yaw), rec: { x, z } }]; },
+    label: 'Swing the propeller', sub: 'the old way to start an engine',
+    use(c) {
+      const r = c.rec; c.pose('stand', { at: { x: r.x, z: r.z, y: 1.3, yaw: Math.atan2(r.x - c.S.pos.x, r.z - c.S.pos.z), floorY: 0 }, pivot: { x: c.spot.x, z: c.spot.z }, stand: { x: c.S.pos.x, z: c.S.pos.z } });
+      c.later(() => c.hands(0, { x: r.x, y: 1.2, z: r.z }, { inT: 0.35, hold: 0.25, out: 0.3, curl: 1 }), 0.25);
+      c.later(() => { c.anim('Push', { up: true }); c.sound('r/metal_hit', VV(r.x, 1.2, r.z), { n: 5, gain: 0.45, rate: 0.45, ref: 2 }); c.noise(c.at, 6); }, 0.75);
+      c.later(() => { c.think('Clunk. It won\'t even turn — the blade\'s bent into the sand.', 2.8); c.leave(); }, 1.6);
+    },
+  });
+
+  // ================================================================================================ [all] THE WATER TOWER: bang on the tank
+  A.registerSpot({
+    id: 'desert.towerTank', map: 'desert', radius: 1.6,
+    where: W => [[0, 2.65], [2.65, 0], [-2.65, 0], [0, -2.65]].map(([dx, dz]) => ({ x: 44 + dx, z: -48 + dz, y: 1.2, yaw: 0, floorY: 12, obj: hull(W.actDesert, 'cyl', 44, 14.1, -48, 4.7, 4.2, 4.7), rec: { dx, dz } })),
+    label: 'Bang on the tank', sub: c => outbreak(c.G) ? 'LOUD — the whole village will hear' : 'how full is it?',
+    use(c) {
+      c.face(44, -48);
+      for (let k = 0; k < 2; k++) c.later(() => { c.anim('Punch_Jab', { up: true }); c.later(() => { c.sound('r/metal_hit', c.pos(0), { n: 5, gain: 1, rate: 0.35, ref: 6 }); c.noise(c.at, outbreak(c.G) ? 45 : 20); }, 0.18); }, k * 0.6);
+      c.later(() => c.think(outbreak(c.G) ? 'BOOOM. Every one of them heard that. Time to go.' : 'Booom. Hollow up top. The village is running low.', 3), 1.4);
+    },
+  });
+
+  // ================================================================================================ [all] SIGNS (read them)
+  const SIGNS = [
+    [HWY_() - 6, -24, 2.25, 'ARROYO SECO — pop. 212'], [HWY_() + 6, 30, 2.25, 'LAS PIEDRAS 40 · MESA ROJA 12'], [HWY_() + 6, -46, 2.25, 'AIRSTRIP →'],
+    [14.75, -14.2, 2.55, 'CAFÉ OASIS'], [14.3, 4.2, 2.7, 'TIENDA HADDAD — GENERAL STORE'], [-73, 6.78, 2.7, 'CLÍNICA +'], [57.9, 23, 3.0, 'TALLER RAFI — MECÁNICO'], [65, 15.02, 4.67, 'GASOLINA — CLOSED'], [-6, -24.6, 3.55, 'CAPILLA DE SAN ISIDRO'],
+  ];
+  function HWY_() { return 76; }
+  A.registerSpot({
+    id: 'desert.sign', map: 'desert', radius: 3.2,
+    where: W => SIGNS.map(([x, z, y, t]) => ({ x, z, y, yaw: 0, floorY: 0, rec: { t } })),
+    label: 'Read the sign', sub: c => c.rec.t,
+    use(c) { c.face(); c.toast(c.rec.t, 'grey', 'note'); if (/pop\. 212/.test(c.rec.t) && outbreak(c.G)) c.later(() => c.think('Two hundred and twelve. How many now?', 2.8), 0.8); },
+  });
+
+  // ================================================================================================ [all] THE CHAPEL: kneel at the altar
+  A.registerSpot({
+    id: 'desert.altar', map: 'desert', radius: 1.8,
+    where: W => [{ x: -6, z: -30 - 5 + 1.1 + 0.95, y: 1.0, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', -6, 2.7, -34.73, 1.6, 2.1, 0.08), rec: {} }],
+    label: 'Kneel at the altar', sub: c => outbreak(c.G) ? 'a minute of quiet' : 'under the painted retablo of San Isidro',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state; st.busy = true; let t = 0, given = false;
+      c.pose('crouch', { at: { x: -6, z: -33.9, y: 1.0, yaw: PI, floorY: 0 }, pivot: { x: -6, z: -32.9 }, stand: { x: c.S.pos.x, z: c.S.pos.z },
+        update(dt, hh) { t += dt; if (hh.phase === 'on' && t > 4 && !given) { given = true; c.buff('calm', 90, { label: 'Calm', icon: '🕯️', heal: 0.15, stamina: 1.5 }); c.think(outbreak(c.G) ? pick(['Please let Mum and Dad be okay.', 'San Isidro, patron of farmers. Farm us out of this.']) : 'Father Tomás says San Isidro brings the rain. Bring the rain.', 3.5); } },
+        prompt: () => ({ label: 'Stand up', sub: given ? '' : 'stay a moment…', go: () => c.leave() }), onLeave() { st.busy = false; } });
+      c.later(() => c.sound('r/v_sigh', null, { n: 4, gain: 0.35 }), 1.5);
+    },
+  });
+
+  // ================================================================================================ [all] THE CLINIC: the drip stands
+  A.registerSpot({
+    id: 'desert.drip', map: 'desert', radius: 1.3,
+    where: W => [-1, 1].map(sx => ({ x: -73 + sx * 3 + 0.5, z: 14.25, y: 1.55, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', -73 + sx * 3 + 0.5, 1.6, 14.25, 0.14, 0.4, 0.06), rec: {} })),
+    label: 'Check the drip bag', sub: 'saline, hanging on its stand',
+    canUse: (G, P, c) => !c.state.took,
+    use(c) {
+      c.face(); c.hands(1, c.at, { inT: 0.35, hold: 0.5, out: 0.35, curl: 0.6 });
+      c.later(() => { c.sound('act/j_slosh', c.pos(0), { gain: 0.2, rate: 1.6, ref: 1.5 }); if (outbreak(c.G) && !c.state.took) { c.state.took = true; c.addItem('water', 1); c.toast('A bag of sterile saline — it\'s water, basically', 'good', 'water'); } else c.think('Half empty. Somebody was on this when it started.', 2.6); }, 0.6);
+    },
+    reset(I) { I.state.took = false; },
+  });
+
+  // ================================================================================================ [all] THE WELL TROUGH, the grove's crops, the date palms
+  A.registerSpot({
+    id: 'desert.trough', map: 'desert', radius: 1.6,
+    where: W => [{ x: -1.6, z: -5.4, y: 0.58, yaw: 0, floorY: 0, obj: hull(W.actDesert, 'box', -1.6, 0.25, -5.4, 2.3, 0.55, 0.8, 0.3), rec: {} }],
+    label: 'Splash your face at the trough', sub: c => 'the animals\' trough — don\'t drink it',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, p = c.at; st.busy = true;
+      stepUp(c, 'lean', { back: 0.75, bend: 0.5, onLeave() { st.busy = false; } });
+      c.later(() => { c.hands(0, { x: p.x, y: 0.45, z: p.z }, { inT: 0.35, hold: 0.4, out: 0.3, curl: 0.3 }); c.sound('act/j_slosh', VV(p.x, 0.4, p.z), { gain: 0.35, ref: 1.5 }); }, 0.3);
+      c.later(() => c.hands(0, o => { c.S.B.Head.getWorldPosition(o); axes(c.S.yaw); o.addScaledVector(fw, 0.12); return true; }, { inT: 0.3, hold: 0.4, out: 0.4, curl: 0.2 }), 1.1);
+      c.later(() => { c.sound('act/j_splash', VV(p.x, 1.4, p.z), { n: 2, gain: 0.2, rate: 1.6, ref: 1.5 }); c.buff('fresh', 45, { label: 'Fresh', icon: '💦', stamina: 2 }); c.think('Cold! Didn\'t swallow any. Probably.', 2.4); st.busy = false; c.leave(); }, 1.6);
+    },
+  });
+  A.registerSpot({
+    id: 'desert.crop', map: 'desert', radius: 2.4,
+    where: W => { const out = []; for (let gx = -96; gx <= -14; gx += 16) for (let gz = 66; gz <= 84; gz += 15) out.push({ x: gx + 7, z: gz + 6 - 0.75, y: 0.3, yaw: 0, floorY: 0, rec: {} }); return out; },
+    label: 'Pull up a handful of alfalfa', sub: 'green fodder for the donkeys',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, S = c.S; st.busy = true; axes(S.yaw); const p = { x: S.pos.x + fw.x * 0.5, y: 0.15, z: S.pos.z + fw.z * 0.5 };
+      c.pose('crouch', { at: { ...p, yaw: S.yaw, floorY: 0 }, pivot: { x: S.pos.x, z: S.pos.z }, onLeave() { st.busy = false; } });
+      c.later(() => { c.hands(1, p, { inT: 0.35, hold: 0.4, out: 0.4, curl: 1 }); c.sound('r/rummage', VV(p.x, 0.2, p.z), { n: 29, gain: 0.3, rate: 0.8, ref: 1.5 }); }, 0.45);
+      c.later(() => { c.think(pick(['Sweet-smelling. The donkeys go crazy for it.', 'Roots and all. Grandpa would be cross.', 'Still green. The channel must still run at night.']), 2.6); st.busy = false; c.leave(); }, 1.5);
+    },
+  });
+  // date palms (only the ones with fruit): throw a stone up into the crown, a bunch drops, pick them up
+  const DATEG = new THREE.SphereGeometry(0.035, 6, 5), DATEM = new THREE.MeshStandardMaterial({ color: 0x6a3418, roughness: 0.6 });
+  A.registerSpot({
+    id: 'desert.datePalm', map: 'desert', radius: 2.2,
+    where: W => { const sc = S0(W); if (!sc) return []; const list = (sc.by.d_fruit3 || []).filter(r => r.y > 3 && r.sx < 0.5);
+      return clusters(list, 1.4).filter(g => g.items.length >= 5).map(g => { const y0 = gY(W, g.x, g.z); return { x: g.x, z: g.z, y: 1.2, yaw: 0, floorY: y0, rec: { g, top: g.y } }; }); },
+    label: c => c.state.done ? 'The dates are out of reach now' : 'Knock down some dates', sub: c => c.state.done ? '' : 'a stone up into the crown',
+    canUse: (G, P, c) => c.state.busy ? false : c.state.done ? 'Only the high ones left. Out of reach.' : true,
+    use(c) {
+      const st = c.state, r = c.rec, G0 = c.spot.floorY; st.busy = true;
+      c.face(); c.anim('OverhandThrow', { up: true });
+      c.later(() => c.sound('r/hit_punch', VV(c.spot.x, r.top, c.spot.z), { n: 24, gain: 0.35, rate: 1.3, ref: 4 }), 0.6);
+      // one strand drops: its dates hidden in the crown, real ones fall and bounce
+      const strand = r.g.items.slice(0, 7), falls = [];
+      c.later(() => {
+        for (const it of strand) { hideInst(it); const m = new THREE.Mesh(DATEG, DATEM); m.position.set(it.x, it.y, it.z); m.castShadow = true; c.scene.add(m); falls.push({ m, v: V((Math.random() - 0.5) * 1.2, 0, (Math.random() - 0.5) * 1.2), rest: false }); }
+        c.tick(dt => { let all = true; for (const f of falls) { if (f.rest) continue; all = false; f.v.y -= 9.81 * dt; f.m.position.addScaledVector(f.v, dt); if (f.m.position.y < G0 + 0.035) { f.m.position.y = G0 + 0.035; if (Math.abs(f.v.y) > 1.5) { f.v.y *= -0.3; f.v.x *= 0.5; f.v.z *= 0.5; } else f.rest = true; } } return !all; });
+        c.later(() => c.sound('r/bodyfall', VV(c.spot.x, G0, c.spot.z), { n: 12, gain: 0.12, rate: 1.8, ref: 2 }), 0.9);
+      }, 0.75);
+      c.later(() => {
+        const f0 = falls[0] ? falls[0].m.position : c.S.pos; const p = { x: f0.x, y: G0 + 0.05, z: f0.z };
+        c.pose('crouch', { at: { ...p, yaw: Math.atan2(p.x - c.S.pos.x, p.z - c.S.pos.z), floorY: G0, y: 0.05 }, pivot: { x: c.S.pos.x, z: c.S.pos.z }, onLeave() { st.busy = false; } });
+        c.later(() => c.hands(1, p, { inT: 0.35, hold: 0.4, out: 0.4, curl: 1 }), 0.4);
+        c.later(() => { for (const f of falls) c.scene.remove(f.m); st.done = true; st.busy = false; c.addItem('dates', 1); c.SND.pickup && c.SND.pickup(); c.toast('A handful of fresh dates', 'good', 'food'); c.leave(); }, 1.2);
+      }, 2.4);
+      c.noise(c.at, 4);
+      st.strand = strand;
+    },
+    reset(I) { I.state.done = false; if (I.state.strand) for (const it of I.state.strand) showInst(it); },
+  });
+
   // ================================================================================================ styles (the haggle and jukebox panels)
   if (typeof document !== 'undefined' && !document.getElementById('zaDesertCss')) {
     const st = document.createElement('style'); st.id = 'zaDesertCss';
