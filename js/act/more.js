@@ -1133,7 +1133,9 @@ body.touch #moEmote .e b { display: none; }
       if (re) {
         L.insts = A.find.spots(L.id);
         let tg = []; if (G.state === 'play' && P.alive) { try { tg = L.find(S) || []; } catch (e) { console.error('[act] slot ' + L.id, e); } }
-        L.insts.forEach((I, k) => { if (tg[k]) I.rec.t = tg[k]; else hideSlot(I); });
+        // [all-i] a slot keeps the same person / car while it's still in range (re-sorting by distance swapped them: aiming at Tess, the list said Megan)
+        const left = tg.slice(); L.insts.forEach(I => { const j = I.rec.t ? left.indexOf(I.rec.t) : -1; if (j >= 0) left.splice(j, 1); else hideSlot(I); });
+        L.insts.forEach(I => { if (!I.rec.t && left.length) I.rec.t = left.shift(); });
       }
       if (L.insts) for (const I of L.insts) if (I.rec.t) { let ok = true; try { ok = L.place(I, I.rec.t); } catch (e) { console.error('[act] slot ' + L.id, e); ok = false; } if (ok === false) hideSlot(I); }
     }

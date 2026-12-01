@@ -483,6 +483,7 @@ export default function setup(A) {
     id: 'jungle.fire', map: 'jungle', radius: 2.1,
     where: () => [{ x: FIRES.beach.x, z: FIRES.beach.z, y: 0.5, yaw: 0, floorY: 0, fire: 'beach' }, { x: FIRES.camp.x, z: FIRES.camp.z, y: 0.5, yaw: 0, floorY: 0, fire: 'camp' }],
     bias: -0.06,   // (the fire is what you came for: it wins a near-tie with the log seats round it)
+    los: false, canUse: (G, P, c) => { const S = c.S, W = c.world, I = c.spot; if (!W.los || !S) return true; return W.los(V(S.pos.x, (S.gy || 0) + 1.15, S.pos.z), V(I.x, 1.1, I.z)); },   // [all-i] seen over the logs round it (the camp fire was blocked from most sides)
     label: c => {
       const lit = c.rec.fire === 'beach' || ST.campLit; if (!lit) return 'Light the campfire';
       const k = cookable(c.G); return !k ? 'Warm up by the fire' : k.kind === 'fish' ? `Cook your ${k.f.name.toLowerCase()}` + (ST.fish.length > 1 ? ` (${ST.fish.length} fish)` : '') : 'Heat ' + CAN[k.id];

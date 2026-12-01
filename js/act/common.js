@@ -1261,7 +1261,7 @@ export default function setup(A) {
   // every one of the generic things (one spot per kind, so the counts show per kind)
   for (const k of Object.keys(T)) {
     A.registerSpot({
-      id: 'all.' + k, map: '*', radius: 1.4,
+      id: 'all.' + k, map: '*', radius: k === 'barback' ? 1.9 : 1.4, bias: k === 'barback' ? -0.05 : 0,   // [all-i] the bottles up on the bar back win when you aim up at them (both bars the same)
       where: W => (prepAll(W), ALL.things.filter(t => t.rec.kind === k)),
       label: c => LT(k, c), sub: c => c.state.seen && T[k].lines ? 'have another look' : T[k].sub,
       canUse: (G, P, c) => { if (c.state.busy) return false; if (dupe(c.spot)) return false; if (k === 'coffee') { if (powerOut(c.world)) return 'No power. No coffee.'; if (c.state.t != null && G.t - c.state.t < 40) return 'Still too hot to make another.'; } return true; },
@@ -1383,7 +1383,7 @@ export default function setup(A) {
     if (k === 'brush') {
       const fx = Math.sin(c.spot.yaw), fz = Math.cos(c.spot.yaw);
       c.face(p.x, p.z);
-      const h = c.pose('lean', { bend: 0.22, back: 0.45, leaveLabel: 'Done' });
+      const h = c.pose('lean', { bend: 0.08, back: 0.6, leaveLabel: 'Done' });   // [all-i] stand up straight at the mirror (the camera stays back: you see the brushing hand)
       c.hands(1, { x: p.x, y: p.y + 0.05, z: p.z }, { inT: 0.3, hold: 0.1, out: 0.2, curl: 0.95 });
       c.later(() => c.sound('act/mp_tap', p, { gain: 0.35, ref: 1.2 }), 0.4);
       let t = 0; c.tick(dt => {   // the brush at your mouth, scrubbing side to side
@@ -1435,7 +1435,7 @@ export default function setup(A) {
     where: W => (W.cars || []).filter(car => car.g && car.g.userData).map(car => { const L = (car.g.userData.L || 4.4) / 2; const x = car.x + Math.sin(car.yaw) * (L - 0.55), z = car.z + Math.cos(car.yaw) * (L - 0.55); return { x, z, y: 0.95, yaw: car.yaw + Math.PI, floorY: 0, rec: { car } }; }),
     label: c => c.rec.car.alarm && !c.rec.car.alarmDone ? 'Bang on the hood' : 'Bang on the hood',
     sub: c => c.rec.car.alarm && !c.rec.car.alarmDone ? 'there\'s a red light blinking on the dash...' : 'loud',
-    canUse: (G, P, c) => !c.rec.car.hidden && !(ZA().DRIVE && ZA().DRIVE.active && ZA().DRIVE.active()),
+    canUse: (G, P, c) => { const g = c.rec.car.g; for (let o = g, k = 0; o && k < 8; o = o.parent, k++) if (!o.visible) return false; return !c.rec.car.hidden && !(ZA().DRIVE && ZA().DRIVE.active && ZA().DRIVE.active()); },   // [all-i] (really there: not a hidden outbreak wreck)
     use(c) {
       const car = c.rec.car, p = c.at; c.face(p.x, p.z);
       c.anim('Push', { up: true });
@@ -1447,5 +1447,13 @@ export default function setup(A) {
     },
   });
 
+  // [all-i] a car that's been driven off takes its hood with it (the spot follows the car, twice a second)
+  let hoodT = 0;
+  A.tick(dt => {
+    if ((hoodT -= dt) > 0) return true; hoodT = 0.5;
+    for (const I of A.find.spots('all.hood')) { const car = I.rec && I.rec.car; if (!car || !car.g) continue;
+      const L = (car.g.userData.L || 4.4) / 2, yaw = car.yaw || 0; I.x = car.x + Math.sin(yaw) * (L - 0.55); I.z = car.z + Math.cos(yaw) * (L - 0.55); I.yaw = yaw + Math.PI; }
+    return true;
+  });
   // the newspaper NEWS list must exist before 'read' builds its spots (it does: onBuild runs first)
 }

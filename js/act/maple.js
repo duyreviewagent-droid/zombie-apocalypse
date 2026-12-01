@@ -1279,7 +1279,7 @@ export default function setup(A) {
 
   // ---------------------------------------------------------------- yards: flower pots (the spare key under one?)
   A.registerSpot({
-    id: 'maple.pot', map: 'maple', radius: 1.25,
+    id: 'maple.pot', map: 'maple', radius: 1.25, bias: -0.03,   // [all-i] the pot you aim at beats a bike or ball parked by it
     where: () => list('pots'),
     label: c => c.state.looked ? 'Smell the flowers' : 'Look under the flower pot',
     canUse: (G, P, c) => c.rec.b.broken ? false : true,
@@ -1418,7 +1418,7 @@ export default function setup(A) {
 
   // ---------------------------------------------------------------- the Quick Stop: Raj's flat-top, the till, scratch cards, ice, the paper
   A.registerSpot({
-    id: 'maple.store', map: 'maple', radius: 1.4,
+    id: 'maple.store', map: 'maple', radius: 1.4, bias: c => (c.rec.k === 'till' && !obk() ? 0.06 : 0),   // [all-i] with Raj behind the counter, aiming at him opens the shop (the till only when you aim right at it)
     where: () => list('store'),
     label: c => ({ grill: 'Fry a burger on the flat-top', till: 'Ring up the till', lotto: 'Buy a scratch card', ice: 'Grab a bag of ice', news: 'Take a newspaper' })[c.rec.k],
     sub: c => ({ grill: obk() ? 'Raj left the gas on' : 'Raj won\'t mind', till: '', lotto: !c.state.free ? 'one\'s been left on the counter' : coins() >= 2 ? 'Z 2' : 'Z 2 — you\'re broke', ice: 'cool down', news: 'Z 1 in the slot' })[c.rec.k],
@@ -1570,69 +1570,82 @@ export default function setup(A) {
   });
 
   // ---------------------------------------------------------------- the street: fire hydrants (crank one open: a real jet across the road)
-  const HYD = { on: null, pts: null, arc: null, t: 0, snd: null };
+  // [all-i] every hydrant runs on its own (each has its own jet), not one at a time
+  const HYDS = new Set(), HYDM = {};
+  const hydOf = r => r.zaH || (r.zaH = { r, on: false, pts: null, arc: null, t: 0, snd: null });
   const HV = 6.2, HUP = 0.32;   // the jet's speed (m/s) and how far up it points
   function hydJet(H) {
-    if (!HYD.pts) {
+    const S = hydOf(H);
+    if (!S.pts) {
       const n = 420, geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-      HYD.pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xe4f0f6, size: 0.11, transparent: true, opacity: 0.7, depthWrite: false }));
-      HYD.pts.frustumCulled = false; HYD.pts.userData.seeds = Array.from({ length: n }, () => [Math.random(), (Math.random() - 0.5), (Math.random() - 0.5), 0.8 + Math.random() * 0.35, Math.random()]); A.scene.add(HYD.pts);
-      HYD.arcMat = new THREE.MeshStandardMaterial({ color: 0xd6e8f2, transparent: true, opacity: 0.55, roughness: 0.05, depthWrite: false });
+      if (!HYDM.pm) { HYDM.pm = new THREE.PointsMaterial({ color: 0xe4f0f6, size: 0.11, transparent: true, opacity: 0.7, depthWrite: false }); HYDM.arc = new THREE.MeshStandardMaterial({ color: 0xd6e8f2, transparent: true, opacity: 0.55, roughness: 0.05, depthWrite: false }); }
+      S.pts = new THREE.Points(geo, HYDM.pm);
+      S.pts.frustumCulled = false; S.pts.userData.seeds = Array.from({ length: n }, () => [Math.random(), (Math.random() - 0.5), (Math.random() - 0.5), 0.8 + Math.random() * 0.35, Math.random()]); A.scene.add(S.pts);
     }
-    if (HYD.arc) { A.scene.remove(HYD.arc); HYD.arc.geometry.dispose(); }
-    const pts = []; for (let k = 0; k <= 24; k++) { const t = k / 24 * flightT(); pts.push(V3(H.nozzle.x + H.dir.x * HV * t, 0.45 + HV * HUP * t - 4.9 * t * t, H.nozzle.z + H.dir.z * HV * t)); }
-    HYD.arc = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.045, 8, false), HYD.arcMat); HYD.arc.renderOrder = 3; A.scene.add(HYD.arc);
-    HYD.pts.visible = HYD.arc.visible = true;
+    if (!S.arc) {
+      const pts = []; for (let k = 0; k <= 24; k++) { const t = k / 24 * flightT(); pts.push(V3(H.nozzle.x + H.dir.x * HV * t, 0.45 + HV * HUP * t - 4.9 * t * t, H.nozzle.z + H.dir.z * HV * t)); }
+      S.arc = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.045, 8, false), HYDM.arc); S.arc.renderOrder = 3; A.scene.add(S.arc);
+    }
+    S.pts.visible = S.arc.visible = true; S.on = true; S.t = 0; HYDS.add(S);
   }
   const flightT = () => (HV * HUP + Math.sqrt((HV * HUP) ** 2 + 2 * 9.8 * 0.43)) / 9.8;
   function hydStep(dt) {
-    const H = HYD.on, p = HYD.pts; if (!H || !p) return;
-    HYD.t += dt; const a = p.geometry.attributes.position.array, ramp = Math.min(1, HYD.t / 1.0), T = flightT();
-    HYD.arc.scale.setScalar(1); HYD.arc.visible = ramp > 0.3;
-    p.userData.seeds.forEach((s, i) => {
-      if (s[4] < 0.7) {   // drops flying off the jet, spreading as they go
-        s[0] = (s[0] + dt * 1.4) % 1; const t = s[0] * T * ramp, sp = t * 0.9;
-        a[i * 3] = H.nozzle.x + H.dir.x * HV * s[3] * t + s[1] * sp; a[i * 3 + 1] = Math.max(0.03, 0.45 + HV * HUP * t - 4.9 * t * t + s[2] * sp * 0.5); a[i * 3 + 2] = H.nozzle.z + H.dir.z * HV * s[3] * t + s[2] * sp;
-      } else {             // the splash where it comes down: drops thrown up and out
-        s[0] = (s[0] + dt * 2.2) % 1; const t = s[0] * 0.45, L = HV * T * ramp, r = s[1] * 1.6 * t * 2;
-        a[i * 3] = H.nozzle.x + H.dir.x * L + r * H.dir.z + s[2] * 0.3; a[i * 3 + 1] = Math.max(0.03, 2.2 * (0.6 + s[3] * 0.4) * t - 4.9 * t * t); a[i * 3 + 2] = H.nozzle.z + H.dir.z * L - r * H.dir.x + s[2] * 0.3;
-      }
-    });
-    p.geometry.attributes.position.needsUpdate = true;
-    if (HYD.t > 25) hydOff();
+    for (const S of HYDS) {
+      const H = S.r, p = S.pts; if (!S.on || !p) { HYDS.delete(S); continue; }
+      S.t += dt; const a = p.geometry.attributes.position.array, ramp = Math.min(1, S.t / 1.0), T = flightT();
+      S.arc.visible = ramp > 0.3;
+      p.userData.seeds.forEach((s, i) => {
+        if (s[4] < 0.7) {   // drops flying off the jet, spreading as they go
+          s[0] = (s[0] + dt * 1.4) % 1; const t = s[0] * T * ramp, sp = t * 0.9;
+          a[i * 3] = H.nozzle.x + H.dir.x * HV * s[3] * t + s[1] * sp; a[i * 3 + 1] = Math.max(0.03, 0.45 + HV * HUP * t - 4.9 * t * t + s[2] * sp * 0.5); a[i * 3 + 2] = H.nozzle.z + H.dir.z * HV * s[3] * t + s[2] * sp;
+        } else {             // the splash where it comes down: drops thrown up and out
+          s[0] = (s[0] + dt * 2.2) % 1; const t = s[0] * 0.45, L = HV * T * ramp, r = s[1] * 1.6 * t * 2;
+          a[i * 3] = H.nozzle.x + H.dir.x * L + r * H.dir.z + s[2] * 0.3; a[i * 3 + 1] = Math.max(0.03, 2.2 * (0.6 + s[3] * 0.4) * t - 4.9 * t * t); a[i * 3 + 2] = H.nozzle.z + H.dir.z * L - r * H.dir.x + s[2] * 0.3;
+        }
+      });
+      p.geometry.attributes.position.needsUpdate = true;
+      if (S.t > 25) hydOff(H);
+    }
   }
-  function hydOff() { if (HYD.snd) HYD.snd.stop(0.8); HYD.snd = null; if (HYD.pts) HYD.pts.visible = false; if (HYD.arc) HYD.arc.visible = false; HYD.on = null; }
+  function hydOff(H) { const S = H && H.zaH; if (!S) return; if (S.snd) S.snd.stop(0.8); S.snd = null; if (S.pts) S.pts.visible = false; if (S.arc) S.arc.visible = false; S.on = false; HYDS.delete(S); }
+  const hydOn = r => !!(r.zaH && r.zaH.on);
   A.registerSpot({
     id: 'maple.hydrant', map: 'maple', radius: 1.3,
     where: () => list('hyd'),
-    label: c => HYD.on === c.rec ? 'Shut the hydrant' : 'Open the fire hydrant',
-    sub: c => HYD.on === c.rec ? '' : obk() ? 'loud — every one of them will hear' : 'with your bare hands. Hard.',
-    canUse: (G, P, c) => c.state.busy ? false : HYD.on && HYD.on !== c.rec ? 'One\'s already running.' : true,
+    label: c => hydOn(c.rec) ? 'Shut the hydrant' : 'Open the fire hydrant',
+    sub: c => hydOn(c.rec) ? '' : obk() ? 'loud — every one of them will hear' : 'with your bare hands. Hard.',
+    canUse: (G, P, c) => c.state.busy ? false : true,   // [all-i]
     use(c) {
-      const r = c.rec, st = c.state, shut = HYD.on === r; st.busy = true;
+      const r = c.rec, st = c.state, shut = hydOn(r); st.busy = true;
       const h = at2(c, 'crouch', 0.5, { onLeave: () => { st.busy = false; } });
       const top = P3(r.hx, 0.82, r.hz);
       let t = 0; c.tick(dt => {   // both hands on the operating nut, wrenching it round
         if (!h.on) return false; t += dt; const k = Math.sin(t * 4) * 0.05;
         c.hands(1, P3(top.x + k, top.y, top.z + 0.05), { inT: 0.15, hold: 0.1, out: 0.3, curl: 1 }); c.hands(-1, P3(top.x - k, top.y, top.z - 0.05), { inT: 0.15, hold: 0.1, out: 0.3, curl: 1 });
         if (t > 2.0) { st.busy = false;
-          if (shut) { hydOff(); c.toast('Hydrant shut', 'grey', '🚒'); }
-          else { hydJet(r); HYD.on = r; HYD.t = 0; HYD.snd = c.sound('act/d_pour', r.nozzle, { gain: 1.0, loop: true, rate: 0.6 }); c.sound('act/j_splash', r.nozzle, { n: 2, gain: 0.6 }); c.noise(c.at, obk() ? 18 : 6); c.toast('WHOOSH — water everywhere!', 'good', '🚒'); }
+          if (shut) { hydOff(r); c.toast('Hydrant shut', 'grey', '🚒'); }
+          else { hydJet(r); hydOf(r).snd = c.sound('act/d_pour', r.nozzle, { gain: 1.0, loop: true, rate: 0.6 }); c.sound('act/j_splash', r.nozzle, { n: 2, gain: 0.6 }); c.noise(c.at, obk() ? 18 : 6); c.toast('WHOOSH — water everywhere!', 'good', '🚒'); }
           c.later(() => h.on && c.leave('code'), 0.3); return false; }
         return true;
       });
       c.later(() => c.sound('act/m_scrape', r, { n: 6, gain: 0.35, rate: 0.6 }), 0.3);
     },
-    reset(I) { I.state.busy = false; hydOff(); },
+    reset(I) { I.state.busy = false; hydOff(I.rec); },
   });
 
   // ---------------------------------------------------------------- the street: manholes (lift the lid), storm drains (peek in)
+  // [all-i] a lid or grate with a car parked over it can't be reached (no kneeling inside the car)
+  const carOver = (x, z) => { const D = window.ZA && window.ZA.DRIVE; let L = D && (typeof D.cars === 'function' ? D.cars() : D.cars); if (!Array.isArray(L)) L = [];
+    for (const V2 of L) { if (!V2 || (V2.C && V2.C.hidden)) continue; const c = Math.cos(V2.yaw || 0), s = Math.sin(V2.yaw || 0), dx = x - V2.x, dz = z - V2.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.abs(lx) < (V2.hx || 0.9) + 0.45 && Math.abs(lz) < ((V2.spec && V2.spec.L) || 4.6) / 2 + 0.45) return true; }
+    const W = A.world; if (W && W.collide) { const hit = W.collide({ x, z, y: 0.2 }, 0.45); if (hit) return true; }
+    return false; };
   const MH = { hole: null, lid: null };
   A.registerSpot({
     id: 'maple.manhole', map: 'maple', radius: 1.3, los: false,
     where: () => list('mh'),
     label: c => c.state.open ? 'Slide the manhole cover back' : 'Lift the manhole cover',
-    canUse: (G, P, c) => c.state.busy ? false : true,
+    canUse: (G, P, c) => c.state.busy ? false : carOver(c.spot.x, c.spot.z) ? false : true,   // [all-i]
     use(c) {
       const r = c.rec, st = c.state, me = c.S.pos, yaw = Math.atan2(r.x - me.x, r.z - me.z); st.busy = true;
       c.pose('crouch', { at: { x: r.x, z: r.z, y: 0.05, yaw, floorY: 0 }, back: 0.6, stand: behind(r.x, r.z, yaw, 0.6), onLeave: () => { st.busy = false; } });
@@ -1654,6 +1667,7 @@ export default function setup(A) {
     id: 'maple.drain', map: 'maple', radius: 1.4, los: false,
     where: () => list('drains'),
     label: 'Peek into the storm drain',
+    canUse: (G, P, c) => !carOver(c.spot.x - Math.sin(c.spot.yaw) * 0.5, c.spot.z - Math.cos(c.spot.yaw) * 0.5),   // [all-i] (where you kneel)
     use(c) {
       const r = c.rec, st = c.state;
       const [fx, fz] = fwd(r.yaw); c.pose('crouch', { at: { x: r.x, z: r.z, y: 0.05, yaw: r.yaw, floorY: 0.11 }, back: 0.55, stand: behind(r.x, r.z, r.yaw, 0.6) }); void fx; void fz;
@@ -1719,7 +1733,7 @@ export default function setup(A) {
       if (!on) { c.G.inv.battery--; c.SND.battery && c.SND.battery(); beamOf(L).visible = true; L.t = 120; c.toast('The searchlight blazes on (2 min)', 'good', '🔦'); if (obk()) c.noise({ x: L.x, y: L.floorY, z: L.z }, 12); }
       // hold the handles and swing it with your aim
       const S = c.S, yaw0 = L.yawNow;
-      const h = c.pose('stand', { at: { x: L.x, z: L.z, y: L.y, yaw: yaw0, floorY: L.floorY }, back: 0.55, stand: behind(L.x, L.z, yaw0, 0.6),
+      const h = c.pose('stand', { at: { x: L.x, z: L.z, y: L.y, yaw: yaw0, floorY: L.floorY }, back: 0.8, stand: behind(L.x, L.z, yaw0, 0.9),   /* [all-i] behind the lamp, not inside its housing */
         update(dt) { if (!L.beam.visible) return; const cam = A.G.camYaw; if (cam != null) L.yawNow = wrapPi(cam); L.pitch = clamp((A.G.camPitch ?? -0.1) - 0.05, -0.6, -0.04); beamPose(L);
           const [fx, fz] = fwd(L.yawNow); S.yaw = S.aimYaw = S.moveA = L.yawNow; for (const sd of [1, -1]) c.hands(sd, P3(L.x - fx * 0.2 + Math.cos(L.yawNow) * 0.25 * sd * -1, L.floorY + 1.62, L.z - fz * 0.2 + Math.sin(L.yawNow) * 0.25 * sd), { inT: 0.05, hold: 0.06, out: 0.3, curl: 1 }); },
         prompt: () => ({ label: 'Let go of the searchlight', sub: c.touch ? 'drag to aim it' : 'mouse to aim it', go: () => c.leave('use') }) });

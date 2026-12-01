@@ -1395,8 +1395,9 @@ function registerAll() {
   // ---- a photo taped up in every cell
   const PHOTOS = ['a little girl holding up a fish almost as big as she is', 'a woman on a porch swing, laughing at whoever took it', 'a birthday cake with way too many candles', 'two boys in matching Little League uniforms', 'a dog in a Santa hat. It does not look happy about it', 'a pickup with JUST MARRIED on the tailgate', 'a beach. On the back, in pencil: COME HOME', 'a baby asleep on a big man\'s chest'];
   spot({
-    id: 'prison.photo', radius: 1.3,
-    where: () => { const o = []; forCells((B, r, y0, k, z0) => o.push({ x: B.cx + r * 13.79, z: z0 + 0.51, y: 1.9, yaw: r > 0 ? Math.PI / 2 : -Math.PI / 2, floorY: y0, rec: { n: (k * 7 + (r > 0 ? 3 : 0) + (y0 > 0 ? 5 : 0) + (B.id === 'B' ? 1 : 0)) % PHOTOS.length } })); return o; },
+    id: 'prison.photo', radius: 1.9, bias: -0.04, los: false,
+    canUse: (G, P, c) => { const S = c.S, W = c.world, I = c.spot; if (!W.los || !S) return true; const nx = -Math.sin(I.yaw), nz = -Math.cos(I.yaw); return W.los(new THREE.Vector3(S.pos.x, (S.gy || 0) + 1.15, S.pos.z), new THREE.Vector3(I.x + nx * 0.4, I.floorY + 1.6, I.z + nz * 0.4)); },   // (your own cell: the top bunk's frame doesn't hide it)   // [all-i] the photo you look up at wins over the bunk below it; the point stands just proud of the wall
+    where: () => { const o = []; forCells((B, r, y0, k, z0) => o.push({ x: B.cx + r * 13.71, z: z0 + 0.51, y: 1.85, yaw: r > 0 ? Math.PI / 2 : -Math.PI / 2, floorY: y0, rec: { n: (k * 7 + (r > 0 ? 3 : 0) + (y0 > 0 ? 5 : 0) + (B.id === 'B' ? 1 : 0)) % PHOTOS.length } })); return o; },
     label: 'Look at the photo', sub: 'taped to the wall',
     use(c) {
       c.face(); c.hands(1, { x: c.at.x - Math.sin(c.spot.yaw) * 0.03, y: c.at.y - 0.08, z: c.at.z - Math.cos(c.spot.yaw) * 0.03 }, { inT: 0.4, hold: 1.4, out: 0.4, curl: 0.2 });
@@ -1406,7 +1407,9 @@ function registerAll() {
   });
   // ---- every wall clock
   spot({
-    id: 'prison.clock', radius: 3.2,
+    id: 'prison.clock', radius: 3.2, los: false,   // [all-i] a clock up by the ceiling: seen from right under it too (the check is to a point below it, on your side of the wall)
+    canUse: (G, P, c) => { const S = c.S, W = c.world, I = c.spot; if (!W.los || !S) return true; const dx = S.pos.x - I.x, dz = S.pos.z - I.z, L = Math.hypot(dx, dz) || 1, k = Math.min(0.3, L * 0.5);
+      return W.los(new THREE.Vector3(S.pos.x, (S.gy || 0) + 1.15, S.pos.z), new THREE.Vector3(I.x + dx / L * k, I.floorY + Math.min(I.y, 2.2), I.z + dz / L * k)) ? true : false; },
     where: CLOCKS.map(([x, y, z, wy]) => ({ x, z, y, yaw: wy + Math.PI, floorY: 0 })),
     label: 'Check the time', sub: c => hhmm(c.G),
     use(c) {

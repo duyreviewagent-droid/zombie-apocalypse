@@ -816,7 +816,7 @@ export default function setup(A) {
   // ================================================================================================ [all] TEA (every teapot)
   // Lift the pot high and pour a long thin stream into the glass, the way it's done — sweet mint tea, twice a pot.
   A.registerSpot({
-    id: 'desert.tea', map: 'desert', radius: 1.35,
+    id: 'desert.tea', map: 'desert', radius: 1.35, bias: -0.04,   // [all-i] the pot you aim at beats the jar or can beside it (that one wins only when aimed right at)
     where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
       return clusters(sc.all('d_brass', 'd_copper'), 0.9).map(g => { const r = g.items[Math.floor(g.items.length / 2)], low = r.y < 0.5;
         return { x: r.x, z: r.z, y: r.y + 0.12, yaw: 0, floorY: 0, obj: twinOf(d, r), rec: { r, low, kitchen: r.im.material === W.kit.MAT.d_copper, cafe: r.x > 11 && r.x < 23 && r.z < -7 && r.z > -16 } }; }); },
@@ -852,7 +852,7 @@ export default function setup(A) {
   // on the lane) goes with it.
   const DARKGLASS = new THREE.MeshStandardMaterial({ color: 0x3a3226, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.85 });
   A.registerSpot({
-    id: 'desert.lantern', map: 'desert', radius: 1.5,
+    id: 'desert.lantern', map: 'desert', radius: 1.5, bias: -0.04,   // [all-i] (the same: not the clock or energy bar by it)
     where: W => { const sc = S0(W); if (!sc) return []; const d = W.actDesert;
       return (sc.by.d_lanternOn || []).map(r => {
         // standing on the belfry floor, a rooftop or the ground: whichever is just below it
