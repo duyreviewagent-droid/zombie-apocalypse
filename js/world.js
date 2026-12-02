@@ -91,6 +91,7 @@ const skyFS = `
 // ---------------------------------------------------------------- static geometry builder
 // quads straight into per-material, per-chunk arrays; textures are mapped in world metres (no stretching)
 let CH = 55;   // (phones and tablets: bigger chunks, fewer draw calls — set in makeWorld)
+let XCH = 40;   // [mob] phones / tablets: one-off detail shapes merge per 40 m cell (not the town's big chunk), so far cells can be dropped
 let WELD = false;   // phones / tablets: weld the merged quads' shared corners (a third fewer vertices to shade)
 class Builder {
   constructor() { this.g = new Map(); }
@@ -149,6 +150,7 @@ class Builder {
       const m = new THREE.Mesh(gg, MAT[A.key] || MAT.concrete);
       const glass = A.key === 'glass' || A.key === 'glassLit' || A.key === 'shopGlass' || A.key === 'frosted';
       m.castShadow = !glass && !A.key.startsWith('road') && A.key !== 'walk' && A.key !== 'drive' && !A.key.startsWith('floor') && !A.key.startsWith('rug') && !A.key.startsWith('tile');   // (wall tiles: flat on the wall, no shadow worth a pass)
+      if (WELD && m.castShadow && /^(paint\d|ceiling|curtain|wallpaper|cabinet|counter)/.test(A.key)) m.castShadow = false;   // [mob] phones / tablets: rooms' inside walls are under a roof anyway
       m.receiveShadow = true;
       if (glass) m.renderOrder = 2;
       group.add(m);
@@ -426,6 +428,7 @@ export function makeWorld(scene, renderer) {
   // through them, and the whole crown moving in the wind (each clump on its own beat; hedges hardly at all)
   function foliage(m, sway) {
     m.userData.pk = 'fol' + sway; m.alphaToCoverage = true;
+    if (LOW && m.alphaTest > 0.38) m.alphaTest = 0.38;   // [mob] no MSAA on phones: a lower cut keeps the crowns full (fewer ragged holes / jagged edges)
     chainCompile(m, sh => {
       Object.assign(sh.uniforms, FOL);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float fTime; varying vec3 vFWP; varying float vFAo; varying vec3 vFTint; attribute vec2 fcard; varying float vFCard;')   // [gfx] fcard: leaf-card coords
@@ -451,7 +454,8 @@ export function makeWorld(scene, renderer) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 fSun, fSunCol; varying vec3 vFWP; varying float vFAo; varying vec3 vFTint; varying float vFCard;')
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vFTint; diffuseColor.a *= 1.0 - smoothstep(0.55, 1.0, vFCard);')   // [gfx] round soft-edged leaf cards
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-          reflectedLight.indirectDiffuse *= vFAo; reflectedLight.directDiffuse *= mix(0.75, 1.0, vFAo);
+          reflectedLight.indirectDiffuse *= ${LOW ? 'max(vFAo, 0.8) * 1.15' : 'vFAo'}; reflectedLight.directDiffuse *= mix(0.75, 1.0, vFAo);   // [mob] phones: brighter crowns
+          ${LOW ? '#if NUM_HEMI_LIGHTS > 0\n reflectedLight.indirectDiffuse += diffuseColor.rgb * hemisphereLights[0].skyColor * 0.12;\n #endif' : ''}   // [mob] the undersides you see from a car still take the sky's light (no near-black crowns)
           { vec3 vd = normalize(vFWP - cameraPosition); float tr = pow(max(dot(vd, fSun), 0.0), 3.0);
             totalEmissiveRadiance += diffuseColor.rgb * fSunCol * (tr * 0.55 + 0.06) * vFAo; }`);
     });
@@ -710,7 +714,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   }
   // grass blades round the player (none on paving, in houses or on roads)
   const paved = [];   // [x0, z0, x1, z1]
-  const grass = LOW ? buildGrass(scene, (x, z) => density(x, z), LOW > 1 ? 26000 : 42000, LOW > 1 ? 26 : 32) : buildGrass(scene, (x, z) => density(x, z));
+  const grass = LOW ? buildGrass(scene, (x, z) => density(x, z), LOW > 1 ? 13000 : 21000, LOW > 1 ? 26 : 32) /* [mob] half the blades */ : buildGrass(scene, (x, z) => density(x, z));
   function density(x, z) {
     for (const r of paved) if (x > r[0] && x < r[2] && z > r[1] && z < r[3]) return 0;
     if (W.grassFn) { const v = W.grassFn(x, z); if (v != null) return v; }
@@ -869,16 +873,18 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     g.applyMatrix4(m);
     if (m.determinant() < 0) for (const k of XKEEP) { const a = g.attributes[k], n = a.itemSize, A = a.array; for (let i = 0; i + 2 < a.count; i += 3) for (let q = 0; q < n; q++) { const t = A[(i + 1) * n + q]; A[(i + 1) * n + q] = A[(i + 2) * n + q]; A[(i + 2) * n + q] = t; } }
-    const e = m.elements, k = mat.uuid + (shadow ? 's' : '') + '|' + Math.floor(e[12] / CH) + ',' + Math.floor(e[14] / CH);
+    const XC = WELD ? XCH : CH, e = m.elements, k = mat.uuid + (shadow ? 's' : '') + '|' + Math.floor(e[12] / XC) + ',' + Math.floor(e[14] / XC);   // [mob] XCH
     if (!XM.has(k)) XM.set(k, { mat, shadow, geos: [] });
     XM.get(k).geos.push(g);
   }
   function flushX(map, group) {
     for (const { mat, shadow, geos } of map.values()) {
+      const pr = []; if (WELD) for (const g of geos) { g.computeBoundingSphere(); if (g.boundingSphere) pr.push(g.boundingSphere.radius); }   // [mob]
       let mg = mergeGeometries(geos); for (const g of geos) g.dispose();
       if (WELD && mg) { const wg = mergeVertices(mg); if (wg !== mg) { mg.dispose(); mg = wg; } }   // [fix100] phones / tablets: weld shared corners like the town chunks
       if (!mg) continue;
       const mm = new THREE.Mesh(mg, mat); mm.castShadow = shadow; mm.receiveShadow = true; mm.geometry.computeBoundingSphere();
+      if (WELD && pr.length) { pr.sort((a, b) => a - b); mm.userData.pieceR = pr[Math.floor(pr.length * 0.8)]; }   // [mob] how big its pieces are (phones cull it by that, not by the cell)
       mm.matrixAutoUpdate = false; mm.updateMatrix();   // [fix100] static for good: no per-frame matrix compose
       group.add(mm);
     }
@@ -896,6 +902,11 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     }
     return g;
   }
+  // [mob] the same as sub(), split in two (begin ... end) for a long stretch of build code whose consts stay in scope
+  function subBegin(parent = level) { const g = new THREE.Group(); parent.add(g); const st = { g, pl: level, pB: B, pI: instLists, pX: XM }; level = g; B = new Builder(); instLists = new Map(); XM = new Map(); return st; }   // [mob]
+  function subEnd(st) { const g = st.g; B.finish(g, MAT); flushX(XM, g);   // [mob]
+    for (const L of instLists.values()) { const { geo, mat, ms, shadow } = L; const im = new THREE.InstancedMesh(geo, mat, ms.length); ms.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false; im.updateMatrix(); g.add(im); L.im = im; }
+    level = st.pl; B = st.pB; instLists = st.pI; XM = st.pX; return g; }   // [mob]
   const tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpE = new THREE.Euler();
   const mat4 = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) => { tmpQ.setFromEuler(tmpE.set(rx, ry, rz, 'YXZ')); return new THREE.Matrix4().compose(tmpP.set(x, y, z), tmpQ, tmpS.set(sx, sy, sz)); };
   const mesh = (geo, mat, x, y, z, ry = 0, shadow = true, parent = level) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; };
@@ -1794,8 +1805,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     if (opts.frame) {
       const T2 = opts.wallT || 0.2, tr = f => 'trim';
       const bx = (lx0, lx1, y0, y1, lz0, lz1, key = tr) => { const [cx, cz] = L((lx0 + lx1) / 2, (lz0 + lz1) / 2); B.box(cx, y0, cz, (lx1 - lx0) / 2, y1, (lz1 - lz0) / 2, yaw, key, TILE); };
-      bx(-0.055, -0.004, 0, DOOR_H + 0.06, -T2 / 2 - 0.01, T2 / 2 + 0.01); bx(w + 0.004, w + 0.055, 0, DOOR_H + 0.06, -T2 / 2 - 0.01, T2 / 2 + 0.01);
-      bx(-0.055, w + 0.055, DOOR_H + 0.006, DOOR_H + 0.06, -T2 / 2 - 0.01, T2 / 2 + 0.01);
+      // [mob] the jambs and head overlap the leaf's edges by 1.2 cm (they used to stop 4-6 mm short: a pixel-thin slit
+      // the sky showed through, dotted white/black along the frame at night); the leaf's edges tuck in behind them
+      bx(-0.055, 0.012, 0, DOOR_H + 0.06, -T2 / 2 - 0.01, T2 / 2 + 0.01); bx(w - 0.012, w + 0.055, 0, DOOR_H + 0.06, -T2 / 2 - 0.01, T2 / 2 + 0.01);   // [mob]
+      bx(-0.055, w + 0.055, DOOR_H - 0.012, DOOR_H + 0.06, -T2 / 2 - 0.01, T2 / 2 + 0.01);   // [mob]
       for (const sd of [1, -1]) {
         const z0 = sd * (T2 / 2), z1 = sd * (T2 / 2 + 0.018), lo = Math.min(z0, z1), hi = Math.max(z0, z1);
         bx(-0.13, -0.055, 0, DOOR_H + 0.13, lo, hi); bx(w + 0.055, w + 0.13, 0, DOOR_H + 0.13, lo, hi); bx(-0.13, w + 0.13, DOOR_H + 0.06, DOOR_H + 0.13, lo, hi);
@@ -2350,6 +2363,9 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     { const [dx2, dz2] = P(8.6, 12); curbCut(dx2, dz2, 1.75); }
 
     // ---- furniture and the cupboards to search ----
+    // [mob] phones / tablets: everything inside is merged into this house's own group (not the town's chunks), drawn
+    // only from inside or right outside it, and never in the sun's shadow pass (the roof shades it anyway)
+    const inS = LOW && !CI && !BRK ? subBegin() : null;   // [mob]
     const F = (lx, lz, hxx, hzz, y0, y1, mat, surf = 'wood', solidIt = true, ry = 0) => { const [x, z] = P(lx, lz); return block(x, y0, z, hxx, y1, hzz, yaw + ry * flip, mat, surf, solidIt); };
     const C = (kind, lx, lz, y, label) => { const [x, z] = P(lx, lz); return container(kind, x, z, y, label, yaw, H); };
     // ---- furniture you can open: hollow units with shelves and things inside; doors swing, drawers slide ----
@@ -2762,6 +2778,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       if (!LOWH && r8() < 0.75) { const fa = MAT['fabric' + Math.floor(r8() * 5)], fb = MAT['fabric' + Math.floor(r8() * 5)]; hm(IK.pile, fa, 2.1 + r8() * 0.3, 0.035, 3.0, r8() * 6, 1, 1, 1, 0, 0, true); hm(IK.pile, fb, 2.3, 0.06, 3.1, r8() * 6, 0.7, 0.9, 0.6, 0.1, 0, false); }
       if (r8() < 0.7) for (const o of [-0.06, 0.07]) AG('shoe', pick(['sneaker', 'sneaker', 'rubber']), IK.shoe, 3.0 + o, 0.03, 2.15 + o * 2, 0.9 + (r8() - 0.5) * 0.8, 1, 0, 0, false);
     }
+    if (inS) { const g = subEnd(inS); H.inG = g; g.userData.perfIn = true; g.traverse(o => { if (o.isMesh) o.castShadow = false; }); }   // [mob]
     // ---- the occupants are long gone (or not): a blood trail, sometimes ----
     if (r() < 0.4) { const [bx, bz] = P(-3 + r() * 5, 2 + r() * 2); chaos(hx, hz, () => W.blood(bx, bz, 0.6 + r() * 0.9, 0.035), 'house' + H.id); }
     // spots inside where a zombie might be standing
@@ -4893,6 +4910,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       const im = new THREE.InstancedMesh(geo, mat, ms.length);
       ms.forEach((m, i) => im.setMatrixAt(i, m));
       im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere();
+      if (LOW && geo.userData && geo.userData.mobHalf && ms.length > 3) { im.count = Math.ceil(ms.length / 2); im.castShadow = false; }   // [mob] ground cover (a map marks it): half of it on phones / tablets (a random half: they went in in random order)
       level.add(im); L.im = im;
     }
     instLists.clear();
@@ -5374,6 +5392,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     }
     // re-bake the reflections every half hour of sky change (a couple of ms)
     const key = Math.round(h * 2) + '|' + Math.round((W.sunny || 0) * 4) + '|' + Math.round(k * 4);
+    { const sg = (W.presetName || '') + (night > 0.5 ? 'N' : 'D') + Math.round((W.sunny || 0) * 2) + Math.round(k * 2);   // [mob] a big sky change (time jump, day/night flip, new map, the clear day arriving) re-bakes at once: no orange-to-neutral pop
+      if (Math.abs(h - (W._envLH ?? h)) > 0.5 || sg !== W._envSG) { W._envKey = undefined; W._envT = undefined; } W._envLH = h; W._envSG = sg; }   // [mob]
     { const now = performance.now() / 1000; if (key !== W._envKey && (W._envKey === undefined || now - (W._envT ?? -99) > 4)) { W._envKey = key; W._envT = now; rebakeEnv(); } }
   };
   const DRY = (() => { const t = new THREE.DataTexture(new Uint8Array(16 * 4).fill(255), 4, 4); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; })();
@@ -5387,6 +5407,17 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   const WET = ['road', 'walk', 'drive', 'concrete', 'curb', 'shingle0', 'shingle1', 'shingle2', 'brick', 'plank', 'fence', 'roadLine', 'roadWhite'].map(k => MAT[k]).filter(Boolean).map(m => [m, m.roughness, m.color.clone()]);
   W.setTime(8);
 
+  // [mob] phones / tablets (no MSAA): fine wire meshes (chain-link, razor wire) shimmer into moire past ~15 m. Fade them
+  // out with distance (blended, mipmapped alpha instead of a hard cut-out): a soft tint far off, crisp wires up close.
+  W.mobFade = (m, near = 12, far = 32, keep = 0.3, cut = 0.04) => {   // [mob]
+    if (!LOW || !m || m.userData.mobFade) return; m.userData.mobFade = true;
+    const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.call(m);
+    m.transparent = true; m.depthWrite = false; m.alphaTest = cut; if (m.map) { m.map.generateMipmaps = true; m.map.minFilter = THREE.LinearMipmapLinearFilter; m.map.needsUpdate = true; }
+    m.onBeforeCompile = (sh, r) => { if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev.call(m, sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `diffuseColor.a *= 1.0 - ${(1 - keep).toFixed(3)} * smoothstep(${near.toFixed(1)}, ${far.toFixed(1)}, length(vViewPosition));\n#include <alphatest_fragment>`); };
+    m.customProgramCacheKey = () => pk + 'mobF' + near + far + keep; m.needsUpdate = true;
+  };
+  W.mobFade(MAT.chainlink, 10, 30, 0.45);   // [mob]
   // ================================================================ light build (phones and tablets only)
   // Nothing here runs on desktop. Collisions, nav, searching are untouched: only what gets drawn changes.
   // - small things far away aren't drawn (and so cast no shadow): hidden by layer mask (the game's own .visible
@@ -5401,9 +5432,19 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   }
   W.cheapMat = cheapMat;
   function lightBuild() {
-    const base = LOW > 1 ? 16 : 26, per = LOW > 1 ? 16 : 20, bigR = LOW > 1 ? 7 : 9, far = LOW > 1 ? 130 : 180, seen = new Set(CULL.map(c => c[0]));
+    const base = LOW > 1 ? 16 : 24, per = LOW > 1 ? 11 : 15, bigR = LOW > 1 ? 7 : 9, far = LOW > 1 ? 110 : 150,   /* [mob] tighter (was per 16/20, far 130/180): what's dropped is deep in the haze */ seen = new Set(CULL.map(c => c[0]));
     level.traverse(o => {
       if (o.material) for (const m of [].concat(o.material)) cheapMat(m);
+      if (o.castShadow && o.material && o.material.userData && o.material.userData.mobFade) o.castShadow = false;   // [mob] faded wire mesh: its shadow would print solid
+      // [mob] a merged mesh of nothing but small detail (taps, knobs, trim pieces, bolts): its triangles average under ~12x12 cm,
+      // so its shadow is a few texels of noise — not worth drawing it again in the shadow pass
+      if (o.castShadow && o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes.position && !o.userData.mobAreaDone) { o.userData.mobAreaDone = 1;
+        const g = o.geometry, pa = g.attributes.position.array, ix = g.index ? g.index.array : null, nT = ix ? ix.length / 3 : pa.length / 9;
+        if (nT > 200) { let A = 0; const st = Math.max(1, Math.floor(nT / 4000));   // (a sample of the triangles)
+          for (let t = 0, n = 0; t < nT; t += st, n++) { const a = (ix ? ix[t * 3] : t * 3) * 3, b = (ix ? ix[t * 3 + 1] : t * 3 + 1) * 3, c = (ix ? ix[t * 3 + 2] : t * 3 + 2) * 3;
+            const ux = pa[b] - pa[a], uy = pa[b + 1] - pa[a + 1], uz = pa[b + 2] - pa[a + 2], vx = pa[c] - pa[a], vy = pa[c + 1] - pa[a + 1], vz = pa[c + 2] - pa[a + 2];
+            A += 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx); }
+          const sc = o.matrixWorld.getMaxScaleOnAxis(); if (A / Math.ceil(nT / st) * sc * sc < 0.015) o.castShadow = false; } }
       if (!o.isMesh || o.isSkinnedMesh || seen.has(o) || o.frustumCulled === false || o.layers.mask !== 1) return;
       let sp;
       if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); sp = o.boundingSphere; }
@@ -5423,8 +5464,9 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       if (item < (LOW > 1 ? 0.35 : 0.2) && o.castShadow && !o.isInstancedMesh) o.castShadow = false;   // smaller than a shadow texel at this map size
       if (o.isInstancedMesh && item < (LOW > 1 ? 0.2 : 0.12) && o.castShadow) o.castShadow = false;
       // big merged chunks (whole blocks of street) only go once they're deep in the fog
+      let pc = false; if (o.userData.pieceR != null && o.userData.pieceR < bigR) { item = Math.max(o.userData.pieceR, 0.5); slack = r; pc = true; }   // [mob] merged small pieces: by piece size, from the cell's edge
       const D = item >= bigR ? far : base + item * per;
-      if (item >= bigR) slack = r;
+      if (item >= bigR && !pc) slack = r;
       CULL.push([o, sp.center.x, sp.center.y, sp.center.z, slack, D * D, false]);
     });
     W.cullCount = CULL.length;
@@ -5551,11 +5593,20 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   // ================================================================ per frame
   const texel = (SS * 2) / sun.shadow.mapSize.x;
   let lampT = 0, houseT = 0;
-  const HOUSE_D = LOW > 1 ? 22 : LOW ? 32 : 48;   // a house's cupboards and drawers are drawn this close (phones: only next door)
+  const HOUSE_D = LOW > 1 ? 22 : LOW ? 32 : 48;
+  const IN_D = LOW > 1 ? 11 : 14;   // [mob] a house's insides (phones / tablets): drawn from inside it or within a few steps of its walls   // a house's cupboards and drawers are drawn this close (phones: only next door)
   W.update = (dt, t, focus, inside) => {
-    { const now = performance.now(); if (now >= dtNext) { detailPass(); perfScan(); shadowProxies(); /* [perf2] */ dtNext = now + (dtN++ < 8 ? 4000 : 30000); } }   // [design2] (the first frame, then whatever gets built later)
+    if (!W._envFirst) { W._envFirst = true; rebakeEnv(); }   // [mob] the first frame drawn: reflections baked from the sky that's up now
+    { const now = performance.now(); if (now >= dtNext) { detailPass(); perfScan(); shadowProxies(); /* [perf2] */ if (LOW) lightBuild(); /* [mob] pick up what other modules built later (drivable cars' wheels, map props) */ dtNext = now + (dtN++ < 8 ? 4000 : 30000); } }   // [design2] (the first frame, then whatever gets built later)
     sun.target.position.set(Math.round(focus.x / texel) * texel, 0, Math.round(focus.z / texel) * texel);
-    sun.position.copy(sun.target.position).addScaledVector(W.lightDir || sunDir, 140);
+    if (!LOW) sun.position.copy(sun.target.position).addScaledVector(W.lightDir || sunDir, 140);
+    else {   // [mob] phones / tablets: the shadow camera starts just above the tallest thing on the map (not 140 m up-sun):
+      // with the sun high, nothing far up-sun can throw a shadow into the box, and it's no longer drawn in the shadow pass
+      if (W._shN !== W.boxes.length) { W._shN = W.boxes.length; let m = 12; for (const b of W.boxes) if (b.y1 > m && b.y1 < 80) m = b.y1; W._shH = m + 4; }
+      const ld = W.lightDir || sunDir, L = clamp(W._shH / Math.max(ld.y, 0.12), 30, 140), sc = sun.shadow.camera, f = Math.round(L + 45);
+      sun.position.copy(sun.target.position).addScaledVector(ld, L);
+      if (sc.far !== f) { sc.far = f; sc.updateProjectionMatrix(); }
+    }
     dome.position.copy(focus);
     ground.position.set(Math.round(focus.x / 50) * 50, ground.userData.y, Math.round(focus.z / 50) * 50);
     W.hills.position.set(focus.x, 0, focus.z);
@@ -5592,7 +5643,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     }
     // the cupboards and drawers (their doors, fronts, insides) of houses far away aren't drawn
     // (and an attic's insides only near it; its pull-down ladder a bit further, seen through the kitchen window)
-    if ((houseT -= dt) <= 0) { houseT = 0.4; for (const H of W.houses) { const d = Math.hypot(H.x - focus.x, H.z - focus.z); if (H.HG) { const v = H === inside || d < HOUSE_D; if (H.HG.visible !== v) H.HG.visible = v; } if (H.atticG) { const v = H === inside || d < 14; if (H.atticG.visible !== v) H.atticG.visible = v; } if (H.ladderG) { const v = H === inside || d < 26; if (H.ladderG.visible !== v) H.ladderG.visible = v; } } }
+    if ((houseT -= dt) <= 0) { houseT = 0.4; for (const H of W.houses) { const d = Math.hypot(H.x - focus.x, H.z - focus.z); if (H.HG) { const v = H === inside || d < HOUSE_D; if (H.HG.visible !== v) H.HG.visible = v; } if (H.inG) { const v = H === inside || d < IN_D; if (H.inG.visible !== v) H.inG.visible = v; } /* [mob] */ if (H.atticG) { const v = H === inside || d < 14; if (H.atticG.visible !== v) H.atticG.visible = v; } if (H.ladderG) { const v = H === inside || d < 26; if (H.ladderG.visible !== v) H.ladderG.visible = v; } } }
     // up in an attic (or on a roof): what's downstairs can't be searched from there, and the attic's own things can
     const fy = focus.gy || 0, up = fy > 2.2;
     // [fix100] each house container shows on its own floor only (attic, warden's office, stadium upper decks), by floor height
@@ -5811,6 +5862,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i) + (x0 + x1) / 2, z = p.getZ(i) + (z0 + z1) / 2; p.setY(i, fn(x, z) - 0.006); }
     g.computeVertexNormals();
+    W.terrainGrid = { x0, z0, dx: (x1 - x0) / nx, dz: (z1 - z0) / nz, nx, nz };   // [mob] the sheet's own grid: overlays (beach sand) can follow its exact triangles
     if (terrainMesh) { level.remove(terrainMesh); terrainMesh.geometry.dispose(); }
     terrainMesh = new THREE.Mesh(g, groundMat); terrainMesh.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); terrainMesh.receiveShadow = true; scene.add(terrainMesh);
     ground.userData.y = -0.6;   // the endless flat sheet drops under the terrain (it still shows past its edge)

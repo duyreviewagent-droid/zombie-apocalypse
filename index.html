@@ -1035,6 +1035,49 @@ html body.touch.tablet #compass span.m { color: #ffd27a !important; }
 /* interaction prompt: key + text column */
 #prompt .tx { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; text-align: left; }
 #prompt .tx .sm { margin-top: 0 !important; }
+/* =============================== [mob] phone / iPad HUD: lanes, overlays, text =============================== */
+/* [mob] narrow phones: the NIGHT pill goes on the clock's left (on the right the emoji button sat on it; under it, the compass) */
+@media (max-width: 699px) { html.touch #clock .n { left: auto !important; right: 100% !important; top: 50% !important; transform: translateY(-50%) !important; margin: 0 2px 0 0 !important; font-size: 9px !important; padding: 1px 5px !important; letter-spacing: .14em !important; white-space: normal !important; width: max-content; max-width: 46px; text-align: center; line-height: 1.25; } }
+/* [mob] weapon slots: gone while driving; small phones / no room: labels shrink to the icon */
+body.touch.tcDrive #slots, body.touch.driving #slots { visibility: hidden !important; pointer-events: none !important; }
+@media (max-height: 400px) { html.touch #slots .slot { min-width: 36px !important; padding: 4px 0 3px !important; font-size: 8px !important; letter-spacing: .04em !important; } html.touch #slots .slot .ic { font-size: 17px !important; } }
+body.touch.mobSlotTight #slots .slot { font-size: 0 !important; padding: 5px 0 !important; min-width: 34px !important; } body.touch.mobSlotTight #slots .slot b { font-size: 8px !important; }
+/* [mob] boss bar: never over the backpack, pause, a note or a menu */
+body.bagopen #bossBar, body.tcBag #bossBar, body.paused #bossBar, body:has(#bag.show) #bossBar, body:has(.screen.show) #bossBar, body:has(#phone.show) #bossBar { visibility: hidden !important; }
+body.touch.phone #bossBar b { font-size: 15px !important; letter-spacing: .14em !important; margin-bottom: 2px !important; overflow: hidden; text-overflow: ellipsis; }
+body.touch.phone #bossBar.giant b { font-size: 18px !important; } body.touch.phone #bossBar .tr { height: 7px !important; }
+/* [mob] the tutorial / TIP card: solid (no ghost text through it), above the other HUD chips */
+#tut { background-color: rgba(14,13,12,.96) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; z-index: 12 !important; }
+body.touch.phone #tut.tip .tk { display: none !important; }
+body.touch.phone #tut.tip #tutTitle { font-size: 17px !important; } body.touch.phone #tut.tip #tutText { font-size: 12px !important; line-height: 1.25 !important; } body.touch.phone #tut.tip .tb { padding: 4px 10px 6px !important; } /* [mob] compact TIP card */   /* [mob] keycaps mean nothing on a phone: the text says which button */
+body.touch.phone.mobTip #toasts, body.touch.phone.mobTip .mpfeed, body.touch.phone.mobTip #mpFeed, body.touch.phone.mobTip .hintList { visibility: hidden !important; }
+/* [mob] toasts: one at a time on phones (main.js queues the rest); achievements top-centre under the clock */
+@media (max-height: 560px) { html.touch #achToasts { top: calc(env(safe-area-inset-top, 0px) + 50px) !important; bottom: auto !important; right: auto !important; left: 50% !important; transform: translateX(-50%) !important; width: min(300px, 46vw) !important; flex-direction: column !important; z-index: 24; }
+  html.touch .zach-toast { transform: translateY(-20px); } html.touch .zach-toast.in { transform: none; } html.touch .zach-toast.out { transform: translateY(-16px); } }
+/* [mob] the big chapter / intro card on phones: narrower, a bit lower, its sub-line out of the way of MASH */
+body.touch.phone #big { top: 28% !important; max-width: 60vw !important; z-index: 10; }   /* (over the USE prompt for its few seconds, not tangled with it) */
+body.touch.phone #big .t { font-size: clamp(24px, 9vh, 40px) !important; }
+body.touch.phone #big .s { font-size: 11px !important; letter-spacing: .12em !important; }
+body:has(#tcMash.show) #big .s, body.grabbed #big .s { display: none !important; }
+body.touch.phone #toasts .toast { box-sizing: border-box; }   /* [mob] main.js caps their width beside the stick */
+body.touch.phone.tcBig #prompt { opacity: 0 !important; pointer-events: none !important; }   /* [mob] the chapter card and the USE prompt shared one spot */
+/* [mob] result / YOU DIED on a short landscape phone: compact tiles in one scrolling row, buttons always reachable */
+@media (max-height: 400px) {
+  html.touch #result .zst-rtiles { display: flex !important; gap: 5px !important; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 24px; }
+  html.touch #result .zst-rtiles::-webkit-scrollbar { display: none; }
+  html.touch #result .zst-rtiles .zst-tile { flex: 0 0 auto; min-width: 82px; padding: 5px 8px !important; }
+  html.touch #result .zst-rtiles .zst-tile b { font-size: 19px !important; margin-top: 1px !important; }
+  html.touch #result .zst-rtiles .zst-tile small { font-size: 10px !important; white-space: nowrap; }
+  html.touch #result .zst-rtiles .zst-tile .ic { font-size: 14px !important; }
+  html.touch #result .zst-results { margin: 6px 0 !important; }
+  html.touch #result h2 { font-size: 34px !important; margin: 0 !important; }
+}
+/* [mob] interaction prompt on phones: smaller, two lines at most, never wider than 40vw */
+@media (max-height: 560px) {
+  html body.touch.phone #prompt:not(:empty) { font-size: 12px !important; letter-spacing: .08em !important; padding: 6px 12px 6px 8px !important; gap: 8px !important; max-width: 40vw !important; line-height: 1.2; }
+  html body.touch.phone #prompt .tx { max-height: 3.4em; overflow: hidden; }
+  html body.touch.phone #prompt .sm { font-size: 10px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+}
 </style>
 </head>
 <body>

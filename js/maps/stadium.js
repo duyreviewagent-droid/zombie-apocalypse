@@ -796,7 +796,7 @@ export function buildMap(K) {
   const E2 = 106;
   palisade(-E2, -E2, -8, -E2); palisade(8, -E2, E2, -E2); palisade(E2, -E2, E2, E2); palisade(E2, E2, 8, E2); palisade(-8, E2, -E2, E2); palisade(-E2, E2, -E2, -E2);
   for (const z of [-E2, E2]) {
-    K.chaos(0, z, () => { K.barricade(-4, z + Math.sign(-z) * 1.5, 0); K.barricade(0.5, z + Math.sign(-z) * 1.5, 0); K.barricade(4.5, z + Math.sign(-z) * 1.5, 0); K.policeCar(-2.5, z + Math.sign(-z) * 6, 0.25); for (let i = 0; i < 6; i++) K.cone(-6 + i * 2.4, z + Math.sign(-z) * 3.2, R() < 0.2); });
+    K.chaos(0, z, () => { K.barricade(-4, z + Math.sign(-z) * 1.5, 0); K.barricade(0.5, z + Math.sign(-z) * 1.5, 0); K.barricade(4.5, z + Math.sign(-z) * 1.5, 0); K.policeCar(z < 0 ? 14 : -2.5, z + Math.sign(-z) * 6, z < 0 ? 0.1 : 0.25); /* [mob] north: clear of the flagpole row (x -9..9, z -99) so it can drive off */ for (let i = 0; i < 6; i++) K.cone(-6 + i * 2.4, z + Math.sign(-z) * 3.2, R() < 0.2); });
     for (const sx of [-1, 1]) { K.WX(G.box, MAT.sdPalisade, sx * 8, 1.6, z, 0, 0.3, 3.2, 0.3); K.solid(sx * 8, z, 0.2, 0.2, 0, 3.2, 'metal'); }
   }
   // the club plaza (north): a statue, flagpoles, the burger van, the programme hut, the ticket office, trees
@@ -1135,7 +1135,7 @@ export function buildMap(K) {
   };
   // 60% fewer fans everywhere (seats and the standing crowd), and fewer again on phones / tablets; an even spread,
   // picked without touching the layout's random sequence
-  const keep = 0.4 * (LT > 1 ? 0.4 : LT ? 0.65 : 1), thin = l => l.filter((f, i) => (i * 0.6180339887) % 1 < keep);
+  const keep = 0.4 * (LT > 1 ? 0.2 : LT ? 0.4 : 1) /* [mob] half again on phones / tablets */, thin = l => l.filter((f, i) => (i * 0.6180339887) % 1 < keep);
   // (nobody standing inside a wall, a van, a coach, a hut or a crowd barrier)
   const clear = ([x, z]) => !W.boxes.some(b => !b.fan && b.y0 < 1.5 && b.y1 > 0.2 && Math.abs((x - b.x) * b.c - (z - b.z) * b.s) < b.hx + 0.3 && Math.abs((x - b.x) * b.s + (z - b.z) * b.c) < b.hz + 0.3);
   const farSeat = people(dress(thin(fans), true), SEAT, true), farStand = people(dress(thin(standers).filter(clear), false), STAND, false);
@@ -1190,7 +1190,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
     m.customProgramCacheKey = () => 'sdHuman2';
     return m;
   };
-  const NEAR = { R: LT > 1 ? 12 : LT ? 16 : 24, cap: { stand: LT > 1 ? 8 : LT ? 14 : 36, sit: LT > 1 ? 8 : LT ? 14 : 40 }, t: 0 };
+  const NEAR = { R: LT > 1 ? 9 : LT ? 12 : 24, cap: { stand: LT > 1 ? 4 : LT ? 8 : 36, sit: LT > 1 ? 4 : LT ? 8 : 40 }, t: 0 };   // [mob] phones / tablets: fewer, nearer real bodies (each is a full character mesh)
   // (not the 'human' body: its red tailcoat and black top hat are what YOU wear — nobody in the crowd looks like you)
   const KIND_IDS = KINDS ? ['butler', 'coach', 'michelle'].filter(k => KINDS[k] && KINDS[k].root) : [];
   // (baked a body at a time after the map is up — one every 0.3 s, standing first — so loading doesn't wait for them)
@@ -1213,7 +1213,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
   // the same every time you come back; the shirt and trousers the fan's own, so nothing changes colour as he's handed
   // over). Standing ones idle and bounce with the cheer; seated ones are posed once and left (they cost nothing then).
   // The pool is built a body at a time after the bakes; a hand-over is at most two new people a tick.
-  const SOL = { per: LT > 1 ? 2 : LT ? 3 : 4, pool: [], fail: 0 };
+  const SOL = { per: LT > 1 ? 1 : LT ? 2 : 4, pool: [], fail: 0 };   // [mob] (phones: one rigged body per kind)
   STADIUM.sol = SOL;   // (test hook)
   const ckey = (far, i) => 'sdcrowd:' + (far.seated ? 's' : 'p') + i;
   const hx = c => { tmpCol.copy(c); return tmpCol.getHex(); }, tmpCol = new THREE.Color();

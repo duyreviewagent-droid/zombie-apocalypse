@@ -32,6 +32,7 @@ export function init(env) {
   document.body.appendChild(badge);
   const st = document.createElement('style');
   st.textContent = `#zCount { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 96px); z-index: 7; display: none; gap: 10px; align-items: center; padding: 5px 12px; border-radius: 3px; background: rgba(10,10,9,.62); border: 1px solid rgba(255,255,255,.12); color: #ece6da; font: 500 13px Oswald, sans-serif; letter-spacing: .12em; white-space: nowrap; pointer-events: none; }
+body.phone #zCount { font-size: 12px; padding: 3px 9px; gap: 6px; letter-spacing: .08em; } #zCount.mobMini { gap: 5px; } /* [mob] */
 #zCount b { color: #ff8a70; font-weight: 600; } #zCount .ch { color: #ff4a3a; }
 body.playing.accZ #zCount { display: flex; }
 #zCount.accOff, body.bagopen #zCount, body.tcBag #zCount, body.paused #zCount, body:has(.screen.show) #zCount { display: none !important; } /* [fix100] */
@@ -95,7 +96,7 @@ function cacheRects() {
   const touch = [...document.querySelectorAll('#tc .tb')].map(vis).filter(Boolean), tut = id('tut'), vit = id('vitals');
   hudR = ['vitals', 'weapon', 'slots', 'compass', 'zCount', 'obj', 'clock', 'tut', 'caption', 'prompt', 'bossBar', 'help'].map(id).filter(Boolean).concat(touch);
   arrowBlock = touch.concat([tut, vit].filter(Boolean));
-  if (badge) {
+  if (badge && !document.body.classList.contains('phone')) {   // [mob] phones: lanes() places it
     const cp = id('compass'), bb = document.getElementById('bossBar');
     let top = cp ? cp.bottom + 6 : 60;
     if ((document.body.classList.contains('bossOn') || (bb && bb.classList.contains('on'))) && bb) { const r = bb.getBoundingClientRect(); if (r.height > 1) top = Math.max(top, r.bottom + 6); else top += 48; }
@@ -103,6 +104,57 @@ function cacheRects() {
     badge.style.top = (top / zm).toFixed(1) + 'px';
   }
 }
+// [mob] phones: the top-centre lanes — clock (+compass), then the caption, then #zCount, then the boss bar — each placed
+// below the one above from measured rects, centred in the free gap between the left panels and the right-hand buttons / slots.
+// Also keeps the weapon slots a few px above the JUMP / BAG ring (touch). Runs 5x a second; writes only when a value changes.
+const mobSet = (el, k, v) => { if (!el || el['_mob' + k] === v) return; el['_mob' + k] = v; if (v == null) el.style.removeProperty(k); else el.style.setProperty(k, v, 'important'); };
+function mobRect(el) { if (!el) return null; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null; const cs = getComputedStyle(el); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05 ? null : r; }
+function mobGap(y0, y1, W) {   // free [L, R] across the band y0..y1
+  let L = 8, R = W - 8; const cx = W / 2;
+  const els = [...document.querySelectorAll('#vitals, #obj, #slots, #tcT .tb, #tc .tb, #mpChatBtn')];
+  for (const el of els) { const r = mobRect(el); if (!r || r.bottom < y0 || r.top > y1) continue; if (r.right <= cx + 40) L = Math.max(L, r.right + 6); else if (r.left >= cx - 40) R = Math.min(R, r.left - 6); }
+  return [L, R];
+}
+function mobPlace(el, top, L, R, maxW) {   // fixed, centred in [L, R]; zoom-aware (WebKit zooms offsets too)
+  const cx = innerWidth / 2, cw = Math.min(cx - L, R - cx) * 2, zm = parseFloat(getComputedStyle(el).zoom) || 1;
+  let w = Math.max(120, Math.min(maxW, R - L)); const ew = Math.min(w, el.getBoundingClientRect().width || w);
+  const centred = cw >= ew * 0.7, mid = centred ? cx : (L + R) / 2; if (centred) w = Math.max(120, Math.min(w, cw));   // screen centre (a bit narrower if need be), else the middle of the free gap
+  mobSet(el, 'top', (top / zm).toFixed(1) + 'px'); mobSet(el, 'bottom', 'auto'); mobSet(el, 'left', (mid / zm).toFixed(1) + 'px'); mobSet(el, 'max-width', (w / zm).toFixed(1) + 'px');
+}
+function mobUnplace(el) { if (el) for (const k of ['top', 'bottom', 'left', 'max-width', 'width']) mobSet(el, k, null); }
+function lanes() {
+  const B = document.body; if (!B.classList.contains('touch')) return;
+  const W = innerWidth, H = innerHeight, phone = B.classList.contains('phone');
+  // weapon slots (phone + tablet): 7 px above the highest right-hand ring button under them, never up into the top row
+  const sl = document.getElementById('slots'), sr = mobRect(sl);
+  if (sl && sr) {
+    let lim = H; for (const b of document.querySelectorAll('#tcR .tb')) { const r = mobRect(b); if (r && r.right > sr.left && r.left < sr.right && r.top > sr.top - 4) lim = Math.min(lim, r.top); }
+    let topRow = 0; for (const b of document.querySelectorAll('#tcT .tb, #tcT #mpChatBtn')) { const r = mobRect(b); if (r) topRow = Math.max(topRow, r.bottom); }
+    const want = Math.max(topRow + 4, Math.min(sr.top, lim - 7 - sr.height));
+    if (Math.abs(want - sr.top) > 1) { const zm = parseFloat(getComputedStyle(sl).zoom) || 1, cur = parseFloat(getComputedStyle(sl).top) || 0; mobSet(sl, 'top', (cur + (want - sr.top) / zm).toFixed(1) + 'px'); }
+    B.classList.toggle('mobSlotTight', sr.height + topRow + 4 + 7 > lim);   // [mob] no room even up top: index.html shrinks the labels
+  }
+  if (!phone) {   // [mob] tablets: only the boss bar moves — under the compass / caption (cacheRects then puts #zCount under it)
+    const bb = document.getElementById('bossBar');
+    if (bb && bb.classList.contains('on')) { let yy = 0; for (const k of ['compass', 'caption']) { const e = document.getElementById(k), r = (k !== 'caption' || e.classList.contains('show')) && mobRect(e); if (r && r.left < W / 2 + 80 && r.right > W / 2 - 80) yy = Math.max(yy, r.bottom); } const [L, R] = mobGap(yy, yy + 50, W); mobPlace(bb, yy + 6, L, R, Math.min(560, W * 0.5)); }
+    return;
+  }
+  const clk = mobRect(document.getElementById('clock')), cp = mobRect(document.getElementById('compass'));
+  let y = Math.max(clk ? clk.bottom : 44, cp ? cp.bottom : 0) + 4;
+  // caption, then the counter — unless the tutorial card sits in the lane: then the counter stays up top, the card under it (touch.js), the caption under the card
+  const cap = document.getElementById('caption'), capOn = cap && cap.classList.contains('show') && cap.textContent.trim();
+  const tr = mobRect(document.getElementById('tut')), tutIn = !!(tr && tr.top < y + 60 && tr.left < W / 2 + 100 && tr.right > W / 2 - 100);
+  const zc = () => { if (!badge) return; const r0 = mobRect(badge); if (!r0) return; const [L, R] = mobGap(y, y + r0.height, W); mobPlace(badge, y, L, R, W); badge.classList.toggle('mobMini', R - L < 300 || H < 400); const r = badge.getBoundingClientRect(); y = r.bottom + 5; };
+  if (tutIn) { zc(); if (tr.bottom + 24 < H * 0.72) y = Math.max(y, tr.bottom + 4); }
+  if (cap) { const [L, R] = mobGap(y, y + 70, W); mobPlace(cap, y, L, R, Math.min(W * 0.62, 640)); mobSet(cap, 'min-width', '0px'); }
+  if (capOn) { const r = cap.getBoundingClientRect(); if (r.height > 2) y = r.bottom + 4; }
+  if (!tutIn) zc();
+  // boss bar
+  const bb = document.getElementById('bossBar');
+  if (bb && bb.classList.contains('on')) { { const pr = mobRect(document.getElementById('prompt')); if (pr && pr.top < y + 40 && pr.bottom > y - 4 && pr.left < W / 2 + 120 && pr.right > W / 2 - 120) y = pr.bottom + 5; }   // [mob] the USE prompt (touch.js places it) when it's up there
+    const [L, R] = mobGap(y, y + 40, W); mobPlace(bb, y, L, R, W * 0.44); mobSet(bb, 'width', (Math.max(120, Math.min(W * 0.44, R - L)) / (parseFloat(getComputedStyle(bb).zoom) || 1)).toFixed(1) + 'px'); }
+}
+let laneT = 0;
 const hitsHud = (x, y, pad = 0) => { for (const r of hudR) if (x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad) return true; return false; };
 
 let cT = 0;
@@ -114,6 +166,7 @@ export function update(dt) {
   const P = E.P(), G = E.G, cam = E.camera, play = G.state === 'play' && P && P.s;
   if (!play) { nums.length = 0; if (badge) badge.classList.add('accOff'); return; }
   gameT += dt;
+  if ((laneT -= dt) <= 0) { laneT = 0.2; try { lanes(); } catch (e) { } }   // [mob]
   if ((rT -= dt) <= 0) { rT = 1; cacheRects(); for (const u of E.Z.list) if (!u.active || !u.alive) { lastHp.delete(u); hurtSeen.delete(u); losC.delete(u); } }   // [fix100] cleared on wake
   const zs = E.Z.list.filter(u => u.alive && u.active);
   if (badge) badge.classList.toggle('accOff', G.phase === 'calm' || !zs.length);   // [fix100]
@@ -121,6 +174,7 @@ export function update(dt) {
   if (on('zCount') && (cT -= dt) <= 0) {
     cT = 0.3; let near = 0, chase = 0;
     for (const u of zs) { const d = u.s.pos.distanceTo(P.s.pos); if (d < 25) near++; if (u.z && u.z.state === 'chase' && u.z.tgt === P) chase++; }
+    if (badge.classList.contains('mobMini')) badge.innerHTML = `🧟 <span><b>${zs.length}</b></span><span>· <b>${near}</b> NEAR</span>${chase ? `<span class="ch">· ${chase} CHASING</span>` : ''}`; else   // [mob] small phones: icon + numbers
     badge.innerHTML = `🧟 <span><b>${zs.length}</b> ON THE MAP</span><span>· <b>${near}</b> NEAR YOU</span>${chase ? `<span class="ch">· ${chase} CHASING YOU</span>` : ''}`;
   }
   const toScreen = (x, y, z) => { V.set(x, y, z).project(cam); return V.z < 1 && V.z > -1 ? [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H] : null; };

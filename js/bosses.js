@@ -185,6 +185,7 @@ body.heliOn #bossBar{top:calc(78px + 3vh + 170px)}
 // [fix100] phones / small screens: sit under the clock + compass and between the objective panel and its mirror on the right
 const fitMQ = typeof matchMedia === 'function' ? matchMedia('(max-width:900px),(max-height:560px)') : null;
 function fitBar() {
+  if (document.body.classList.contains('touch') && document.body.classList.contains('phone')) return;   // [mob] phones: access.js lanes() stacks it under the caption / counter, max 44vw
   if (!fitMQ || !fitMQ.matches) { if (bar._fitOn) { bar._fitOn = false; bar.style.top = bar.style.width = ''; } return; }
   const vis = el => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none' ? r : null; };
   const o = vis(document.getElementById('obj')), cl = vis(document.getElementById('clock')), cp = vis(document.getElementById('compass'));

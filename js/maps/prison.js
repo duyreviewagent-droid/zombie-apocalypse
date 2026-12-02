@@ -195,18 +195,18 @@ export function buildMap(K) {
     // the cab: a steel parapet, glass all round, corner posts, a flat roof with a searchlight
     for (const [lx, lz, hx, hz, door] of [[0, -2.6, 2.7, 0.08], [-2.6, 0, 0.08, 2.7], [2.6, 0, 0.08, 2.7], [-1.65, 2.6, 1.05, 0.08], [1.65, 2.6, 1.05, 0.08]]) {
       const [px, pz] = P(lx, lz);
-      K.box(px, Y, pz, hx, Y + 1.05, hz, yaw, 'pBars'); K.box(px, Y + 1.05, pz, hx, Y + 2.3, hz, yaw, f => f === 'top' || f === 'bot' ? null : 'glass');
+      K.box(px, Y, pz, hx, Y + 1.05, hz, yaw, 'pParapet'); /* [mob] */ K.box(px, Y + 1.05, pz, hx, Y + 2.3, hz, yaw, f => f === 'top' || f === 'bot' ? null : 'glass');
       K.solid(px, pz, hx, hz, yaw, Y + 1.05, 'metal', Y); K.solid(px, pz, hx, hz, yaw, Y + 2.3, 'glass', Y + 1.05, { window: true });
     }
     for (const [lx, lz] of [[-2.62, -2.62], [2.62, -2.62], [-2.62, 2.62], [2.62, 2.62], [-0.6, 2.62], [0.6, 2.62]]) { const [px, pz] = P(lx, lz); K.box(px, Y, pz, 0.07, Y + 2.3, 0.07, yaw, 'pBars'); }
     K.box(tx, Y + 2.3, tz, 3.1, Y + 2.5, 3.1, yaw, f => f === 'bot' ? 'ceilTile' : 'concrete');
     K.solid(tx, tz, 3.0, 3.0, yaw, Y + 2.5, 'concrete', Y + 2.3);
-    { const [px, pz] = P(1.6, -1.6); K.xadd(G.pipe, MAT.darkMetal, K.mat4(px, Y + 2.5, pz, 0, 0.06, 0.5, 0.06)); K.xadd(G.disc, MAT.pFlood, K.mat4(px, Y + 3.15, pz, yaw + 0.6, 0.4, 0.32, 0.32)); }
+    { const [px, pz] = P(1.6, -1.6); K.xadd(G.pipe, MAT.pConsole, K.mat4(px, Y + 2.5, pz, 0, 0.06, 0.5, 0.06)); /* [mob] */ K.xadd(G.disc, MAT.pFlood, K.mat4(px, Y + 3.15, pz, yaw + 0.6, 0.4, 0.32, 0.32)); }
     // its lamp at night: the searchlight thrown down into the compound in front of the tower, a lamp in the cab
     { const [lx, lz] = P(1.6, -1.6), [tx2, tz2] = P(0, 15); towerLamps.push(K.lamp(lx, Y + 3.15, lz, { pow: 3.2, dist: 38, angle: 0.55, tx: tx2, tz: tz2, col: 0xe0e8ff, halo: 1.8, reach: 10 })); decal(K, tx2, 0.06, tz2, 15, 15, 0, 'pPoolW');
-      K.box(tx, Y + 2.14, tz, 0.16, Y + 2.3, 0.16, yaw, f => f === 'bot' ? 'pSodium' : 'darkMetal'); K.box(tx, Y + 2.1, tz, 0.12, Y + 2.14, 0.12, yaw, 'frosted'); }   // the cab's caged ceiling lamp
+      K.box(tx, Y + 2.14, tz, 0.16, Y + 2.3, 0.16, yaw, f => f === 'bot' ? 'pSodium' : 'pConsole'); /* [mob] */ K.box(tx, Y + 2.1, tz, 0.12, Y + 2.14, 0.12, yaw, 'frosted'); }   // the cab's caged ceiling lamp
     // inside: a console, a stool, the gun locker (searchable)
-    { const [px, pz] = P(0, -2.1); K.box(px, Y, pz, 1.6, Y + 0.95, 0.35, yaw, 'darkMetal'); K.box(px, Y + 0.95, pz, 1.6, Y + 1.0, 0.36, yaw, 'black'); K.solid(px, pz, 1.6, 0.35, yaw, Y + 1.0, 'metal', Y); }
+    { const [px, pz] = P(0, -2.1); K.box(px, Y, pz, 1.6, Y + 0.95, 0.35, yaw, 'pConsole'); K.box(px, Y + 0.95, pz, 1.6, Y + 1.0, 0.36, yaw, 'pConsoleTop'); /* [mob] */ K.solid(px, pz, 1.6, 0.35, yaw, Y + 1.0, 'metal', Y); }
     { const [px, pz] = P(-2.1, 0.6); K.box(px, Y, pz, 0.35, Y + 1.8, 0.5, yaw, 'pCopper'); K.solid(px, pz, 0.35, 0.5, yaw, Y + 1.8, 'metal', Y);
       const fx = num === 3 ? fixed(['keycardGreen', 1], ['sniper', 1], ['rifleAmmo', 12]) : [];
       loot('police', ...P(-1.7, 0.6), 1.0, num === 3 ? 'Tower 3 gun locker' : 'Tower gun locker', yaw + Math.PI / 2, null, { floorY: Y, ...(fx.length ? { fixed: fx } : {}) }); }

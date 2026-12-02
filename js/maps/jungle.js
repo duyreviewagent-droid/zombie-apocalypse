@@ -608,6 +608,7 @@ export function buildMap(K) {
     nTree++;
   }
   // the understory: ferns, big-leaved plants, bushes, saplings, fallen logs, boulders
+  for (const g of [...G.fern, G.bigLeaf, G.vineCard]) if (g) g.userData.mobHalf = true;   // [mob] phones / tablets draw half the ferns, big leaves and vine curtains (world.js)
   const fernAt = (x, z, s) => K.inst(G.fern[R() < 0.6 ? 0 : 1], M.jFern, mat4(x, T(x, z), z, R() * 6, s, s, s), false);
   for (let i = 0; i < 2600; i++) { const x = rr(-138, 138), z = rr(-96, 108); if (trailD(x, z) < 2.2 || cleared(x, z, -2) || riverD(x, z) < 6.5 || z > 108 || Math.abs(T(x, z)) > 1.5) continue; fernAt(x, z, rr(0.6, 1.4)); }
   for (let i = 0; i < 700; i++) { const x = rr(-136, 136), z = rr(-94, 104); if (!free(x, z, 0)) continue; const s = rr(0.7, 1.5); K.inst(G.bigLeaf, R() < 0.5 ? M.jLeaf : M.jLeaf2, mat4(x, T(x, z), z, R() * 6, s, s, s), false); }
@@ -642,9 +643,13 @@ export function buildMap(K) {
   // ================================================================ the beach: sand, the expedition's camp, the dock
   {
     // sand over the slope (follows the ground), no grass, gritty steps
-    const x0 = -140, x1 = 140, z0 = 104, z1 = 126, nx = 70, nz = 11;
+    // [mob] on the terrain sheet's own grid (same vertices, same diagonals), lifted 5 cm: exactly parallel to the ground
+    // under it, so no ground triangle can poke up through the sand (black slivers on the beach, worst on phones' coarser sheet)
+    let x0 = -140, x1 = 140, z0 = 104, z1 = 126, nx = 280, nz = 44; const TG = K.W && K.W.terrainGrid;   // [mob]
+    if (TG) { const ia = Math.floor((x0 - TG.x0) / TG.dx), ib = Math.ceil((x1 - TG.x0) / TG.dx), ja = Math.floor((z0 - TG.z0) / TG.dz), jb = Math.ceil((z1 - TG.z0) / TG.dz);   // [mob]
+      x0 = TG.x0 + ia * TG.dx; x1 = TG.x0 + ib * TG.dx; z0 = TG.z0 + ja * TG.dz; z1 = TG.z0 + jb * TG.dz; nx = ib - ia; nz = jb - ja; }   // [mob]
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, nx, nz).rotateX(-Math.PI / 2), p = g.attributes.position, uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i) + (x0 + x1) / 2, z = p.getZ(i) + (z0 + z1) / 2; p.setY(i, T(x, z) + 0.02); uv.setXY(i, x / 6, z / 6); }
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i) + (x0 + x1) / 2, z = p.getZ(i) + (z0 + z1) / 2; p.setY(i, T(x, z) + 0.05); uv.setXY(i, x / 6, z / 6); }   // [mob] +0.05
     g.computeVertexNormals();
     const sandMat = M.jSand;
     const sand = new THREE.Mesh(g, sandMat); sand.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); sand.receiveShadow = true; K.level.add(sand);

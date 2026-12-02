@@ -219,6 +219,16 @@ addEventListener('resize', resize);
 
 const world = makeWorld(scene, renderer); C.world = world;
 if (MOB && world.sun) world.sun.shadow.mapSize.set(MOB.shadow, MOB.shadow);   // (desktop: 2048-4096)
+if (MOB && world.sun) {   // [mob] phones / tablets: a tight sun-shadow box round you, snapped to whole shadow texels in the light's own frame (no crawling edges as you walk)
+  const sun = world.sun, sh = sun.shadow, k0 = MOB.sunBox; Object.assign(sh.camera, { left: -k0, right: k0, top: k0, bottom: -k0 }); sh.camera.updateProjectionMatrix(); sh.normalBias = 0.03;   // [mob]
+  const ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3(), off = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), wu0 = world.update;   // [mob]
+  world.update = function (dt, t, focus, ...rest) { const r = wu0.call(this, dt, t, focus, ...rest);   // [mob]
+    if (focus) { off.subVectors(sun.position, sun.target.position); const L = off.length() || 140; az.copy(off).divideScalar(L); ax.crossVectors(UP, az); if (ax.lengthSq() < 1e-6) ax.set(1, 0, 0); ax.normalize(); ay.crossVectors(az, ax);   // [mob]
+      const c = sh.camera, tx = (c.right - c.left) / sh.mapSize.x, u = Math.round((focus.x * ax.x + focus.z * ax.z) / tx) * tx, v = Math.round((focus.x * ay.x + focus.z * ay.z) / tx) * tx, w = focus.x * az.x + focus.z * az.z;   // [mob]
+      sun.target.position.set(0, 0, 0).addScaledVector(ax, u).addScaledVector(ay, v).addScaledVector(az, w); sun.position.copy(sun.target.position).addScaledVector(az, L); }   // [mob]
+    if (sh.radius > 2) sh.radius = 2;   // [mob] PCF radius ~2 at most (world.js widens it under cloud)
+    return r; };   // [mob]
+}
 const fx = makeFX(scene); C.fx = fx;
 const rain = makeRain(scene);
 fx.onShellLand = (p, big) => SND.shellLand(p, big);
@@ -227,7 +237,8 @@ fx.onBlood = (p, d, amt) => { if (Math.random() < 0.6 * amt) { const k = 0.4 + M
 
 // your flashlight
 const torch = new THREE.SpotLight(0xfff0dc, 0, 30, 0.42, 0.5, 1.5);
-torch.castShadow = !(MOB && DEV.lowPower); torch.shadow.mapSize.set(MOB ? 512 : 1024, MOB ? 512 : 1024); torch.shadow.bias = -0.0005; torch.shadow.camera.near = 0.2;
+torch.castShadow = MOB ? !!MOB.torchShadow : true; C.torch = torch;   // [mob] decided once, before any shader compiles (phones / tablets: no torch shadow map — never toggled at runtime)
+torch.shadow.mapSize.set(MOB ? 512 : 1024, MOB ? 512 : 1024); torch.shadow.bias = -0.0005; torch.shadow.camera.near = 0.2;
 if (!torch.castShadow) { torch.distance = 12; torch.decay = 2; }   // [extra] no shadow map: a short reach, so it doesn't light rooms through walls
 scene.add(torch, torch.target);
 // a small black flashlight on the vest (rebuilt onto each new body)
@@ -443,9 +454,53 @@ async function load() {
     await warm(scene);
     composer.render();
   } else {
-    // [warmcap] phones / tablets: no warm-up compile at all — on iOS a big compile pass can stall or drop the graphics
-    // chip; shaders compile as things first appear instead (a short hitch then, but the game always loads)
-    window.__warm = 'mobile-skip'; await tick();
+    // [mob] phones / tablets: a warm-up that never blocks. Every material the game draws (one per material + mesh kind),
+    // compiled a few at a time with compileAsync (KHR_parallel_shader_compile: the GPU process compiles off-thread)
+    // against the real light set and the composer's buffer (so the programs are the very ones the game uses). Under the
+    // loading screen first, the world and the bodies in order; whatever's left carries on in the background a few
+    // materials per tick. (The old all-at-once compile could stall or drop iOS's graphics chip; skipping it meant every
+    // first sight of something compiled mid-game: multi-second freezes.)
+    window.__warm = 'mob-stage';
+    PEOPLE.PPL.list.forEach((u, i) => { u.s.place(-40 + (i % 6), 24 + Math.floor(i / 6), 0); u.s.setVisible(true); });   // [mob]
+    Z.pool.slice(0, Math.min(Z.pool.length, 12)).forEach((u, i) => { wake(u, -44 + Math.cos(i) * 4, 22 + Math.sin(i) * 4); });   // [mob] one of each body / look (12 looks over 4 bodies)
+    for (const t of Object.values(P.arms.throwMeshes)) t.visible = true;
+    for (const id of SLOTS) P.arms.give(id); for (const id in P.arms.guns) P.arms.guns[id].visible = true;
+    for (const id in MEL.meshes) MEL.meshes[id].visible = true;
+    for (const k of ['splinter', 'picket', 'leaf', 'twig', 'plastic', 'clay', 'soil', 'metal']) { try { fx.debris(V(-44, 0, 20), null, k, 0); } catch { } }   // [mob] the debris pools are made on first use: make them now
+    fx.lights.forEach(L => L.l.intensity = 1); torch.intensity = 1;
+    s.place(-44, 20, 0); updateCamera(0.016);
+    const MW = C.mobWarm = { q: [], i: 0, seen: new Set(), ms: 0, n: 0, t0: performance.now() };   // [mob]
+    const mkey = (o, m) => m.uuid + (o.isSkinnedMesh ? 's' : '') + (o.isInstancedMesh ? 'i' + (o.instanceColor ? 'c' : '') : '') + (o.isBatchedMesh ? 'b' : '') + (o.morphTargetInfluences ? 'm' + o.morphTargetInfluences.length : '')
+      + (o.isPoints ? 'p' : o.isSprite ? 'S' : o.isLine ? 'l' : '') + (o.geometry && o.geometry.attributes ? (o.geometry.attributes.color ? 'v' : '') + (o.geometry.attributes.tangent ? 't' : '') + (o.geometry.attributes.uv1 ? 'u' : '') : '');
+    const collect = (root, all = true) => { if (!root) return; (all ? root.traverse : root.traverseVisible).call(root, o => { if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m) continue; const k = mkey(o, m); if (MW.seen.has(k)) continue; MW.seen.add(k); MW.q.push(o); } }); };
+    collect(P.s.pivot); collect(scene, false);   // what's on screen first: you, then the town as it stands
+    for (const u of Z.pool) collect(u.s.pivot); for (const u of PEOPLE.PPL.list) collect(u.s.pivot);   // every zombie and person, all their parts
+    collect(scene);   // then everything hidden for now (night lamps, outbreak wreckage, the heli, cars...)
+    // one batch: a few objects' materials, compiled with the scene's lights into the composer's buffer
+    const batch = async n => { const b = MW.q.slice(MW.i, MW.i + n); MW.i += b.length; if (!b.length) return false;
+      const proxy = { traverse: cb => { for (const o of b) cb(o); }, traverseVisible() { } }, rt0 = renderer.getRenderTarget(), t0 = performance.now(); let pr = null;
+      renderer.setRenderTarget(composer.readBuffer);
+      try { pr = renderer.compileAsync ? renderer.compileAsync(proxy, camera, scene) : (renderer.compile(proxy, camera, scene), null); } catch (e) { console.log('compile', e); } finally { renderer.setRenderTarget(rt0); }
+      MW.ms = performance.now() - t0; MW.n++;
+      if (pr) await Promise.race([pr.catch(() => { }), new Promise(r => setTimeout(r, 2500))]);
+      return true; };
+    C.mobWarmBatch = batch;
+    const loadEnd = performance.now() + (DEV.phone ? 20000 : 24000);   // [mob] the loading screen's share; the rest goes on in the background
+    let bn = 6;
+    while (MW.i < MW.q.length && performance.now() < loadEnd) { window.__warm = 'mob ' + MW.i + '/' + MW.q.length; await batch(bn); bn = MW.ms > 80 ? Math.max(2, bn - 2) : Math.min(12, bn + 1); await tick(); }
+    MW.loadMs = Math.round(performance.now() - MW.t0); MW.loadI = MW.i;
+    if (MW.i >= MW.q.length) { window.__warm = 'mob-render'; await tick(); try { composer.render(); } catch (e) { console.log('warm render', e); } }   // [mob] everything's compiled: one real frame (the shadow-depth and post shaders)
+    window.__warm = MW.i >= MW.q.length ? 'mob-done' : 'mob-bg ' + MW.i + '/' + MW.q.length;
+    if (MW.i < MW.q.length) (async () => {   // [mob] the rest in the background: a few materials per idle tick (~50 ms of work at most), faster once they're out
+      while (MW.i < MW.q.length) {
+        const calm = !C.G || C.G.phase === 'calm' || C.G.state !== 'play';
+        await new Promise(r => setTimeout(r, calm ? 90 : 20));
+        if (document.hidden) continue;
+        await batch(MW.ms > 50 ? 1 : calm ? 3 : 6); window.__warm = 'mob-bg ' + MW.i + '/' + MW.q.length;
+      }
+      MW.bgMs = Math.round(performance.now() - MW.t0); window.__warm = 'mob-done';
+    })();
   }
   if (world.setTime && hour0 != null) world.setTime(hour0);
   fx.lights.forEach(L => L.l.intensity = 0); torch.intensity = 0; torch.shadow.autoUpdate = false;
@@ -454,6 +509,10 @@ async function load() {
   PEOPLE.PPL.list.forEach(u => u.s.setVisible(false));
   $('loadbar').style.width = '100%';
   stopLoadZombie();   // [ldz]
+  { const L = $('load'), gone = () => { L.style.display = 'none'; };   // [mob] the loading screen goes for good once it's faded (the logo, 'warming up' and the tip never sit under the map's title card)
+    const straight = Q.has('play') || Q.has('setup') || Q.has('slot');   // [mob] straight into a run / its set-up: no fade at all
+    const mo = new MutationObserver(() => { if (!document.body.classList.contains('ready')) return; mo.disconnect(); if (straight) gone(); else { L.addEventListener('transitionend', gone, { once: true }); setTimeout(gone, 1400); } });   // [mob]
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class'] }); }   // [mob]
 }
 
 // ---------------------------------------------------------------- footsteps (and the noise they make)
@@ -713,9 +772,29 @@ function capTick(dt) { if (capT > 0) { capT -= dt; if (capT <= 0) { capPrio = fa
 function capClear() { capQ.length = 0; capT = 0; capPrio = false; $('caption').classList.remove('show'); }
 // ALL-CAPS names (the people list) read as Names; anything already mixed-case is left alone
 const nm = s => !s ? s : s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s'\-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : s;
-function toast(text, cls = '', ic = null) { text = touchWords(text); const t = document.createElement('div'); t.className = 'toast ' + cls; t.innerHTML = (ic ? icon(ic) : cls === 'bad' ? icon('blood') : cls === 'good' ? icon('check') : '') + `<span>${stageDir(text)}</span>`; $('toasts').appendChild(t); setTimeout(() => t.classList.add('out'), 3200); setTimeout(() => t.remove(), 4000); while ($('toasts').children.length > (TOUCH ? 3 : 7)) $('toasts').firstChild.remove(); }
+// [mob] phones: one toast at a time (the rest queue, identical ones dropped), clear of the tutorial / tip card
+const mobTQ = []; let mobTCur = null, mobTGo = false;
+function mobToast(text, cls, ic) {
+  const k = cls + '|' + text; if ((mobTCur && mobTCur.k === k) || mobTQ.some(q => q.k === k)) return;
+  mobTQ.push({ k, text, cls, ic }); if (mobTQ.length > 4) { const i = mobTQ.findIndex(q => q.cls !== 'bad'); mobTQ.splice(i < 0 ? 0 : i, 1); }
+  if (!mobTCur) mobToastNext();
+}
+function mobToastNext() {
+  const q = mobTQ.shift(); if (!q) { mobTCur = null; return; } mobTCur = q;
+  const box = $('toasts'); for (const o of box.children) o.classList.add('out');
+  mobTGo = true; try { toast(q.text, q.cls, q.ic); } finally { mobTGo = false; }
+  const tu = $('tut'), r = tu && tu.classList.contains('show') ? tu.getBoundingClientRect() : null, zm = parseFloat(getComputedStyle(box).zoom) || 1;
+  if (r && r.width > 2 && r.left < innerWidth * 0.45) { box.style.setProperty('top', ((Math.min(r.bottom + 6, innerHeight * 0.62)) / zm).toFixed(1) + 'px', 'important'); } else box.style.removeProperty('top');
+  box.style.removeProperty('left'); for (const o of box.children) o.style.removeProperty('max-width');
+  { const sk = $('tcStick'), sr = sk && sk.getBoundingClientRect(), br = box.getBoundingClientRect();   // [mob] never over the stick: beside it, bottom-aligned, short of the right-hand buttons
+    if (sr && sr.width && br.height && br.bottom > sr.top - 4 && br.left < sr.right) { let rt = innerWidth - 8; for (const b of document.querySelectorAll('#tcR .tb')) { const q = b.getBoundingClientRect(); if (q.width && q.bottom > sr.bottom - br.height - 8 && q.left > sr.right) rt = Math.min(rt, q.left - 6); }
+      box.style.setProperty('left', ((sr.right + 6) / zm).toFixed(1) + 'px', 'important'); for (const o of box.children) o.style.setProperty('max-width', (Math.max(110, rt - sr.right - 26) / zm).toFixed(1) + 'px', 'important'); box.style.setProperty('top', ((sr.bottom - box.getBoundingClientRect().height - 4) / zm).toFixed(1) + 'px', 'important'); } }
+  { const nb = box.lastElementChild && box.lastElementChild.getBoundingClientRect(); if (r && r.width > 2 && nb && nb.height && nb.left < r.right && nb.right > r.left && nb.top < r.bottom && nb.bottom > r.top && (q.wait = (q.wait || 0) + 1) < 6) { box.lastElementChild.remove(); mobTQ.unshift(q); mobTCur = null; setTimeout(() => { if (!mobTCur) mobToastNext(); }, 900); return; } }   // [mob] the tutorial / tip card is where it would go: wait for it (up to ~5 s)
+  setTimeout(mobToastNext, mobTQ.length ? 1800 : 2600);
+}
+function toast(text, cls = '', ic = null) { text = touchWords(text); if (TOUCH && DEV.phone && !mobTGo) return mobToast(text, cls, ic); /* [mob] */ const t = document.createElement('div'); t.className = 'toast ' + cls; t.innerHTML = (ic ? icon(ic) : cls === 'bad' ? icon('blood') : cls === 'good' ? icon('check') : '') + `<span>${stageDir(text)}</span>`; $('toasts').appendChild(t); setTimeout(() => t.classList.add('out'), 3200); setTimeout(() => t.remove(), 4000); while ($('toasts').children.length > (TOUCH ? 3 : 7)) $('toasts').firstChild.remove(); }
 let bigT = 0;
-function bigText(t, s = '', dur = 3) { $('big').innerHTML = `<div class="t">${t}</div><div class="s">${s}</div>`; $('big').style.opacity = 1; bigT = dur; document.body.classList.add('bigOn'); }
+function bigText(t, s = '', dur = 3) { if (TOUCH && DEV.phone && s && typeof DIFF !== 'undefined' && DIFF && DIFF.name) s = String(s).replace(' · ' + DIFF.name, '');   /* [mob] phones: no ' · MEDIUM' */ $('big').innerHTML = `<div class="t">${t}</div><div class="s">${s}</div>`; $('big').style.opacity = 1; bigT = dur; document.body.classList.add('bigOn'); }
 
 // ---------------------------------------------------------------- combat events
 let hitT = 0, hitKill = false, hitHead = false;
@@ -797,6 +876,14 @@ function zp(u) { if (!u) return 1; return ((u.big ? 0.72 : (u.s && (u.s.isFemale
 C.events.zombieGrab = u => {
   if (MP.clawRemote(u, rnd(18, 26) * DIFF.dmg * (u.big ? 1.5 * u.bigK : 1), true)) return;   // [fix100] the same bite as yours   // MP: grabbed a friend: a bite on their side
   if (!P.alive || G.grabbedBy || G.vaulting || C.godMode) return;
+  if (DRIVE.active() || G.inAmb) {   // [mob] at the wheel / on the bike: no on-foot grab (MASH) — it bangs on the window, or claws you off the bike
+    const DV = DRIVE.current(); u.z.atkT = Math.max(u.z.atkT || 0, 1.4);
+    if (DV && DV.kind === 'bike') { C.events.zombieClaw(u); return; }
+    SND.door('bang', V(u.s.pos.x, 1.2, u.s.pos.z)); C.shake = Math.max(C.shake, 0.25); noise(V(u.s.pos.x, 0, u.s.pos.z), 8);
+    if (C.godMode) return; damage(P, rnd(3, 6) * DIFF.dmg * (u.big ? 1.5 : 1), u, { claw: true });
+    if (!(G.carBangT > C.t)) { G.carBangT = C.t + 8; think('They\'re banging on the window — drive!', 2.2); }
+    return;
+  }
   G.grabbedBy = u; G.grabT = 0; G.struggle = 0; tip('grab'); STATS.event('grabbed'); G.biteAt = rnd(1.9, 2.6) * (G.stam < 25 ? 0.8 : 1);
   u.z.hold = true;   // it takes hold of your shoulders (zombies.js zombiePose reaches both hands to you)
   document.body.classList.add('grabbed');
@@ -1078,6 +1165,7 @@ function meleeLand(aimYaw) {
 // and when two are really on top of each other E opens a little pick list instead of guessing
 function context() {
   if (!P.alive || G.search) return null;
+  if (DRIVE.active()) return ACT.choose([]);   // [mob] at the wheel: no spots, no notes, no doors — USE / EXIT means get out
   return ACT.choose(contextCands());
 }
 function contextCands() {
@@ -1088,8 +1176,8 @@ function contextCands() {
   add(SHOP.context(px, pz, S.yaw), null, 'shop');   // [zLux] the shop counter, the vending machine, money on the floor
   add(MP.context(px, pz), null, 'mp', -0.25);   // MP: help a friend up, bandage them, give them supplies, ride in their car
   { const Ln = LANTERN.nearest(px, pz, 1.3); if (Ln) add({ label: 'Pick up the lantern', sub: `${Math.round(Ln.charge)}% battery`, go: () => { LANTERN.pickUp(Ln); G.inv.lantern = (G.inv.lantern || 0) + 1; SND.mech && SND.mech('switch'); } }, { x: Ln.x, y: gy + 0.3, z: Ln.z }, Ln); }
-  const noteNear = world.containers.some(c => c.mapNote && !c.searched && !c.hidden && Math.hypot(c.x - px, c.z - pz) < 1.6 && Math.abs((S.gy || 0) - cFl(c)) < 1.4);   // [fix100] an unread story note beats the car you're standing by
-  if (!noteNear) { const dv = DRIVE.canUse(px, pz, P); if (dv) add(dv.locked ? { label: dv.label, sub: dv.sub, at: dv.at, key: dv.key, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }, null, 'drive'); }
+  const noteNear = world.containers.some(c => c.mapNote && !c.searched && !c.hidden && !(G.notes || []).includes(c.mapNote) && Math.hypot(c.x - px, c.z - pz) < 1.6 && Math.abs((S.gy || 0) - cFl(c)) < 1.4);   // [fix100] an unread story note beats the car you're standing by
+  { const dv = DRIVE.canUse(px, pz, P); if (dv) add(dv.locked ? { label: dv.label, sub: dv.sub, at: dv.at, key: dv.key, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }, null, 'drive', noteNear ? 0.08 : 0); }   // [mob] an unread note only out-ranks the car (both listed; tap the car to drive) — never hides it
   if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) {
     const dp = HELI.doorPos(), at = { x: dp.x, y: Math.max(gy + 1, dp.y), z: dp.z };
     const nd = (END() && END().needs || []).find(id => !((G.inv[id] || 0) > 0));
@@ -1789,13 +1877,18 @@ function tut(id) {
 function tip(id) { if (save.tips[id] || !TUT_TIPS[id] || TUT.tq.includes(id)) return; save.tips[id] = 1; writeSave(); TUT.tq.push(id); }
 function tipShow(id) {
   const S = touchStep(TUT_TIPS[id] && { id, ...TUT_TIPS[id] }, true), el = $('tut'); el.classList.remove('ok'); el.classList.add('show', 'tip');
-  $('tutN').textContent = 'TIP'; $('tutTitle').textContent = S.title; $('tutText').innerHTML = S.text; $('tutKeys').innerHTML = S.keys.map(k => `<kbd>${k}</kbd>`).join('');
+  const mobKeys = !TOUCH || S !== TUT_TIPS[id] ? S.keys : S.keys.map(k => TIP_TK[k] || TIP_TK[String(k).replace(/^Key/, '')]).filter(Boolean);   // [mob] touch: keycaps → the button's label (or no chip)
+  $('tutN').textContent = 'TIP'; $('tutTitle').textContent = S.title; $('tutText').innerHTML = S.text; $('tutKeys').innerHTML = (mobKeys || []).map(k => `<kbd>${k}</kbd>`).join('');
   $('tutDots').innerHTML = ''; $('tutSkip').textContent = 'Got it'; $('tutNext').style.display = 'none';
-  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); TUT.tipT = 8;
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); TUT.tipT = TOUCH && DEV.phone ? 4 : 8;   // [mob] phones: a quick card, gone in 4 s
+  if (TOUCH && DEV.phone) document.body.classList.add('mobTip');   // [mob] (hides the toasts / feeds while it's up)
 }
+const TIP_TK = { F: 'LIGHT', Q: 'HEAL', Tab: 'BAG', T: 'PHONE', C: 'CROUCH', V: 'VIEW', L: 'LAMP', G: 'THROW', H: 'FIRE', R: 'RELOAD', E: 'USE', Space: 'JUMP', Shift: 'RUN' };   // [mob]
 // no tips over the big moments: the ride coming in / on the ground, a chapter card, a zombie on you (except the tip for that)
-function tipBusy(id) { const hs = HELI.state(); return hs === 'inbound' || hs === 'descend' || hs === 'landed' || bigT > 0 || (!!G.grabbedBy && id !== 'grab'); }
-function tipHide(now = false) { if (TUT.tipT <= 0 && !now) return; TUT.tipT = 0; if (!TUT.on) $('tut').classList.remove('show', 'tip'); TUT.gap = 0.8; }
+function tipBusy(id) { const hs = HELI.state(); return hs === 'inbound' || hs === 'descend' || hs === 'landed' || bigT > 0 || (!!G.grabbedBy && id !== 'grab') || (TOUCH && id !== 'grab' && (mobZNear(8) || document.body.classList.contains('bossOn'))); }
+// [mob] touch: any zombie up and about within r metres (no tip cards in a fight)
+function mobZNear(r) { if (!P || !P.s) return false; for (const u of Z.list) if (u.active && u.alive && Math.abs(u.s.pos.x - P.s.pos.x) < r && Math.abs(u.s.pos.z - P.s.pos.z) < r && u.s.pos.distanceTo(P.s.pos) < r) return true; return false; }
+function tipHide(now = false) { document.body.classList.remove('mobTip'); /* [mob] */ if (TUT.tipT <= 0 && !now) return; TUT.tipT = 0; if (!TUT.on) $('tut').classList.remove('show', 'tip'); TUT.gap = 0.8; }
 $('tutSkip').onclick = () => { if (TUT.on) { tutStop('skip'); toast('Tutorial skipped — replay it any time from the pause menu', 'grey'); } else tipHide(true); };
 $('tutNext').onclick = () => { if (TUT.on && TUT.wait <= 0) { TUT.i++; tutShow(); } };
 $('tutReplay').onclick = () => { togglePause(); tutStart(); };
@@ -2396,12 +2489,26 @@ function outbreakStep(dt) {
   }
 }
 // ---------------------------------------------------------------- what people say, drawn over their heads
+// [mob] touch: the HUD boxes a bubble must not sit on, in overlay-canvas px (re-measured twice a second)
+let bubHudC = null, bubHudT = 0;
+function bubHud(dpr) {
+  const now = performance.now(); if (bubHudC && now - bubHudT < 500) return bubHudC; bubHudT = now;
+  const out = [];
+  for (const el of document.querySelectorAll('#clock, #zCount, #obj, #vitals, #slots, #bossBar, #caption.show, #prompt, #tut.show, #compass, #tcT .tb, #tc .tb, #tcStick, #mpChatBtn')) {
+    const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue; const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
+    out.push({ l: r.left * dpr, t: r.top * dpr, r: r.right * dpr, b: r.bottom * dpr });
+  }
+  return (bubHudC = out);
+}
 function drawBubbles() {
   if (save.bubbles === false) return;
   if (G.state === 'news' && G.news && G.news.tv) return;   // in your living room: the TV has the captions, not the walls
   const dpr = ODPR(), W = ov.width, H = ov.height, m = 6 * dpr, placed = [];
   const list = PEOPLE.bubbles().map(u => [u, u.s.pos.distanceTo(camera.position)]).sort((a, b) => a[1] - b[1]);   // nearest first: they get the spot over their head
+  if (TOUCH && document.body.classList.contains('bossOn')) return;   // [mob] the boss bar is up: no chatter over the fight
+  const hudR = TOUCH ? bubHud(dpr) : null; let shown = 0;   // [mob] touch: bubbles stay out of the HUD; phones keep only the nearest
   for (const [u, d] of list) {
+    if (TOUCH && DEV.phone && shown) break;   // [mob]
     if (d > (G.state === 'news' ? 40 : 22)) continue;
     const p = V(u.s.pos.x, 2.05, u.s.pos.z).project(camera); if (p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1.1) continue;
     if (G.state !== 'news' && !world.los(camera.position, V(u.s.pos.x, 1.7, u.s.pos.z))) continue;
@@ -2414,15 +2521,21 @@ function drawBubbles() {
     const lw = Math.max(...lines.map(l => octx.measureText(l).width)), pad = 9 * dpr, lh = 18 * dpr, nm = u.name ? u.name : '';
     let nmW = 0; if (nm) { octx.font = `600 ${10 * dpr}px Oswald, Helvetica`; nmW = octx.measureText(nm).width; octx.font = `${14 * dpr}px 'Special Elite', 'Courier New', monospace`; }
     const bw = Math.max(lw, nmW) + pad * 2, bh = lines.length * lh + pad * 2 + (nm ? 14 * dpr : 0);
-    const bx = clamp(x - bw / 2, m, Math.max(m, W - bw - m)); let by = y - bh - 12 * dpr;
+    let bx = clamp(x - bw / 2, m, Math.max(m, W - bw - m)); let by = y - bh - 12 * dpr;   // [mob] let (moved out of the HUD below)
     // two people talking at once: the further one's bubble steps up out of the way (a thin line back to them)
     for (let k = 0; k < 6; k++) { const o = placed.find(r => bx < r.x + r.w && bx + bw > r.x && by < r.y + r.h && by + bh > r.y); if (!o) break; by = o.y - bh - 6 * dpr; }
-    by = Math.max(m, by); placed.push({ x: bx, y: by, w: bw, h: bh });
-    const lifted = by + bh < y - 14 * dpr, tx = clamp(x, bx + 10 * dpr, bx + bw - 10 * dpr), tb = by + bh;
+    by = Math.max(m, by);
+    let mobMoved = false;   // [mob] out of the HUD rects (clock, counter, objective, slots, buttons, boss bar): above / below / beside it, or not at all
+    if (hudR) { const hit = (X, Y) => hudR.find(r => X < r.r && X + bw > r.l && Y < r.b && Y + bh > r.t), ok = (X, Y) => X >= m && Y >= m && X + bw <= W - m && Y + bh <= H - m && !hit(X, Y) && !placed.some(o => X < o.x + o.w && X + bw > o.x && Y < o.y + o.h && Y + bh > o.y);
+      const r0 = hit(bx, by); if (r0) { let dy = r0.b + m; for (let k = 0; k < 5; k++) { const h = hit(bx, dy); if (!h) break; dy = h.b + m; }   // down past a stack of boxes (clock, compass, caption, counter)
+        const c = [[bx, r0.t - bh - m], [bx, dy], [r0.l - bw - m, by], [r0.r + m, by]].find(([X, Y]) => ok(X, Y) && Y + bh < Math.min(H * 0.62, y + 4 * dpr)); if (!c) continue; /* [mob] never down over their face / the crosshair: no room → no bubble */ [bx, by] = c; mobMoved = true; } }
+    shown++; placed.push({ x: bx, y: by, w: bw, h: bh });
+    const lifted = !mobMoved && by + bh < y - 14 * dpr, tx = clamp(x, bx + 10 * dpr, bx + bw - 10 * dpr), tb = by + bh;
     octx.globalAlpha = a;
     octx.fillStyle = 'rgba(14,12,10,0.82)'; octx.strokeStyle = u.role === 'surv' ? 'rgba(220,180,90,0.8)' : 'rgba(232,228,218,0.35)'; octx.lineWidth = 1 * dpr;
     if (lifted) { octx.beginPath(); octx.moveTo(tx, tb); octx.lineTo(x, y - 4 * dpr); octx.stroke(); }
-    octx.beginPath(); octx.moveTo(bx, by); octx.lineTo(bx + bw, by); octx.lineTo(bx + bw, tb); octx.lineTo(tx + 7 * dpr, tb); octx.lineTo(tx, tb + 8 * dpr); octx.lineTo(tx - 7 * dpr, tb); octx.lineTo(bx, tb); octx.closePath(); octx.fill(); octx.stroke();
+    if (mobMoved) { octx.beginPath(); octx.rect(bx, by, bw, bh); octx.fill(); octx.stroke(); } else {   // [mob] moved out of the HUD: no tail
+    octx.beginPath(); octx.moveTo(bx, by); octx.lineTo(bx + bw, by); octx.lineTo(bx + bw, tb); octx.lineTo(tx + 7 * dpr, tb); octx.lineTo(tx, tb + 8 * dpr); octx.lineTo(tx - 7 * dpr, tb); octx.lineTo(bx, tb); octx.closePath(); octx.fill(); octx.stroke(); }
     octx.textAlign = 'left'; let ty = by + pad + 13 * dpr;
     if (nm) { octx.font = `600 ${10 * dpr}px Oswald, Helvetica`; octx.fillStyle = u.role === 'surv' ? '#e0b860' : '#a8a296'; octx.fillText(nm, bx + pad, ty - 2 * dpr); ty += 14 * dpr; octx.font = `${14 * dpr}px 'Special Elite', 'Courier New', monospace`; }
     octx.fillStyle = '#ece6da'; for (const l of lines) { octx.fillText(l, bx + pad, ty); ty += lh; }
@@ -2454,7 +2567,7 @@ let TVS = null;
 const newsCam = new THREE.PerspectiveCamera(38, 16 / 9, 0.05, 1500);
 function tvSetup() {
   const H = G.home; if (TVS && TVS.house === H) { TVS.group.visible = true; return TVS; }
-  if (TVS) { TVS.group.removeFromParent(); TVS.rt.dispose(); }
+  if (TVS) { TVS.group.removeFromParent(); TVS.rt.dispose(); if (world.vlights && TVS.light) { const i = world.vlights.indexOf(TVS.light); if (i >= 0) world.vlights.splice(i, 1); } }   // [mob] (its pooled light too)
   const c = Math.cos(H.yaw), sn = Math.sin(H.yaw), P0 = (lx, lz) => [H.x + lx * H.flip * c + lz * sn, H.z - lx * H.flip * sn + lz * c];
   const [sx, sz] = P0(-0.637, 2.6), [fx, fz] = P0(-1.637, 2.6);
   const group = new THREE.Group(); group.position.set(sx, 1.025, sz); group.rotation.y = Math.atan2(fx - sx, fz - sz); scene.add(group);
@@ -2462,7 +2575,10 @@ function tvSetup() {
   const live = new THREE.Mesh(new THREE.PlaneGeometry(1.17, 0.64), new THREE.MeshBasicMaterial({ map: rt.texture, toneMapped: false })); group.add(live);
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 576; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const over = new THREE.Mesh(new THREE.PlaneGeometry(1.17, 0.64), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false })); over.position.z = 0.002; group.add(over);
-  const light = new THREE.PointLight(0x9ab8ff, 0, 5, 2); light.position.set(0, -0.2, 1.2); group.add(light);
+  // [mob] the screen's glow goes through the world's pooled lights (a NEW light in the scene makes every lit shader
+  // recompile: a ~30 s freeze on iPad the moment the news came on); a virtual light needs its world position
+  group.updateMatrixWorld(true);
+  const light = new THREE.PointLight(0x9ab8ff, 0, 5, 2); light.position.set(0, -0.2, 1.2).applyMatrix4(group.matrixWorld); world.addLight(light, group);
   const [vx, vz] = P0(-2.3, 2.7), [px, pz] = P0(-2.55, 3.85);
   TVS = { house: H, group, rt, live, cv, ctx: cv.getContext('2d'), tex, light, center: V(sx, 1.0, sz), view: V(vx, 1.3, vz), stand: [px, pz], drawT: 0 };
   P.s.place(px, pz, Math.atan2(sx - px, sz - pz)); P.s.resetActs();
@@ -2701,7 +2817,7 @@ function populate(dt, initial = false) {
   G.popT = (G.popT || 0) - dt; if (G.popT > 0 && !initial) return; G.popT = 1.2;
   const night = world.night > 0.5;
   const ramp = G.phase === 'outbreak' ? clamp(0.3 + (G.t - G.obT) / (HOUR * 2.2 * (MAPZ >= 3 ? 1.7 : 1)), 0.3, 1) : 0;   // [extra] big maps fill up slower
-  const want = Math.max(1, Math.min(Z.pool.length - 4, WANTCAP, Math.round(((night ? 26 : 12) + (G.day - 1) * 3 + (initial ? 4 : 0)) * DIFF.count * MAPZ * ramp * (1 + 0.4 * (MP.playerCount() - 1)))));   // MP: more players, more of them   // the night is when they come out
+  const want = Math.max(1, Math.min(Z.pool.length - 4, WANTCAP, MOB ? MOB.zCap : 1e9, Math.round(((night ? 26 : 12) + (G.day - 1) * 3 + (initial ? 4 : 0)) * DIFF.count * MAPZ * ramp * (1 + 0.4 * (MP.playerCount() - 1)))));   // MP: more players, more of them   // the night is when they come out   // [mob] phones / tablets: never more than MOB.zCap awake at once
   // put far-away ones back to sleep (not the ones after you, not Dale)
   for (const u of [...Z.list]) {
     const d = MP.on() ? MP.nearDist(u.s.pos, P) : u.s.pos.distanceTo(P.s.pos);   // MP: near anybody
@@ -3188,8 +3304,36 @@ function camFree(a, b, mode) {
   }
   return 1;
 }
+// [mob] the third-person lens as a small sphere (~0.25 m): a centre ray and four rim rays. Thin things (posts, poles,
+// table legs, an open cupboard's door leaf, a cell's bars / a window you can see through) don't stop it — it slides past them instead of snapping in front of them.
+// The car you're driving (and its cabin) is left out of the cast.
+const camThin = b => !!b && (b.leafSol || b.pass || b.window || (Math.max(b.hx, b.hz) < 0.22) || (Math.min(b.hx, b.hz) < 0.05 && Math.max(b.hx, b.hz) < 0.45));   // [mob]
+const camSkip = [], camOwnB = [], camRim = V(), camRimD = V(), camSph = { c: 0, s: 0, hb: null };   // [mob]
+G.camSph = camSph;   // [mob] (tests)
+function camOwn(on) {   // [mob] the car you're in: out of the camera's world while it's cast
+  if (on) { camOwnB.length = 0; const DV = DRIVE.active() && DRIVE.current(); if (DV && DV.C) for (const b of [DV.C.box, DV.C.cab]) if (b && !b.off) { b.off = true; camOwnB.push(b); } }
+  else { for (const b of camOwnB) b.off = false; camOwnB.length = 0; }
+}
+function camCast(o, d, L, maxY, skipRoofs) {   // [mob] camRay that looks through thin things
+  let h = null;
+  for (let i = 0; i < 4; i++) { h = camRay(o, d, L, maxY, skipRoofs); if (!h || !camThin(h.box)) break; h.box.off = true; camSkip.push(h.box); h = null; }
+  for (const b of camSkip) b.off = false; camSkip.length = 0;
+  return h;
+}
+function camSphere(o, back, want, L, R, maxY, skipRoofs, right) {   // [mob] → camSph.c (centre ray limit), camSph.s (rim limit)
+  const hc = camCast(o, back, L + R, maxY, skipRoofs);
+  camSph.c = hc && hc.t < L + R ? hc.t - R : L; camSph.s = L; camSph.hb = hc && hc.box;
+  for (let k = 0; k < 4; k++) {
+    camRim.copy(want); if (k < 2) camRim.addScaledVector(right, k ? R : -R); else camRim.y += k === 2 ? R * 0.8 : -R * 0.8;
+    camRimD.subVectors(camRim, o); const L2 = camRimD.length(); if (L2 < 0.05) continue; camRimD.divideScalar(L2);
+    const h = camCast(o, camRimD, L2 + 0.05, maxY, skipRoofs);
+    if (h && h.box && h.t < L2 + 0.05) camSph.s = Math.min(camSph.s, h.t * camRimD.dot(back) - 0.06);   // (the ground under a rim ray: the height clamp handles it)
+  }
+  return camSph;
+}
 function updateCamera(dt) {
   if (G.state === 'news' && G.news && G.news.tv) return tvRoomCamera(dt);
+  if (camera.near !== 0.08) { camera.near = 0.08; camera.updateProjectionMatrix(); }   // [mob] (0.05 cut leaves and z-fought on phones' depth buffers)
   // the lift-off: the camera circles the helicopter as it climbs away over the town
   { const hc = G.boarded || G.heliCine ? HELI.cameraTarget() : null;
     if (hc) {
@@ -3242,8 +3386,8 @@ function updateCamera(dt) {
   // first person <-> third person (and into the bag view, and when you die): the camera glides between them
   G.fpK = snap ? (fpNow ? 1 : 0) : damp(G.fpK || 0, fpNow ? 1 : 0, 9, dt); const fpE = smooth(0, 1, G.fpK);
   const yaw = G.camYaw + G.recoilY;
-  let pitch = clamp(G.camPitch + G.recoilP, -0.62, 0.45) - (fpNow ? 0 : G.insideK * 0.08 + G.roofK * 0.1);
-  let distT = DC ? DC.dist : G.state === 'title' ? 4.2 : P && !P.alive ? 4.5 : G.state === 'escaping' ? 7 : lerp(lerp(lerp(lerp(lerp(3.2, 2.5, G.insideK), 1.75, G.atticK), 3.4, G.roofK), 1.9, aimW), 1.55, zoomE);
+  let pitch = clamp(G.camPitch + G.recoilP, -0.62, 0.45) - (fpNow ? 0 : G.insideK * (TOUCH ? 0.15 : 0.08) + G.roofK * 0.1);   // [mob] touch: indoors a little higher, looking down over you
+  let distT = DC ? DC.dist : G.state === 'title' ? 4.2 : P && !P.alive ? 4.5 : G.state === 'escaping' ? 7 : lerp(lerp(lerp(lerp(lerp(3.2, TOUCH ? 2.15 : 2.5, G.insideK), 1.75, G.atticK), 3.4, G.roofK), 1.9, aimW), 1.55, zoomE);   // [mob] touch: a shorter boom indoors
   G.camBase = snap || jumpCut || !G.camBase ? distT : damp(G.camBase, distT, 8, dt);   // [fix100] jumpCut
   const shoulder = DC ? 0 : G.state === 'title' ? 0.3 : P && !P.alive ? 0 : lerp(lerp(lerp(0.55, 0.42, G.atticK), 0.66, aimW), 0.6, zoomE);
   const right = V(-Math.cos(yaw), 0, Math.sin(yaw));
@@ -3261,6 +3405,13 @@ function updateCamera(dt) {
     const side = V().copy(pivot).addScaledVector(right, shoulder), want = V(); let best = -1;
     for (let k = 0; k <= 8; k++) { const tt = -0.16 + k * 0.08; dirOf(pitch + tt, dir); want.copy(side).addScaledVector(dir, -G.camBase); const f = camFree(pivot, want, 'attic'); if (f > best + 0.03) { best = f; tilt = tt; } if (f >= 0.999 && tt >= -0.02) break; }
   }
+  // [mob] driving with a wall / a building behind the car: the camera rises over the car (looks down on it) rather than
+  // being pulled in through the boot into the cab. Tilt up till ~3.5 m behind is clear.
+  if (DC && !fpNow && !G.scoped) {
+    camOwn(true); const bk = V(), need = Math.min(G.camBase, 3.5) + 0.3;
+    for (let k = 0; k <= 6; k++) { tilt = -k * 0.09; dirOf(pitch + tilt, bk).negate(); const h = camCast(pivot, bk, need, gy0 + 6, false); if (!h || h.t >= need) break; }
+    camOwn(false);
+  }
   G.camTilt = snap ? tilt : damp(G.camTilt || 0, tilt, tilt < (G.camTilt || 0) ? 9 : 2.5, dt);
   pitch = Math.max(-1.15, pitch + G.camTilt);
   dirOf(pitch, dir);
@@ -3275,18 +3426,31 @@ function updateCamera(dt) {
       // what's in the way: walls, furniture, the tower's posts (not the roof's slopes: on a roof or in an attic its
       // exact shape is checked below instead of the stepped boxes that stop bullets)
       const mode = onRoof ? 'roof' : inAttic ? 'attic' : null;
-      const h = camRay(pivot, back, L + 0.2, gy0 + 2.6, !!mode);
-      let lim = h && h.t < L + 0.2 ? Math.max(0.3, h.t - 0.25) : L;
-      if (mode) lim = Math.min(lim, Math.max(0.3, camFree(pivot, want, mode) * L - 0.15));
-      // the camera pulls in at once when something comes between (never through a wall) and eases back out
-      G.camDist = snap || jumpCut || G.camDist == null ? lim : lim < G.camDist ? lim : damp(G.camDist, lim, 3, dt);   // [fix100] jumpCut
+      camOwn(true);   // [mob]
+      const sph = camSphere(pivot, back, want, L, 0.25, gy0 + 2.6, !!mode, right);   // [mob] a sphere cast, not one ray
+      let limC = Math.max(0.3, sph.c), lim = Math.max(0.3, Math.min(sph.c, sph.s));
+      if (mode) { const f = Math.max(0.3, camFree(pivot, want, mode) * L - 0.15); lim = Math.min(lim, f); limC = Math.min(limC, f); }
+      // [mob] the camera pulls in at once when something is really between (the centre ray: never through a wall); a rim
+      // graze (a door jamb, a corner going by) pulls it in quickly but not in one frame; it eases back out on a critically
+      // damped spring (≤ ~3.5 m/s), and a gap under 0.3 m doesn't move it at all (no breathing in and out at a corner)
+      { const prev = G.camDist;
+        if (snap || jumpCut || prev == null) { G.camDist = lim; G.camDistV = 0; G.camOut = false; }
+        else if (lim < prev) { G.camDist = Math.min(limC < prev ? limC : Infinity, Math.max(lim, prev - 9 * dt)); G.camDistV = 0; G.camOut = false; }
+        else if (G.camOut || lim - prev > (lim < L - 0.02 ? 0.3 : 0.02)) {
+          const w = 6, v = clamp((G.camDistV || 0) + (w * w * (lim - prev) - 2 * w * (G.camDistV || 0)) * dt, 0, DC ? 7 : 3.5);
+          G.camDistV = v; G.camDist = Math.min(lim, prev + v * dt); G.camOut = G.camDist < lim - 0.01;
+        } else G.camDistV = 0; }
+      camOwn(false);   // [mob]
       tpPos.copy(pivot).addScaledVector(back, Math.min(G.camDist, L));
+      // [mob] very close (a corner, a doorway): lift the lens to look over your shoulder instead of into the back of your head
+      { const cl = 1 - smooth(0.45, 1.1, Math.min(G.camDist, L)); if (cl > 0 && !DC) tpPos.y += 0.28 * cl; }
+      if (DC) tpPos.y = Math.max(tpPos.y, DC.pos.y + 0.95) + 1.8 * clamp(1 - Math.min(G.camDist, L) / 4.5, 0, 1);   // [mob] driving: never lower than ~2.2 m off the road; pulled in short (a wall behind): up over the roof, not down onto it
       // [fix100] never under the ground where the camera is (a wadi's banks, a hillside), not just over sea level
       tpPos.y = Math.max(tpPos.y, (world.groundY ? world.groundY(tpPos.x, tpPos.z, 0, true) : 0) + 0.25);
       // [fix100] the stadium's stands: over the seat backs of the row the camera is above (they stand ~0.9 m off the tread)
       if (MAP_ID === 'stadium' && !mode && gy0 > 0.3 && world.groundY) { const fl = world.groundY(tpPos.x, tpPos.z, tpPos.y + 0.75); if (fl > 0.3) tpPos.y = Math.max(tpPos.y, fl + 1.0); }
       // keep the lens off the walls either side (small rooms, hallways, the bathroom)
-      for (const sg of [1, -1]) { const ax = V().copy(right).multiplyScalar(sg), hh = camRay(tpPos, ax, 0.3, gy0 + 2.6, !!mode); if (hh) tpPos.addScaledVector(ax, -(0.3 - hh.t)); }
+      camOwn(true); for (const sg of [1, -1]) { const ax = V().copy(right).multiplyScalar(sg), hh = camCast(tpPos, ax, 0.3, gy0 + 2.6, !!mode); if (hh) tpPos.addScaledVector(ax, -(0.3 - hh.t)); } camOwn(false);   // [mob] camCast / camOwn
       if (inAttic) {
         const ceil = inside.yUnder(houseLZ(inside, tpPos.x, tpPos.z)) - 0.2;
         tpPos.y = clamp(tpPos.y, (inside.atticY || 2.94) + 0.3, Math.max((inside.atticY || 2.94) + 0.3, ceil));
@@ -3320,7 +3484,7 @@ function updateCamera(dt) {
       camPos.copy(fpHead).addScaledVector(V(Math.sin(yaw), 0, Math.cos(yaw)), P.body === 'michelle' ? 0.17 : 0.11); camPos.y += 0.07;
       if (tpPos) camPos.lerp(tpPos, 1 - fpE);
     } else camPos.copy(tpPos);
-    G.tooClose = fpE < 0.5 && camPos.distanceTo(pivot) < 0.9;
+    { const cd = camPos.distanceTo(pivot); G.tooClose = fpE < 0.5 && (G.tooClose ? cd < 0.62 : cd < 0.46); }   // [mob] hide yourself only when the lens is really in you (with hysteresis: no flicker)
   }
   // [render] a camera operator walking with you: a small bob in step with your feet and a little side-to-side sway
   // (third person; first person already rides your own head). Off when aiming, scoped, driving, in the air or dead.

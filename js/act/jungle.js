@@ -1426,6 +1426,23 @@ function everything(A, H) {
   });
 
   // ================================================================ 15 · EVERY BUSH: crouch down inside it and hide
+  // [mob] crouched in a bush the lens sits inside the leaves: cut by the near plane they made a dark, hard-edged band
+  // over the bottom of the screen (phones). While the camera is within ~0.6 m of the bush, its leaves are hidden.
+  const BL = { b: null, fy: 0, hid: false, tick: null }, BZ = new THREE.Matrix4().makeScale(0, 0, 0);
+  function bushShow(b, hide) {
+    if (!b || b.broken || b.T) return;
+    for (const pt of [...(b.parts || []), ...(b.phase ? [] : b.bparts || [])]) { const im = pt.L && pt.L.im; if (!im) continue; im.setMatrixAt(pt.i, hide ? BZ : pt.m0); im.instanceMatrix.needsUpdate = true; }
+  }
+  function bushLens(b, fy = 0) {
+    if (BL.b && BL.hid) bushShow(BL.b, false);
+    BL.b = b; BL.fy = fy; BL.hid = false;
+    if (b && !BL.tick) BL.tick = A.tick(() => {
+      if (!BL.b) { BL.tick = null; return false; }
+      const cam = A.camera; if (!cam) return;
+      const b2 = BL.b, rr = (b2.spread || 0.5) + 0.6, near = Math.hypot(cam.position.x - b2.x, cam.position.z - b2.z) < rr && cam.position.y < BL.fy + (b2.h || 1.2) + 0.6;
+      if (near !== BL.hid) { BL.hid = near; bushShow(b2, near); }
+    });
+  }
   A.registerSpot({
     id: 'jungle.bush', map: '*', radius: 1.4, los: false,   // [all-i] every bush on every map hides you the same
     where: Wd => (Wd.breakables || []).filter(b => b.kind === 'bush').map(b => ({ x: b.x, z: b.z, y: 0.6, yaw: 0, floorY: gY(b.x, b.z), b })),
@@ -1436,8 +1453,9 @@ function everything(A, H) {
       const yaw = S.yaw, out = { x: S.pos.x, z: S.pos.z }, seen = Zs.filter(u => u.alive && u.s && u.z && u.z.state === 'chase' && u.s.pos.distanceTo(S.pos) < 6);
       const h = pose(c, 'crouch', { at: { x: r.x, z: r.z, y: 0.4, yaw, floorY: r.floorY }, pivot: { x: r.x, z: r.z }, stand: out,
         prompt: () => ({ label: 'Come out of the bush', sub: seen.length ? 'it saw you dive in…' : (c.touch ? 'or move the stick' : 'or just walk out'), go: () => c.leave('use') }),
-        onLeave() { if (C && ALL.bush === h) { C.ignoreP = ALL.bushWas || false; ALL.bush = null; } c.sound('r/rummage', V(r.x, r.floorY + 0.5, r.z), { n: 29, gain: 0.35 }); } });
+        onLeave() { if (C && ALL.bush === h) { C.ignoreP = ALL.bushWas || false; ALL.bush = null; } bushLens(null); c.sound('r/rummage', V(r.x, r.floorY + 0.5, r.z), { n: 29, gain: 0.35 }); } });
       if (!h) return;
+      bushLens(r.b, r.floorY);   // [mob]
       c.sound('r/rummage', V(r.x, r.floorY + 0.5, r.z), { n: 29, gain: 0.45 });
       const f = H.fx && H.fx(); if (f && f.dust) f.dust(V(r.x, r.floorY + 0.8, r.z), 6, [0.25, 0.4, 0.15], 0.3);
       if (C && !seen.length) { ALL.bushWas = !!C.ignoreP; C.ignoreP = true; ALL.bush = h; }

@@ -13,7 +13,7 @@ import { tier } from './tex.js';
 import { Soldier, zombieKind, clamp, lerp, wrapPi, damp, dampAngle, aimBone, addTurn } from './soldier.js';
 import { refreshHitShapes } from './combat.js';
 import { hairDead } from './hair.js';
-import { applyLook, lookFor, lkOf, kindName, outfit, chFinish, chKey } from './looks.js';   // [gfx] chFinish: the character finish   // [fix100] outfit: Dale's dyed work clothes
+import { applyLook, lookFor, lkOf, kindName, outfit, chFinish, chKey, faceLod } from './looks.js';   // [mob] faceLod   // [gfx] chFinish: the character finish   // [fix100] outfit: Dale's dyed work clothes
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -333,8 +333,11 @@ export function makeZombie(kind, scene, variant, onStep) {
   const po = []; s.root.traverse(o => { if (o.userData && o.userData.playerOnly) po.push(o); }); for (const o of po) o.removeFromParent();
   // phones and tablets: only the skinned body throws a shadow (hair, hats, vests and the like cost a draw each for a speck)
   if (C.mobile) s.pivot.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) { o.castShadow = false; o.userData.noShadow = true; } });
+  faceLod(s);   // [mob] no eyes / teeth drawn past 15 m (phones) / 28 m
   const u = { s, team: 1, hp: 100, maxHp: 100, alive: false, active: false, zombie: true, name: 'ZOMBIE', id: NEXT++, kills: 0, deaths: 0, hurtT: 99, deadT: 0, variant };
   s.setVisible(false);
+  // [mob] phones / tablets: a woken body only comes into view when the frame has room for it (see mayShow)
+  if (C.mobile) { const sv = s.setVisible.bind(s); s.setVisible = v => { if (v && u.held) { if (!mayShow(u)) return; u.held = false; } sv(v); }; }
   Z.pool.push(u); C.units.push(u);
   return u;
 }
@@ -354,11 +357,23 @@ export function adoptZombie(s, variant) {
   return u;
 }
 
+// [mob] Phones compile a body's shaders the first time it's drawn (no warm-up there), and an outbreak wakes a crowd
+// at once. So: at most 2 bodies come into view per frame, and a body kind not seen yet at most once every 300 ms —
+// whatever compiling is left is spread over frames instead of one long freeze. (They think and walk meanwhile.)
+const REV = { t: -1, n: 0, kinds: new Set(), at: -1e9 };   // [mob]
+function mayShow(u) {   // [mob]
+  if (REV.t !== C.t) { REV.t = C.t; REV.n = 0; }
+  if (REV.n >= 2) return false;
+  const k = (u.s.kind && u.s.kind.root && u.s.kind.root.uuid) || 'x', now = performance.now();
+  if (!REV.kinds.has(k)) { if (now - REV.at < 300) return false; REV.kinds.add(k); REV.at = now; }
+  REV.n++; return true;
+}
 // put a zombie into the world
 export function wake(u, x, z, opts = {}) {
   const runner = opts.runner ?? false;
   u.active = true; u.alive = true; u.deadT = 0; u.s.dead = false; u.hurtT = 99; u.searched = false; u.corpse = null;
   u.maxHp = u.hp = opts.hp || rnd(75, 110) * (DIFF.cur.hpK ?? HPK[DIFF.cur.name] ?? 1);
+  if (C.mobile && !u.s.visible && !opts.now && (typeof window === 'undefined' || !window.__warm || /done|bg/.test(window.__warm))) u.held = true;   // [mob] (mayShow; never during main.js's warm-up, which must see them)
   u.s.resetActs(); u.s.place(x, z, opts.yaw ?? rnd(-Math.PI, Math.PI)); u.s.setVisible(true);
   u.safe = null;
   const D = DIFF.cur;
@@ -421,7 +436,7 @@ function bulk(s, on) {
   }
 }
 export function sleep(u) {
-  u.active = false; u.alive = false; u.s.setVisible(false); u.corpse = null;
+  u.active = false; u.alive = false; u.s.setVisible(false); u.corpse = null;  u.held = false;   // [mob]
   const i = Z.list.indexOf(u); if (i >= 0) Z.list.splice(i, 1);
 }
 

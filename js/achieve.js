@@ -126,6 +126,16 @@ function progress(a) {
   return Math.min(a.goal, Math.floor(v));
 }
 
+// [mob] HIGH GROUND: you're standing on something built (a roof, a tower's deck, a scaffold) at least ~2.4 m over the
+// natural ground under it — not just high up a hill (the jungle's ridges, the desert's dunes said 'tower' before)
+function builtHigh() {
+  try {
+    const Z = window.ZA, P = Z && Z.P, W = Z && Z.world; if (!P || !P.s || !W || !W.groundY) return true;
+    const S = P.s, x = S.pos.x, z = S.pos.z, gy = S.gy || 0, nat = W.groundY(x, z, 0, true);
+    if (W.roofY && W.roofY(x, z) !== null && gy > nat + 2.0) return true;
+    return gy - nat > 2.4;
+  } catch { return true; }
+}
 // every game moment STATS hears about
 function onStat(name, d, run) {
   if (!A) return;
@@ -135,7 +145,7 @@ function onStat(name, d, run) {
     case 'search': return bump('searched');
     case 'saved': return bump('saved', Math.max(1, num(d.n) || 1));
     case 'buy': return unlock('spender');
-    case 'visit': if (d.place === 'roof' || d.place === 'tower') unlock('highGround'); return;
+    case 'visit': if ((d.place === 'roof' || d.place === 'tower') && builtHigh()) unlock('highGround'); return;   // [mob] a roof / a tower's deck, never a hillside
     case 'hit': case 'bitten': R.streak = 0; return;   // [fix100] a blow from a body (not hunger, bleeding, fire) breaks the streak; a grab alone doesn't
     case 'bosses': return unlock('bossFight');
     case 'theZombie': unlock('bossFight'); return unlock('theZombie');   // [fix100]

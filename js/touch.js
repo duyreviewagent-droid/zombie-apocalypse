@@ -155,6 +155,12 @@ body.touch.tablet { --ui: .9 !important; }
 body.touch #intro .skip, body.touch #tv .skip, body.touch #note .close { font-size: 13px; }
 #tcHow { margin: 0 0 14px; padding: 10px 14px; border-left: 2px solid #c62a1e; background: rgba(255,255,255,.04); font-size: 13px; line-height: 1.7; text-align: left; }
 #tcHow b { color: #fff; }
+/* [mob] the Use prompt on phones: its sub-line one line; the objective steps aside while it covers it */
+body.touch.phone #prompt .sm { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis; max-width: 100%; }
+body.touch.phone #prompt .tx { max-width: 100%; }
+body.tcPromptObj #obj { visibility: hidden !important; }
+/* [mob] MASH: low in the middle, clear of the crosshair (GRABBED! sits above it, placed by placeMash) */
+#tcMash { --ms: clamp(84px, 26vh, 150px); width: var(--ms); height: var(--ms); font-size: calc(var(--ms) * .27); bottom: calc(env(safe-area-inset-bottom, 0px) + max(10px, min(18vh, 50vh - var(--ms) - 52px))); }
 `;
 
 export function initTouch(A) {
@@ -189,6 +195,7 @@ export function initTouch(A) {
 
   // buttons: id → { el, ...def }. Ring positions are polar around the attack button (angle in degrees, 180 = left).
   const B = {};
+  const Q = { bag: null, pause: null };   // [mob] queued bag / pause taps
   const K = DEV.phone ? 1 : 1.18;
   function btn(id, parent, def) {
     const el = document.createElement('button'); el.className = 'tb' + (def.big ? ' big' : ''); el.dataset.b = id; el.setAttribute('aria-label', def.label || id);
@@ -201,7 +208,10 @@ export function initTouch(A) {
   // on foot
   btn('attack', R, { big: true, icon: 'fist', em: '', s: 98, at: [0, 0], down: () => { if (G.grabbedBy) { press('Space'); return; } try { A.assist && A.assist(); } catch { } G.mouse.left = true; G.clickReq = true; }, up: () => { G.mouse.left = false; }, label: 'Attack' });
   btn('aim', R, { icon: 'eye', em: 'aim', s: 64, at: [132, 184], down: () => { G.mouse.right = true; if (A.rdrag) { A.rdrag.on = true; A.rdrag.d = 0; A.rdrag.t = performance.now(); } }, up: () => { G.mouse.right = false; if (A.rdrag) A.rdrag.on = false; }, label: 'Aim / zoom (hold)' });
-  btn('bag', R, { icon: 'backpack', em: 'bag', s: 64, at: [134, 84], tap: () => { const n = performance.now(); if (n - (B.bag.tT || 0) < 650) return; B.bag.tT = n; B.bag.el.classList.add('opening'); setTimeout(() => B.bag.el.classList.remove('opening'), 650); press('Tab'); }, label: 'Backpack' });   // [fix100] instant feedback; a second tap mid-animation is ignored
+  btn('bag', R, { icon: 'backpack', em: 'bag', s: 64, at: [134, 84], tap: () => { const n = performance.now(); if (n - (B.bag.tT || 0) < 120) return; B.bag.tT = n;   // [fix100] instant feedback [mob] (only a finger bounce is ignored)
+    const opening = G.state === 'bag' || (G.packAnim && G.packAnim.dir > 0);   // [mob] a second tap while it swings round zips it back up
+    if (opening) { Q.bag = null; B.bag.el.classList.remove('opening'); const Z = window.ZA; if (Z && Z.closeBag) Z.closeBag(); else press('Tab'); return; }   // [mob]
+    releaseAll(); B.bag.el.classList.add('opening'); G.bagOpening = true; Q.bag = n; press('Tab'); }, label: 'Backpack' });   // [mob] bagOpening: set at once
   btn('use', R, { icon: 'hand', em: 'use', s: 64, at: [136, 153], tap: () => press('KeyE'), label: 'Use' });
   btn('jump', R, { icon: 'jump', em: 'jump', s: 64, at: [136, 118], down: () => hold('Space', 'jump', true), up: () => hold('Space', 'jump', false), label: 'Jump / climb' });
   btn('shove', R, { icon: 'shove', em: 'shove', s: 56, at: [212, 182], tap: () => { G.shoveReq = true; }, label: 'Shove' });
@@ -225,7 +235,7 @@ export function initTouch(A) {
   // the top row
   btn('view', T, { icon: 'view', tap: () => press('KeyV'), label: 'First / third person' });
   btn('phone', T, { icon: 'phone', tap: () => press('KeyT'), label: 'Phone' });
-  btn('pause', T, { icon: 'pause', tap: () => press('Escape'), label: 'Pause' });
+  btn('pause', T, { icon: 'pause', tap: () => { releaseAll(); if (G.packAnim) { Q.pause = performance.now(); return; } press('Escape'); }, label: 'Pause' });   // [mob] a pause tap while the backpack swings waits for it
 
   // ---- looking: a quick swipe turns further than a slow drag of the same length
   const lookK = () => (DEV.phone ? 1.8 : 1.3);
@@ -270,6 +280,7 @@ export function initTouch(A) {
     $('slots').addEventListener('touchend', se, { passive: false }); $('slots').addEventListener('touchcancel', se, { passive: false }); }
   { const bg = $('bag'); if (bg) bg.addEventListener('touchstart', e => { if (e.target === bg && G.state === 'bag') { e.preventDefault(); press('Tab'); } }, { passive: false }); }   // tap beside the backpack: zip it up
   $('prompt').addEventListener('touchstart', e => { if (!$('prompt').classList.contains('tap')) return; e.preventDefault();
+    { let stk = false; for (const t of e.changedTouches) if (t.clientX < innerWidth * 0.42) { stk = true; if (ST.id == null && G.state === 'play') stickStart(t); } if (stk) return; }   // [mob] a thumb on the stick side moves, never uses
     // [act-i] the prompt sits over the 3D view: a tap on a usable thing behind it selects that thing (tap again to use), like a tap anywhere else
     const t = e.changedTouches && e.changedTouches[0], AC = window.ZA_ACT;
     if (t && AC && AC.tapHit && AC.tapHit(t.clientX, t.clientY)) { AC.tapSelect(t.clientX, t.clientY); return; }
@@ -281,11 +292,17 @@ export function initTouch(A) {
   const RAD = 56 * (DEV.phone ? 1 : 1.15);
   G.stick = null;
   function stickEnd() {
-    if (ST.id == null) return;
-    const dur = performance.now() - ST.t0;
-    ST.lastTap = dur < 230 && ST.m < 0.3; ST.lastEnd = performance.now();
-    ST.id = null; ST.m = 0; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100]
+    if (ST.id != null) { const dur = performance.now() - ST.t0;   // [mob] (the reset below runs even with no thumb down)
+      ST.lastTap = dur < 230 && ST.m < 0.3; ST.lastEnd = performance.now(); }   // [mob]
+    ST.id = null; ST.m = 0; ST.x = ST.y = 0; ST.runT = 0; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100] [mob]
     stickEl.classList.add('idle'); knob.style.transform = '';
+  }
+  // [mob] start the stick with a touch (the open screen, or a thumb that lands on the "Use" prompt over the left side)
+  function stickStart(t) {
+    const now = performance.now();
+    if (ST.lastTap && now - ST.lastEnd < 320) { ST.lock = !ST.lock; A.toast && A.toast(ST.lock ? 'Running — double-tap the stick again to walk' : 'Walking', 'grey'); }
+    ST.id = t.identifier; ST.ox = t.clientX; ST.oy = t.clientY; ST.t0 = now; ST.m = 0; ST.runT = 0;
+    stickEl.style.left = ST.ox + 'px'; stickEl.style.top = ST.oy + 'px'; stickEl.classList.add('show'); stickEl.classList.remove('idle'); knob.style.transform = '';
   }
   function stickKeys(x, y, m) {
     const driving = A.driving && A.driving();
@@ -313,12 +330,8 @@ export function initTouch(A) {
     if (G.state === 'bag') { press('Tab'); return; }      // ...or beside the backpack: zip it up
     for (const t of e.changedTouches) {
       const left = t.clientX < innerWidth * 0.42 && t.clientY > innerHeight * 0.22;
-      if (left && ST.id == null) {
-        const now = performance.now();
-        if (ST.lastTap && now - ST.lastEnd < 320) { ST.lock = !ST.lock; A.toast && A.toast(ST.lock ? 'Running — double-tap the stick again to walk' : 'Walking', 'grey'); }
-        ST.id = t.identifier; ST.ox = t.clientX; ST.oy = t.clientY; ST.t0 = now; ST.m = 0;
-        stickEl.style.left = ST.ox + 'px'; stickEl.style.top = ST.oy + 'px'; stickEl.classList.add('show'); stickEl.classList.remove('idle'); knob.style.transform = '';
-      } else if (lookId == null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
+      if (left && ST.id == null) stickStart(t);   // [mob]
+      else if (lookId == null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
     }
   }, { passive: false });
   zone.addEventListener('touchmove', e => {
@@ -330,6 +343,8 @@ export function initTouch(A) {
   }, { passive: false });
   const zEnd = e => { e.preventDefault(); for (const t of e.changedTouches) { if (t.identifier === ST.id) stickEnd(); if (t.identifier === lookId) lookId = null; } };
   zone.addEventListener('touchend', zEnd, { passive: false }); zone.addEventListener('touchcancel', zEnd, { passive: false });
+  { const pe = $('prompt'); pe.addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === ST.id) { e.preventDefault(); stickMove(t.clientX, t.clientY); } }, { passive: false });   // [mob] a stick thumb that landed on the prompt
+    const pEnd = e => { for (const t of e.changedTouches) if (t.identifier === ST.id) { e.preventDefault(); stickEnd(); } }; pe.addEventListener('touchend', pEnd, { passive: false }); pe.addEventListener('touchcancel', pEnd, { passive: false }); }   // [mob]
   // (mouse on the zone — a desktop browser with ?touch=1: drag on the right looks, on the left steers)
   zone.addEventListener('mousedown', e => {
     if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
@@ -347,7 +362,24 @@ export function initTouch(A) {
   document.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('selectstart', e => { if (!(e.target && e.target.closest && e.target.closest('input,textarea'))) e.preventDefault(); });
   document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !(e.target && e.target.closest && e.target.closest('.center-panel, #bagBody, #phoneScreen, .pchat, #slotList, #whoList, .bagwrap, #howto, #result, #note .paper, .pcall, .zst-screen, #who .setupGrid > div'))) e.preventDefault(); }, { passive: false });
-  { let lastT = 0; document.addEventListener('touchend', e => { const now = performance.now(); if (now - lastT < 320 && !(e.target && e.target.closest && e.target.closest('input,select,textarea'))) e.preventDefault(); lastT = now; }, { passive: false }); }
+  // [mob] double-tap zoom: the viewport (user-scalable=no) and touch-action already stop it; only a real double tap on the same
+  // non-interactive spot is blocked here, so a quick second tap on Resume / the bag / the shop is never eaten
+  { let lt = { t: 0, x: 0, y: 0, el: null }; document.addEventListener('touchend', e => { const t = e.changedTouches && e.changedTouches[0], el = e.target, now = performance.now(); if (!t) return;   // [mob]
+    const ui = el && el.closest && el.closest('button,a,input,select,textarea,label,[role=button],[onclick],.screen,.center-panel,.mi,.dbtn,.slot,.m,#tc,#tut,#prompt,#slots,#phone,#bag,#pause,#shop,#who,#title,#result,#note,#tv,#intro');   // [mob]
+    if (!ui && el === lt.el && now - lt.t < 320 && Math.hypot(t.clientX - lt.x, t.clientY - lt.y) < 24) e.preventDefault();   // [mob]
+    lt = { t: now, x: t.clientX, y: t.clientY, el }; }, { passive: false }); }   // [mob]
+  // [mob] every frame (step() doesn't run while paused): let go of everything the moment the game leaves 'play'
+  // (bag, phone, pause, a minigame...), and run the queued bag / pause taps
+  { let wS = G.state; const watch = () => { try { const s = G.state, n = performance.now();
+      if (s !== wS) { if (wS === 'play') releaseAll(); wS = s; }
+      const opening = !!(G.packAnim && G.packAnim.dir > 0);
+      if (Q.bag != null && (s === 'bag' || !G.packAnim || n - Q.bag > 3000)) { Q.bag = null; G.bagOpening = false; B.bag.el.classList.remove('opening'); }
+      if (!opening && s !== 'bag' && G.bagOpening && Q.bag == null) G.bagOpening = false;
+      if (Q.pause != null) { if (n - Q.pause > 4000 || !['play', 'bag'].includes(s)) Q.pause = null;
+        else if (s === 'bag') { const Z = window.ZA; if (Z && Z.closeBag) Z.closeBag(); else press('Tab'); }
+        else if (!G.packAnim) { Q.pause = null; press('Escape'); } }
+    } catch (err) { console.error(err); } requestAnimationFrame(watch); }; requestAnimationFrame(watch); }   // [mob]
+  addEventListener('pagehide', releaseAll);   // [mob]
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
   addEventListener('orientationchange', () => { releaseAll(); setTimeout(() => dispatchEvent(new Event('resize')), 350); });
@@ -379,6 +411,12 @@ export function initTouch(A) {
     document.body.classList.toggle('tcOn', mode !== 'off');
     if (mode !== lastMode) { if (lastMode) releaseAll(); lastMode = mode; uiT = 0; document.body.classList.toggle('tcDrive', mode === 'drive'); }
     if (mode === 'off') { mash.classList.remove('show'); return; }
+    // [mob] the stick pushed right out for a second counts as running (the tutorial's RUN step is ticked off on it)
+    { const m = ST.id != null ? ST.m : G.stick ? G.stick.m : 0, Z = window.ZA, ps = Z && Z.P && Z.P.s, sp = ps ? ps.speed : 0;
+      ST.runT = mode === 'foot' && (m >= 0.95 || (ST.lock && m > 0.2)) && sp > 1 ? (ST.runT || 0) + dt : 0;   // held right out (or the double-tap run lock) for 1 s
+      ST.fastT = mode === 'foot' && G.stick && ps && sp > ps.vw * 1.15 ? (ST.fastT || 0) + dt : 0;   // ...or 3 s of moving fast however it's done
+      if (ST.runT >= 1 || ST.fastT >= 3) { const TU = Z && Z.TUT, L = TU && (TU.list || null), S = TU && TU.on && L && L[TU.i];
+        if (S && S.id === 'sprint' && !(TU.wait > 0)) { TU.done.add('sprint'); TU.sprint = Math.max(TU.sprint || 0, 0.71); TU.wait = 1.1; const te = $('tut'); te && te.classList.add('ok'); } } }
     uiT -= dt; if (uiT > 0) return; uiT = 0.1;
     mash.classList.toggle('show', grabbed);
     const foot = mode === 'foot';
@@ -419,48 +457,100 @@ export function initTouch(A) {
     // ...and the toasts (and the tips while driving) under the objective box
     { const ob = $('obj').getBoundingClientRect(), b = ob.height ? Math.round(ob.bottom) : 0; if (b && Math.abs((tick.ob || 0) - b) > 2) { tick.ob = b; document.body.style.setProperty('--objB', b + 'px'); } }
     fitRing();
-    // [fix100] phones: the "Use" prompt never sits under the tutorial card
-    if (DEV.phone) { const pe = $('prompt'), tu = $('tut'), tr = tu && getComputedStyle(tu).display !== 'none' ? tu.getBoundingClientRect() : null; pe.style.removeProperty('top'); const pr = pe.getBoundingClientRect();
-      if (tr && tr.width && pr.width && pr.left < tr.right && pr.right > tr.left && pr.top < tr.bottom && pr.bottom > tr.top) { const z = parseFloat(getComputedStyle(pe).zoom) || 1; pe.style.setProperty('top', ((tr.bottom + 8 + pr.height / 2) / z) + 'px', 'important'); } }
+    placePrompt();   // [mob] (supersedes the [fix100] "never under the tutorial card" nudge: placePrompt avoids the card too)
+    if (grabbed) placeMash(); else if (tick.mashed !== false) { const sg = $('struggle'); if (sg) for (const k of ['top', 'left', 'bottom', 'transform']) sg.style.removeProperty(k); }   // [mob]
+    tick.mashed = grabbed;   // [mob]
   }
-  // keep the ring's buttons clear of the weapon slots (short screens): any button that would sit under them slides down
+  // [mob] short phones (SE, mini, 13 in landscape) get a slightly smaller ring; set on every layout change (rotation)
+  let curK = K;
+  function applyK(k) {
+    if (k === curK) return; curK = k;
+    for (const b of Object.values(B)) { if (b.s) b.el.style.setProperty('--s', Math.round(b.s * k) + 'px');
+      if (b.at) { const [r, a] = b.at, rad = a * Math.PI / 180; b.el.style.left = Math.round(Math.cos(rad) * r * k) + 'px'; b.el.style.top = Math.round(-Math.sin(rad) * r * k) + 'px'; } }
+    const h = Math.round(98 * k / 2); R.style.right = `calc(env(safe-area-inset-right, 0px) + 18px + ${h}px)`; R.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + 14px + ${h}px)`;
+  }
+  // [mob] offsets for the nudge search, nearest first (3 px steps out to 150 px)
+  const OFFS = []; for (let x = -150; x <= 150; x += 3) for (let y = -150; y <= 150; y += 3) if (x * x + y * y <= 22500) OFFS.push([x, y]); OFFS.sort((p, q) => (p[0] * p[0] + p[1] * p[1]) - (q[0] * q[0] + q[1] * q[1]));
+  // keep the ring's buttons clear of the weapon slots, the crosshair, the stick side and each other: each one takes the
+  // nearest free spot to where it belongs [fix100] [mob]
   let ringKey = '';
   function fitRing() {
     const sr = $('slots').getBoundingClientRect(), vis = Object.keys(B).filter(id => B[id].at && !B[id].el.classList.contains('off'));
     const key = innerWidth + 'x' + innerHeight + ':' + Math.round(sr.bottom) + ':' + Math.round(sr.left) + ':' + vis.join(',');
     if (key === ringKey) return; ringKey = key;
-    // [fix100] every visible ring button keeps a 6 px gap from the slots and from each other; the extras (bottle, molotov,
-    // light, lantern, talk, radio) take the nearest free spot in a grid above the ring (never past r 212 on the side)
-    const EXTRA = ['light', 'lantern', 'bottle', 'molotov', 'talk', 'radio'], GAP = 6, placed = [];
+    applyK(DEV.phone ? (innerHeight < 360 ? 0.84 : 1) : 1.18);   // [mob]
+    const W = innerWidth, H = innerHeight, GAP = 6, placed = [], EXTRA = ['light', 'lantern', 'bottle', 'molotov', 'talk', 'radio', 'heal'];
+    const cx = W / 2, cy = H / 2, CR = DEV.phone ? 50 : 64;   // the crosshair keeps a clear circle
+    const LX = W * 0.42 + 4, TOP = sr.width && sr.bottom > 0 ? sr.bottom + 8 : 64;   // the stick side; under the slots (8 px gap) / the top row
     const hit = (r, q) => r.left < q.right + GAP && r.right > q.left - GAP && r.top < q.bottom + GAP && r.bottom > q.top - GAP;
-    const rr = R.getBoundingClientRect(), topMin = 6;
+    const hitC = r => Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom)) < CR;
+    const ok = r => r.left >= LX && r.right <= W - 4 && r.bottom <= H - 4 && r.top >= TOP && !hitC(r) && !placed.some(p => hit(r, p));
+    const mv = (r, x, y) => ({ left: r.left + x, right: r.right + x, top: r.top + y, bottom: r.bottom + y });
+    const mid = r => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
     for (const id of vis.filter(i => !EXTRA.includes(i))) {
       const el = B[id].el; el.style.marginTop = ''; el.style.marginLeft = '';
-      let r = el.getBoundingClientRect();
-      el.dataset.sy = 0; if (sr.width && hit(r, sr)) { el.dataset.sy = Math.ceil(sr.bottom + GAP - r.top); el.style.marginTop = `calc(var(--s, 56px) / -2 + ${el.dataset.sy}px)`; r = el.getBoundingClientRect(); }
-      let mx = 0, my = 0; for (let k = 0; k < 6; k++) { const q = placed.find(p => hit(r, p)); if (!q) break;   // the smallest nudge that clears it
-        const d = [[-(r.right - q.left + GAP), 0], [q.right + GAP - r.left, 0], [0, -(r.bottom - q.top + GAP)], [0, q.bottom + GAP - r.top]].filter(([x, y]) => r.right + x < innerWidth - 2 && r.bottom + y < innerHeight - 2 && r.top + y > 2).sort((a, b) => Math.abs(a[0] + a[1]) - Math.abs(b[0] + b[1]))[0]; if (!d) break;
-        mx += Math.ceil(d[0]); my += Math.ceil(d[1]); el.style.marginLeft = `calc(var(--s, 56px) / -2 + ${mx}px)`; if (my) el.style.marginTop = `calc(var(--s, 56px) / -2 + ${my + (parseFloat(el.dataset.sy) || 0)}px)`; r = el.getBoundingClientRect(); }
-      placed.push(r);
+      const r = el.getBoundingClientRect(); if (!r.width) continue;
+      let best = null; for (const [x, y] of OFFS) { if (ok(mv(r, x, y))) { best = [x, y]; break; } }
+      if (!best || id === 'attack' || id === 'gas') best = best && (id !== 'attack' && id !== 'gas') ? best : [0, 0];   // the big button stays in the corner
+      if (best[0]) el.style.marginLeft = `calc(var(--s, 56px) / -2 + ${best[0]}px)`; if (best[1]) el.style.marginTop = `calc(var(--s, 56px) / -2 + ${best[1]}px)`;
+      placed.push(mv(r, best[0], best[1]));
     }
-    const cand = []; for (const x of [4, -58, -120, -182]) for (const y of [-200, -258, -316, -374]) cand.push([x * K, y * K]);
-    for (const y of [-30, -90, -150, -210, -270]) cand.push([-262 * K, y * K]);   // short screens: a column left of the ring
-    cand.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
+    // the extras (heal, light, lantern, bottle, molotov, talk, radio): the free spot nearest the ring, favouring the right edge
+    const rr = R.getBoundingClientRect(), pts = [];
+    for (let x = W - 4; x > LX; x -= 8) for (let y = TOP; y < H - 4; y += 8) pts.push([x, y]);
+    pts.sort((p, q) => (Math.hypot((p[0] - rr.left) * 0.7, p[1] - rr.top)) - (Math.hypot((q[0] - rr.left) * 0.7, q[1] - rr.top)));
     for (const id of vis.filter(i => EXTRA.includes(i))) {
-      const el = B[id].el, sz = (B[id].s || 52) * K; el.style.marginTop = ''; el.style.marginLeft = '';
-      for (const [x, y] of cand) {
-        const r = { left: rr.left + x - sz / 2, right: rr.left + x + sz / 2, top: rr.top + y - sz / 2, bottom: rr.top + y + sz / 2 };
-        if (r.top < topMin || r.bottom > innerHeight - 4 || r.right > innerWidth - 4 || r.left < innerWidth * 0.52 || (sr.width && hit(r, sr)) || placed.some(p => hit(r, p))) continue;
-        el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(y) + 'px'; placed.push(r); break;
+      const el = B[id].el, sz = (B[id].s || 52) * curK; el.style.marginTop = ''; el.style.marginLeft = '';
+      // no room (iPhone SE with everything): then beside the slots under the top row, then a smaller ring round the crosshair
+      const okL = (r, l) => l === 0 ? ok(r) : r.left >= LX && r.right <= W - 4 && r.bottom <= H - 4 && r.top >= 62 && !(sr.width && hit(r, { left: sr.left - 2, right: sr.right + 2, top: sr.top - 2, bottom: sr.bottom + 2 })) && !placed.some(p => hit(r, p))
+        && Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom)) >= (l === 1 ? CR : 30);   // [mob]
+      let done = false;
+      for (let l = 0; l < 3 && !done; l++) for (const [px, py] of l ? pts.concat(pts.map(([x, y]) => [x, y - (TOP - 62)])) : pts) {
+        const r = { left: px - sz, right: px, top: py, bottom: py + sz };
+        if (!okL(r, l)) continue;
+        const [mx, my] = mid(r); el.style.left = Math.round(mx - rr.left) + 'px'; el.style.top = Math.round(my - rr.top) + 'px'; placed.push(r); done = true; break;
       }
     }
-    // phones: the "Use" prompt sits just left of whichever ring buttons are showing at its height (it's CSS-zoomed: divide by it)
-    if (DEV.phone) {
-      const pe = $('prompt'), y0 = innerHeight * 0.36, y1 = innerHeight * 0.8; let L = innerWidth * 0.6;
-      for (const id of vis) { const r = B[id].el.getBoundingClientRect(); if (r.width && r.bottom > y0 && r.top < y1) L = Math.min(L, r.left); }
-      const z = parseFloat(getComputedStyle(pe).zoom) || 1, w = Math.max(200, Math.min(innerWidth * 0.46, L - 16));
-      pe.style.setProperty('right', ((innerWidth - L + 8) / z) + 'px', 'important'); pe.style.setProperty('max-width', (w / z) + 'px', 'important');
+  }
+  // [mob] phones: the "Use" prompt goes where it covers nothing you need — centred just above the crosshair, else beside it,
+  // above the stick, or under the crosshair — never over the stick; max 40vw, its sub-line one line. It may cover the
+  // objective on a short screen (the objective hides while it shows).
+  function placePrompt() {
+    if (!DEV.phone) return;
+    const pe = $('prompt'), on = pe.childElementCount > 0 && getComputedStyle(pe).display !== 'none';
+    if (!on) { document.body.classList.remove('tcPromptObj'); return; }
+    const W = innerWidth, H = innerHeight, z = parseFloat(getComputedStyle(pe).zoom) || 1;
+    for (const [k, v] of Object.entries({ 'max-width': (W * 0.4) / z + 'px', right: 'auto', bottom: 'auto', transform: 'none' })) pe.style.setProperty(k, v, 'important');
+    pe.style.setProperty('left', '0px', 'important'); pe.style.setProperty('top', '0px', 'important');   // (measure it unsqueezed)
+    const pr = pe.getBoundingClientRect(), w = pr.width, h = pr.height; if (!w) return;
+    const vis = e => { if (!e) return null; const r = e.getBoundingClientRect(); if (!r.width) return null; const cs = getComputedStyle(e); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0 ? null : r; };
+    const sr = vis($('slots')), st = vis(stickEl), tu = vis($('tut')), short = H < 500, ob = (() => { const e = $('obj'), r = e && e.getBoundingClientRect(); return r && r.width && getComputedStyle(e).display !== 'none' ? r : null; })();   // (measured even while hidden for the prompt)
+    const obst = [[sr, 4], [st, 20], [tu, 4], [vis($('vitals')), 3], [vis(T), 3], [vis($('zCount')), 1], [short ? null : ob, 2]];
+    for (const b of Object.values(B)) if (!b.el.classList.contains('off') && b.el.parentNode !== T) obst.push([vis(b.el), 3]);
+    const cx = W / 2, cy = H / 2;
+    const cands = [[cx - w / 2, cy - 22 - h], [Math.min(cx - w / 2, (sr ? sr.left : W) - 8 - w), cy - 22 - h], [cx - w / 2, cy + 22]];
+    if (st) cands.push([st.left + st.width / 2 - w / 2, st.top - 8 - h]);
+    if (tu) cands.push([tu.right + 8, cy - 22 - h], [tu.right + 8, cy + 22]);   // (beside the tutorial card)
+    let best = null, bp = 1e18;
+    for (let [x, y] of cands) {
+      x = Math.max(8, Math.min(W - 8 - w, x)); y = Math.max(8, Math.min(H - 8 - h, y));
+      let pen = 0; for (const [q, k] of obst) { if (!q) continue; const ox = Math.min(x + w, q.right + 4) - Math.max(x, q.left - 4), oy = Math.min(y + h, q.bottom + 4) - Math.max(y, q.top - 4); if (ox > 0 && oy > 0) pen += ox * oy * k; }
+      if (Math.hypot(Math.max(x - cx, 0, cx - x - w), Math.max(y - cy, 0, cy - y - h)) < 16) pen += 4000;   // not on the dot
+      if (pen < bp) { bp = pen; best = [x, y]; } if (!pen) break;
     }
+    pe.style.setProperty('left', best[0] / z + 'px', 'important'); pe.style.setProperty('top', best[1] / z + 'px', 'important');
+    document.body.classList.toggle('tcPromptObj', !!(short && ob && best[0] < ob.right && best[0] + w > ob.left && best[1] < ob.bottom && best[1] + h > ob.top));
+  }
+  // [mob] grabbed: MASH low in the middle, clear of the crosshair, with GRABBED! and the hint just above it
+  function placeMash() {
+    const sg = $('struggle'); if (!sg || !mash.classList.contains('show')) return;
+    const mr = mash.getBoundingClientRect(), z = parseFloat(getComputedStyle(sg).zoom) || 1; sg.style.setProperty('top', '0px', 'important'); sg.style.setProperty('bottom', 'auto', 'important');
+    const gr = sg.getBoundingClientRect(); if (!gr.height || !mr.height) return;
+    const cx = innerWidth / 2, cy = innerHeight / 2, top = Math.max(4, mr.top - 10 - gr.height);
+    if (top + gr.height < cy - 26 || top > cy + 26) { sg.style.removeProperty('left'); sg.style.removeProperty('transform'); sg.style.setProperty('top', top / z + 'px', 'important'); return; }
+    // (no room above it without covering the crosshair: GRABBED! goes beside it, where the hidden buttons were)
+    sg.style.setProperty('left', Math.min(innerWidth - 8 - gr.width, mr.right + 14) / z + 'px', 'important'); sg.style.setProperty('transform', 'none', 'important');
+    sg.style.setProperty('top', Math.max(4, (mr.top + mr.bottom) / 2 - gr.height / 2) / z + 'px', 'important');
   }
   // test hooks
   window.ZA_TOUCH = { B, fitRing: () => { ringKey = ''; fitRing(); }, stick: (x, y) => { G.stick = x || y ? { x, y, m: Math.min(1, Math.hypot(x, y)) } : null; stickKeys(x, y, Math.hypot(x, y)); }, look: (dx, dy) => A.look(dx, dy), tap: id => { const b = B[id]; if (b.down) { b.down(); setTimeout(() => b.up && b.up(), 80); } else b.tap(); }, hold: (id, on) => { const b = B[id]; on ? b.down() : b.up(); }, held, releaseAll };
@@ -492,10 +582,18 @@ export function initTouch(A) {
     { const zc = R('zCount'); if (zc && zc.right > left && zc.left < left + w) top = Math.max(top, zc.bottom + 6); }
     let maxH = innerHeight - top - 12;
     for (const b of document.querySelectorAll('#tc .tb')) { if (getComputedStyle(b).display === 'none') continue; const r = b.getBoundingClientRect(); if (r.width && r.left < left + w && r.right > left) maxH = Math.min(maxH, r.top - top - 8); }
-    { const sk = R('tcStick'); if (sk && sk.left < left + w && sk.right > left) maxH = Math.min(maxH, sk.top - top - 8); }   // [fix100] never over the stick
-    maxH = Math.min(maxH, 170);
-    for (const [k, v] of Object.entries({ left: left + 'px', width: w + 'px', top: top + 'px', 'max-height': Math.max(90, maxH) + 'px', right: 'auto', transform: 'none', bottom: 'auto', zoom: '1' })) tut.style.setProperty(k, v, 'important');
+    // [mob] the idle stick ring no longer caps the height (the box lets touches through; capping it hid the text and
+    // 'skip this step'); the box is compact instead (no key chips, two-line text) and keeps clear of the activity buffs if it can
+    { const bf = R('actBuffs'); if (bf && bf.left < left + w && bf.right > left && bf.top > top && bf.top - top - 8 >= 128) maxH = Math.min(maxH, bf.top - top - 8); }   // [mob]
+    maxH = Math.max(128, Math.min(maxH, 176));   // [mob]
+    for (const [k, v] of Object.entries({ left: left + 'px', width: w + 'px', top: top + 'px', 'max-height': maxH + 'px', right: 'auto', transform: 'none', bottom: 'auto', zoom: '1' })) tut.style.setProperty(k, v, 'important');
   };
   setInterval(fit, 400); addEventListener('resize', fit);
-  const st = document.createElement('style'); st.textContent = 'body.touch.phone #tut { overflow: auto !important; } body.tutCover #obj { visibility: hidden !important; } body.touch.phone #tut { pointer-events: none !important; } body.touch.phone #tut button, body.touch.phone #tut a { pointer-events: auto !important; } body.touch.phone #tut .th { font-size: 11px !important; letter-spacing: .14em !important; } body.touch.phone #tutTitle { font-size: 21px !important; line-height: 1.1 !important; } body.touch.phone #tutText { font-size: 12.5px !important; line-height: 1.3 !important; }'; document.head.appendChild(st);
+  const st = document.createElement('style'); st.textContent = 'body.touch.phone #tut { overflow: auto !important; } body.tutCover #obj { visibility: hidden !important; } body.touch.phone #tut { pointer-events: none !important; } body.touch.phone #tut button, body.touch.phone #tut a { pointer-events: auto !important; } body.touch.phone #tut .th { font-size: 11px !important; letter-spacing: .14em !important; } body.touch.phone #tutTitle { font-size: 21px !important; line-height: 1.1 !important; } body.touch.phone #tutText { font-size: 12.5px !important; line-height: 1.3 !important; }'
+    + ' body.touch.phone #tutKeys { display: none !important; } body.touch.phone #tut .tb { padding: 4px 12px 2px !important; gap: 0 !important; }'   // [mob] compact: no key chips,
+    + ' body.touch.phone #tutText { display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden !important; margin: 2px 0 0 !important; font-size: 12px !important; }'   // [mob] two lines of text,
+    + ' body.touch.phone #tut .th { padding-top: 6px !important; } body.touch.phone #tut .tf { padding-top: 0 !important; padding-bottom: 0 !important; } body.touch.phone #tutTitle { font-size: 18px !important; }'   // [mob] and the title / next always show
+    + ' body.touch.phone #tut button { min-height: 34px !important; padding: 6px 6px !important; }'   // [mob]
+    + ' body.touch.phone #tut .tf .dots { flex: 1 1 auto; min-width: 0; overflow: hidden; } body.touch.phone #tutNext { flex: none; white-space: nowrap; margin-left: 6px; }';   // [mob] 'skip this step' stays inside the box
+  document.head.appendChild(st);
 })();

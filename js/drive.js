@@ -162,14 +162,15 @@ function doorPt(V) { return V.kind === 'car' ? toWorld(V, V.hx + 0.5, V.spec.cab
 export function exit(P = rider, force = false) {
   if (!cur) return true;
   const V = cur;
-  if (V.anim && !force) return false;
+  if (V.anim && !force) { if (V.anim.dir > 0) V.wantOut = true; return false; }   // [mob] tapped while still climbing in: out as soon as you're sat
   if (!force && Math.abs(V.v) > (V.kind === 'car' ? 2.2 : 3)) { V.wantOut = true; return false; }   // slow down first (it brakes for you)
   const W = E.world;
   // step out by the door (or the other side, or behind) — wherever there's room
   const car = V.kind === 'car', cf = car ? V.spec.cab.front : 0;
   const tries = car
-    ? [[V.hx + 0.55, cf + 0.3], [V.hx + 0.55, 0], [V.hx + 0.9, cf + 0.3], [-(V.hx + 0.55), cf + 0.3], [-(V.hx + 0.55), 0], [0, V.bo - V.hz - 0.6], [0, V.bo + V.hz + 0.6]]
-    : [[0.55, -0.1], [-0.55, -0.1], [0, -1.2], [0, 1.2]];
+    ? [[V.hx + 0.55, cf + 0.3], [V.hx + 0.55, 0], [V.hx + 0.9, cf + 0.3], [-(V.hx + 0.55), cf + 0.3], [-(V.hx + 0.55), 0], [-(V.hx + 0.9), cf + 0.3], [0, V.bo - V.hz - 0.6], [0, V.bo + V.hz + 0.6],
+       [V.hx + 0.55, V.bo - V.hz + 0.5], [-(V.hx + 0.55), V.bo - V.hz + 0.5], [V.hx + 1.3, 0], [-(V.hx + 1.3), 0], [0, V.bo - V.hz - 1.1], [0, V.bo + V.hz + 1.1]]   // [mob] the other side, the back, then wider
+    : [[0.55, -0.1], [-0.55, -0.1], [0, -1.2], [0, 1.2], [0.9, 0], [-0.9, 0]];
   let at = null;
   for (const r of [0.33, 0.26]) {
     for (const [lx, lz] of tries) {
@@ -181,7 +182,7 @@ export function exit(P = rider, force = false) {
   }
   if (!at && !force) {
     V.wantOut = false;
-    if (!(V.noRoomT > (E.C ? E.C.t : 0))) { V.noRoomT = (E.C ? E.C.t : 0) + 2; if (E.think) E.think(car ? 'No room to open the door.' : 'No room to get off here.', 2); sound('rattle', V); }
+    if (!(V.noRoomT > (E.C ? E.C.t : 0))) { V.noRoomT = (E.C ? E.C.t : 0) + 0.8; const msg = car ? 'No room to open the doors — back up a little' : 'No room to get off here — move a little'; if (E.think) E.think(msg, 2); exitToast(msg); sound('rattle', V); }   // [mob] never a silent no
     return false;
   }
   if (!at) { const w = toWorld(V, V.hx + 0.6, 0); at = { x: w.x, z: w.z }; }
@@ -193,6 +194,9 @@ export function exit(P = rider, force = false) {
   stopLoops();
   V.anim = { t: 0, dur: car ? 1.0 : 0.5, dir: -1, dx: at.x, dz: at.z, at, lean0: V.lean, steer0: V.steer };
   return false;
+}
+function exitToast(text) {   // [mob] a toast in the HUD's own toast list (drive.js has no toast of main.js's)
+  try { const box = document.getElementById('toasts'); if (!box) return; const t = document.createElement('div'); t.className = 'toast bad'; t.textContent = text; box.appendChild(t); setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3400); } catch { }
 }
 function finishExit(V, P, at) {
   const W = E.world;
@@ -407,7 +411,7 @@ export function update(dt, input = {}) {
   if (!cur || !rider) return;
   const V = cur;
   idleCars(dt);
-  if (V.anim) { animStep(V, dt); if (cur === V) seatPassengerPose(V, dt); return; }
+  if (V.anim) { if (V.anim.dir > 0) { if (input.exit && !V.exitHeld) { V.exitHeld = true; V.wantOut = true; } if (!input.exit) V.exitHeld = false; } animStep(V, dt); if (cur === V) seatPassengerPose(V, dt); return; }   // [mob] EXIT tapped while still climbing in: out as soon as you're sat
   if (input.exit && !V.exitHeld) { V.exitHeld = true; exit(rider); if (cur !== V || V.anim) return; }
   if (!input.exit) V.exitHeld = false;
   if (V.wantOut && Math.abs(V.v) < (V.kind === 'car' ? 2.2 : 3)) { exit(rider); if (cur !== V || V.anim) return; V.wantOut = false; }

@@ -62,6 +62,7 @@ function makeOne(i, body = BODIES[i % BODIES.length]) {
   s.update(1 / 60, {});
   // a look of their own (looks.js): skin, hair, clothes, glasses, hats, beards — nobody in town anybody else's twin
   const L = LOOKS.lookFor('p' + i, body), look = LOOKS.applyLook(s, L);
+  LOOKS.faceLod(s);   // [mob] no eyes / teeth drawn far away
   const femOut = body === 'michelle' && (FEM_N++ % 3) !== 2 ? FEM_OUT[(FEM_N * 5) % FEM_OUT.length] : null;   // [fix100] the women: two in three in a real outfit of their own (a dress, a blouse and jeans, a jumpsuit...)
   if (femOut) LOOKS.outfit(s, femOut[0], femOut[1]);
   s.setVisible(false);

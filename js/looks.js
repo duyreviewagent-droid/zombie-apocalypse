@@ -632,9 +632,42 @@ export function applyLook(s, L, { zombie = false } = {}) {
     const m = accMesh(s, g, plainMat(L.glasses === 'sun' ? 0x0c0c0e : col, L.ears !== 'none' && L.glasses === 'none' ? 0.3 : 0.35, L.ears !== 'none' && L.glasses === 'none' ? 0.9 : 0.2, 'LookGlasses'), 'LookGlasses', 'cloth', false);
     if (m) m.userData.lkKeep = true;
   }
+  shareSkel(s.root);   // [mob]
   const saved = [];
   s.root.traverse(o => { if (o.isMesh && o.material) saved.push([o, o.material, o.visible]); });
   return saved;
+}
+// [mob] One skeleton per body. A clone gives every skinned part (body, top, trousers, shoes, eyes, teeth, hair...)
+// its own copy of the same bones, so each part paid its own bone-matrix pass and its own bone texture upload every
+// frame (~10 per person) — and a new GPU texture per part the first time it was drawn. Parts bound to the very same
+// bones with the same bind pose now share one: a body costs one skeleton update and one bone texture.
+export function shareSkel(root) {   // [mob]
+  const refs = [];
+  root.traverse(o => {
+    if (!o.isSkinnedMesh || !o.skeleton) return;
+    const s = o.skeleton; if (refs.includes(s)) return;
+    const r = refs.find(k => k.bones.length === s.bones.length && k.bones.every((b, i) => b === s.bones[i] && k.boneInverses[i].equals(s.boneInverses[i])));
+    if (!r) { refs.push(s); return; }
+    if (s.boneTexture) { s.boneTexture.dispose(); s.boneTexture = null; }
+    o.skeleton = r;
+  });
+  // phones and tablets: tangent-space normal maps work their tangents out in the shader, so every body kind runs the
+  // same program (bodies with stored tangents needed a second program per part — a compile the first time one is seen)
+  if (C.mobile) root.traverse(o => { if (o.isSkinnedMesh && o.geometry.attributes.tangent) o.geometry.deleteAttribute('tangent'); });   // [mob]
+}
+// [mob] eyes and teeth are small skinned meshes of their own: past `far` metres they're a pixel or two, so they're
+// left out of the draw (skinning and a draw call each). Uses layers, so it never fights anyone's .visible.
+export function faceLod(s, far = C.mobile ? 15 : 28) {   // [mob]
+  const faces = [], f2 = far * far; let body = null;
+  s.root.traverse(o => { if (!o.isSkinnedMesh) return; if (/Eye|Teeth/.test(o.name) && !/Brow|Lash/.test(o.name)) faces.push(o); else if (!body && /Body|Ch03/.test(o.name)) body = o; });
+  if (!body || !faces.length || body.userData.faceLod) return;
+  body.userData.faceLod = true;
+  const prev = body.onBeforeRender;
+  body.onBeforeRender = function (r, sc, cam, ...a) {
+    const p = s.pivot.position, show = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2 < f2 * (s.root.scale.y > 1.5 ? 4 : 1);
+    if (body.userData.faceOn !== show) { body.userData.faceOn = show; for (const f of faces) f.layers.mask = show ? 1 : 0; }
+    return prev.call(this, r, sc, cam, ...a);
+  };
 }
 // a uniform (paramedics, Ben's hoodie) over the look, and back again (null)
 export function outfit(s, top = null, bot = null) {

@@ -352,8 +352,14 @@ export function prisonMats(K) {
   add('sSafe', std({ map: stencil(['HALLORAN', 'SAFE & VAULT CO.'], '#1a1a1a', '#d8b860', 256, 128, 54), roughness: 0.4, metalness: 0.5 }), 1);
   add('pFelt', std({ color: 0x2a4a3a, roughness: 1 }), 1);
   add('pCopper', std({ color: 0x7a7c78, roughness: 0.6, metalness: 0.5 }), 1);
+  // [mob] the tower cab's console, lamp housings and parapet: painted steel that takes the daylight (the bare dark
+  // metal read as pitch-black slabs under the cab roof, where there's only sky light and no reflections)
+  add('pConsole', std({ color: 0x5a6266, roughness: 0.62, metalness: 0.15 }), 1);   // [mob]
+  add('pConsoleTop', std({ color: 0x34383a, roughness: 0.5, metalness: 0.1 }), 1);   // [mob]
+  add('pParapet', std({ map: M.pBars.map, roughness: 0.6, metalness: 0.25 }), 1);   // [mob]
   add('pWater', std({ color: 0x23302c, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.88 }), 1);
   add('pRazor', std({ color: 0xb8bcc0, roughness: 0.3, metalness: 0.9, side: THREE.DoubleSide }), 1);   // (double-sided: the flat razor barbs)
+  if (K.W && K.W.mobFade) K.W.mobFade(M.pRazor, 10, 28, 0.25, 0.02);   // [mob] phones / tablets: the coils fade to a soft glint far off (no shimmer)
   // signs
   const S = (k, lines, bg, fg, w, h, size) => add(k, std({ map: stencil(lines, bg, fg, w, h, size), roughness: 0.6 }), 1);
   S('sGate', ['BLACKWATER', 'STATE PENITENTIARY · DEPARTMENT OF CORRECTIONS'], '#1e2a3a', '#e8e4d8', 1024, 256, 120);

@@ -27,18 +27,21 @@ export const DEV = { touch, iOS, iPadOS, android, phone, tablet, lowMem, lowPowe
 export const PROFILE = !DEV.mobile ? null : {
   // render resolution (CSS px × this). Phones are 3× screens: 1.5 is plenty under the film grain.
   prStart: phone ? 1.25 : 1,   // [extra] phones start sharper
-  prCap: Math.min(devicePixelRatio || 1, phone ? 1.5 : 1.25),   // [fix100] phones: 3x screens, 1.5 keeps edges crisp
+  prCap: Math.min(devicePixelRatio || 1, lowMem ? 1.25 : 1.5),   // [mob] 1.25 on small-memory devices, else 1.5 (the governor only climbs there when there's room)
   prMin: 1,   // [extra] never below 1x CSS px (0.85 was visibly soft)
   overlayDpr: Math.min(devicePixelRatio || 1, 2),                  // the 2D crosshair / bubbles canvas
   shadow: phone || lowMem ? 1024 : 1024,                            // sun shadow map (desktop: 2048-4096)
   shadowMin: 512,
   softShadows: false,                                               // PCF, not PCFSoft
   msaa: 0,
-  bloom: !phone,                                                    // phones: no bloom pass at all
+  bloom: false,                                                     // [mob] no bloom pass on phones or tablets (a full-screen blur chain; the grade carries the look)
   ao: false,
-  zombieScale: phone ? 0.55 : 0.65,                                 // how many of them are about at once
+  zombieScale: phone ? 0.55 : 0.5,                                  // [mob] (tablets 0.65 -> 0.5) how many of them are about at once
+  zCap: phone ? 20 : 22,                                            // [mob] ...and never more than this awake at once (main.js populate 'want')
   poolScale: phone ? 0.6 : 0.7,                                     // ...and how many bodies we build up front
-  farMin: 160, farK: phone ? 2.0 : 2.2,   // [fix100]                                           // draw distance follows the fog: far = farK / density
+  farMin: 160, farK: phone ? 1.8 : 2.0, farKMin: 1.8,   // [mob] draw distance follows the fog: far = farK / density (never under 1.8: the world's edge stays in the fog)
+  sunBox: phone ? 24 : 28,                                          // [mob] the sun's shadow box: +-this many metres round you (texel-snapped in main.js)
+  torchShadow: false,                                               // [mob] the flashlight never casts a shadow map here (decided once, before any shader compiles)
   texMax: phone || lowMem ? 512 : 1024,                             // biggest texture side we upload
   aniso: phone ? 2 : 4,
   texMaxDetail: phone ? 256 : (lowMem ? 512 : 1024),               // normal / roughness / bump maps: fine detail nobody sees on a phone
@@ -84,54 +87,82 @@ export function capTextures(root) {
   for (const [t, d, ch] of list) capOne(t, d && !colour.has(t), ch && !other.has(t));
 }
 
-// ---- the governor: watches the frame rate and trades sharpness / shadows / glow for smoothness.
-// levels go down one at a time when it's been under ~28 fps for 3 s, and come back up after 8 s over ~50.
+// ---- the governor [mob]: watches the frame times and trades sharpness / shadows / glow for smoothness.
+// One 1-second window at a time: bad = under ~40 fps or a 95th-percentile frame over 40 ms; good = over ~55 fps with
+// a p95 under 25 ms. Three bad windows -> one step down. It never toggles a light's castShadow nor adds / removes a
+// light (either recompiles every lit shader: 15-60 s freezes on an iPad) — shadows only get smaller / rarer.
+// Back up: only the pixel ratio, +0.15 at a time, only with real headroom, never mid-fight, never past a ratio that
+// already failed this session unless the frames have been good for a long while since.
 export function makeGovernor({ renderer, resize, world, getBloom }) {
   const P = PROFILE;
-  let acc = 0, n = 0, t = 0, bad = 0, good = 0, frame = 0;
-  const S = { level: 0, fps: 60, events: [] };
+  let frame = 0, win = [], work = [], winT = 0, bad = 0, good = 0, cool = 0, goodRun = 0, failN = 0, smallJob = null, fastT = 0;
+  const S = { level: 0, fps: 60, p95: 16, events: [], prFail: 99 };
+  if (P.farKT == null) P.farKT = P.farK;
   const sun = () => world && world.sun;
-  function setShadow(sz) { const s = sun(); if (!s || s.shadow.mapSize.x === sz) return; s.shadow.mapSize.set(sz, sz); if (s.shadow.map) { s.shadow.map.dispose(); s.shadow.map = null; } }
-  // each step down: [what, apply]
-  const DOWN = [
-    () => { const pr = renderer.getPixelRatio(); if (pr - 0.15 >= P.prMin) { renderer.setPixelRatio(pr - 0.15); resize(); return 'pixel ratio ' + (pr - 0.15).toFixed(2); } return null; },
-    () => { if (P.shadowEvery < 2) { P.shadowEvery = 2; return 'shadows every 2nd frame'; } return null; },
-    () => { const b = getBloom(); if (b && b.enabled) { b.enabled = false; return 'bloom off'; } return null; },
-    () => { const s = sun(); if (s && s.shadow.mapSize.x > P.shadowMin) { setShadow(P.shadowMin); return 'shadow map ' + P.shadowMin; } return null; },
-    () => { if (P.shadowEvery < 3) { P.shadowEvery = 3; return 'shadows every 3rd frame'; } return null; },
-    // [fix100] then cut geometry: a shorter draw distance, a tighter sun-shadow box, no shadows from small things, no torch shadow
-    () => { if (P.farK > 1.5) { P.farK = Math.max(1.5, P.farK - 0.3); return 'draw distance ' + P.farK.toFixed(1); } return null; },
-    () => { const s = sun(), c = s && s.shadow.camera; if (c && c.right > 18) { const k = Math.max(18, c.right * 0.75); Object.assign(c, { left: -k, right: k, top: k, bottom: -k }); c.updateProjectionMatrix(); return 'shadow box ' + Math.round(k); } return null; },
-    () => { const s = sun(), root = s && s.parent; if (!root || S.smallOff) return null; S.smallOff = true; let n = 0;
-      root.traverse(o => { if (!o.isMesh || !o.castShadow || o.isSkinnedMesh || o.userData.shadowProxy || !o.geometry) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const r = g.boundingSphere ? g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() : 9;
-        if (r < (o.isInstancedMesh ? 0.6 : 1.2)) { o.castShadow = false; n++; } });
-      return n ? 'small shadows off (' + n + ')' : null; },
-    () => { const s = sun(), root = s && s.parent; if (!root || S.torchOff) return null; S.torchOff = true; let n = 0; root.traverse(o => { if (o.isSpotLight && o.castShadow) { o.castShadow = false; o.distance = Math.min(o.distance || 12, 12); o.decay = 2; n++; } }); return n ? 'torch shadow off' : null; },
-  ];
-  function stepDown() {
-    // sharpness first while it's still high; then the rest in order; then sharpness again down to the floor
-    const order = renderer.getPixelRatio() > 1.15 ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5, 6, 7, 8, 0];   // [fix100] 5-8: geometry cuts
-    for (const i of order) { const r = DOWN[i](); if (r) { S.level++; S.events.push('-' + r); return true; } }
-    return false;
+  const say = r => { S.level++; S.events.push('-' + r); return true; };
+  function setMap(L, sz) { if (!L || L.shadow.mapSize.x <= sz) return false; L.shadow.mapSize.set(sz, sz); if (L.shadow.map) { L.shadow.map.dispose(); L.shadow.map = null; } return true; }
+  const DOWN = {
+    pr: () => { const pr = renderer.getPixelRatio(); if (pr - 0.15 < P.prMin - 1e-3) return null; S.prFail = Math.min(S.prFail, pr); failN++; goodRun = 0; renderer.setPixelRatio(Math.max(P.prMin, pr - 0.15)); resize(); return 'pixel ratio ' + renderer.getPixelRatio().toFixed(2); },
+    every2: () => { if (P.shadowEvery < 2) { P.shadowEvery = 2; return 'shadows every 2nd frame'; } return null; },
+    bloom: () => { const b = getBloom(); if (b && b.enabled) { b.enabled = false; return 'bloom off'; } return null; },
+    box: () => { const s = sun(), c = s && s.shadow.camera; if (c && c.right > 18.5) { const k = Math.max(18, c.right * 0.8); Object.assign(c, { left: -k, right: k, top: k, bottom: -k }); c.updateProjectionMatrix(); return 'shadow box ' + Math.round(k); } return null; },
+    far: () => { if (P.farKT > P.farKMin + 1e-3) { P.farKT = Math.max(P.farKMin, P.farKT - 0.2); return 'draw distance ' + P.farKT.toFixed(1); } return null; },
+    map: () => setMap(sun(), P.shadowMin) ? 'shadow map ' + P.shadowMin : null,
+    every3: () => { if (P.shadowEvery < 3) { P.shadowEvery = 3; return 'shadows every 3rd frame'; } return null; },
+    small: () => { const s = sun(), root = s && s.parent; if (!root || S.smallOff) return null; S.smallOff = true; smallJob = { st: [root], n: 0 }; return 'small shadows off'; },
+    torch: () => { const t = C.torch; return t && t.castShadow && setMap(t, 256) ? 'torch shadow 256' : null; },   // (a smaller map, never castShadow = false)
+  };
+  const HI = ['pr', 'every2', 'bloom', 'box', 'far', 'map', 'every3', 'small', 'torch'], LO = ['every2', 'bloom', 'box', 'far', 'map', 'every3', 'small', 'torch', 'pr'];
+  function stepDown() { for (const k of renderer.getPixelRatio() > 1.15 ? HI : LO) { const r = DOWN[k](); if (r) return say(r); } return false; }
+  // the small-shadow cut, a few hundred objects a frame (one traverse of a whole town is a hitch of its own)
+  function smallStep() {
+    const J = smallJob; let k = 0;
+    while (J.st.length && k++ < 400) {
+      const o = J.st.pop(); for (const c of o.children) J.st.push(c);
+      if (!o.isMesh || !o.castShadow || o.isSkinnedMesh || o.userData.shadowProxy || !o.geometry) continue;
+      const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const r = g.boundingSphere ? g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() : 9;
+      if (r < (o.isInstancedMesh ? 0.6 : 1.2)) { o.castShadow = false; J.n++; }
+    }
+    if (!J.st.length) { S.events.push('=small shadows off (' + J.n + ')'); smallJob = null; }
   }
-  // [extra] one jump straight to the cap (each resize is a hitch: do it once, not in +0.1 steps), never mid-tutorial / cinematic
-  const busy = () => { const t = document.getElementById('tut'); return !!((t && t.classList.contains('show')) || (C.G && C.G.heliCine)); };
+  // busy: a fight, a chase, a drive, a boss, a cinematic, the tutorial — no resolution changes then (each is a hitch)
+  const busy = () => {
+    const G = C.G || {}, Z = window.ZA, t = document.getElementById('tut'), bb = document.getElementById('bossBar');
+    return !!((t && t.classList.contains('show')) || G.heliCine || (G.chasing || 0) > 0 || (G.closeN || 0) > 0 || (G.t - (G.lastShot ?? -99)) < 6
+      || (Z && Z.DRIVE && Z.DRIVE.active && Z.DRIVE.active()) || (bb && bb.classList.contains('on')));
+  };
   function stepUp() {
-    const pr = renderer.getPixelRatio();
-    if (pr + 0.05 < P.prCap) { renderer.setPixelRatio(P.prCap); resize(); S.events.push('+pixel ratio ' + P.prCap.toFixed(2)); return; }
+    const pr = renderer.getPixelRatio(), to = Math.min(P.prCap, +(pr + 0.15).toFixed(2));
+    if (to <= pr + 0.01) return;
+    if (to > S.prFail - 0.01 && goodRun < 45 * (1 + failN)) return;   // that ratio failed before: only after a long good spell (longer each time)
+    renderer.setPixelRatio(to); resize(); S.events.push('+pixel ratio ' + to.toFixed(2));
   }
+  const cam0 = { x: 0, y: 0, z: 0, q: null };
   S.tick = (dt, active) => {
-    // shadows on a budget: the sun's map only re-renders every Nth frame
     frame++;
-    if (renderer.shadowMap.autoUpdate !== (P.shadowEvery <= 1)) renderer.shadowMap.autoUpdate = P.shadowEvery <= 1;
-    if (P.shadowEvery > 1 && frame % P.shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
-    if (!active || Q.has('nogov')) { acc = n = t = 0; return; }
-    acc += Math.min(dt, 0.2); n++; t += dt;
-    if (t < 1) return;
-    const fps = n / acc; S.fps = fps; acc = n = t = 0;
-    if (fps < 28) { bad++; good = 0; if (bad >= 3) { bad = 0; stepDown(); } }
-    else if (fps > 50) { good++; bad = 0; if (good >= 8 && !busy()) { good = 0; stepUp(); }   /* [extra] busy */ }
-    else { bad = Math.max(0, bad - 1); good = 0; }
+    // [mob] the camera moving fast: the sun's shadow at least every 2nd frame (every 3rd shows as a lagging shadow)
+    const cam = C.camera;
+    if (cam) { const p = cam.position, q = cam.quaternion, d = Math.hypot(p.x - cam0.x, p.y - cam0.y, p.z - cam0.z), dq = cam0.q ? 2 * Math.acos(Math.min(1, Math.abs(q.dot(cam0.q)))) : 0;
+      if (dt > 0 && (d / dt > 5 || dq / dt > 1.4)) fastT = 0.5; else fastT -= dt; cam0.x = p.x; cam0.y = p.y; cam0.z = p.z; cam0.q = (cam0.q || q.clone()).copy(q); }
+    const every = fastT > 0 ? Math.min(P.shadowEvery, 2) : P.shadowEvery;
+    if (renderer.shadowMap.autoUpdate !== (every <= 1)) renderer.shadowMap.autoUpdate = every <= 1;
+    if (every > 1 && frame % every === 0) renderer.shadowMap.needsUpdate = true;
+    // [mob] draw distance: eased to its new value over a couple of seconds (main.js follows MOB.farK)
+    if (P.farK !== P.farKT) P.farK = P.farK > P.farKT ? Math.max(P.farKT, P.farK - dt * 0.15) : Math.min(P.farKT, P.farK + dt * 0.15);
+    if (smallJob) smallStep();
+    if (!active || Q.has('nogov')) { win.length = work.length = 0; winT = 0; return; }
+    win.push(Math.min(dt, 0.25) * 1000); winT += dt;
+    try { const tl = document.timeline && document.timeline.currentTime; if (tl != null) work.push(performance.now() - tl); } catch { }   // this frame's own work (script + submit) since the frame began
+    if (winT < 1) return;
+    const n = win.length, mean = win.reduce((a, b) => a + b, 0) / n, srt = win.slice().sort((a, b) => a - b), p95 = srt[Math.min(n - 1, Math.floor(n * 0.95))];
+    const wk = work.length ? work.slice().sort((a, b) => a - b)[work.length >> 1] : 0;
+    const fps = 1000 / mean; S.fps = fps; S.p95 = p95; S.work = wk; win.length = work.length = 0; winT = 0;
+    if (cool > 0) { cool--; return; }
+    if (fps < 40 || p95 > 40) { bad += fps < 25 ? 1.5 : 1; good = 0; goodRun = 0; if (bad >= 3) { bad = 0; if (stepDown()) cool = 2; } }
+    else if (fps > 55 && p95 < 25) { good++; goodRun++; bad = Math.max(0, bad - 1);
+      // headroom: every frame on time (p95 under ~18.5 ms) and this frame's own work under 70% of the 60 Hz budget
+      if (good >= 8 && fps > 57 && p95 < 18.5 && wk < 11.7 && !busy()) { good = 0; stepUp(); } }
+    else { bad = Math.max(0, bad - 0.5); good = 0; }
   };
   return S;
 }

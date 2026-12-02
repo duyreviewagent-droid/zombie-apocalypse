@@ -144,8 +144,9 @@ function sameSpace(px, pz, py, x, z, y) {
 }
 function ctxText(v, ctx) { return typeof v === 'function' ? v(ctx) : v; }
 // main.js contextCands(): adds the activities in reach to the candidate list
+const driving = () => { const D = (E && E.DRIVE) || (window.ZA && window.ZA.DRIVE); return !!(D && D.active && D.active()); };   // [mob] (E has no DRIVE: window.ZA's)
 export function contextAt(px, pz, yaw, out = []) {
-  if (!E || PZ) return out;
+  if (!E || PZ || driving()) return out;   // [mob] at the wheel: no activity spots (USE / EXIT only gets you out)
   const Pl = P(); if (!Pl || !Pl.alive) return out;
   const gy = Pl.s.gy || 0;
   for (const I of instances()) {
@@ -158,7 +159,7 @@ export function contextAt(px, pz, yaw, out = []) {
     if (ok === false || ok == null) continue;
     if (I.def.los !== false && (!sameSpace(px, pz, gy, I.x, I.z, I.floorY) || !losTo(I.x, I.floorY + I.y, I.z, I.floorY))) continue;
     const label = ctxText(I.def.label, ctx) || I.def.id, sub = typeof ok === 'string' ? ok : ctxText(I.def.sub, ctx) || '';
-    out.push({ label, sub, at: { x: I.x, y: I.floorY + I.y, z: I.z }, key: I, bias: (typeof I.def.bias === 'function' ? I.def.bias(ctx) : I.def.bias) || 0, obj: I.obj,   /* [act-i] bias can be ctx => radians */
+    out.push({ label, sub, at: { x: I.x, y: I.floorY + I.y, z: I.z }, key: I, bias: ((typeof I.def.bias === 'function' ? I.def.bias(ctx) : I.def.bias) || 0) + ((I.rec && I.rec.actBias) || 0) /* [mob] a record's own bias */, obj: I.obj,   /* [act-i] bias can be ctx => radians */
       go: typeof ok === 'string' ? () => E.think(ok, 2.5) : () => runUse(I) });
   }
   return out;
@@ -188,6 +189,7 @@ export function choose(cands) {
   chooseFrame = frameN; chooseT = performance.now();
   if (PZ) { curBest = null; return posedPrompt(); }
   if (PICK) { curBest = null; return null; }   // (the pick list is the prompt now)
+  if (driving()) { lastCands = []; curBest = null; return null; }   // [mob] driving: nothing to choose (no tap-select either)
   lastCands = cands;
   if (!cands.length) { curBest = null; return null; }
   const r = aimRay(), S = P().s, now = performance.now();
@@ -441,7 +443,7 @@ function posedPrompt() {
 function updatePose(dt) {
   const Z = PZ; if (!Z) return;
   const G = E.G, Pl = P(), S = Z.S;
-  if (!Pl || Pl.s !== S || !Pl.alive || G.grabbedBy || !['play', 'bag', 'phone', 'note', 'minigame', 'shop'].includes(G.state) || (E.DRIVE && E.DRIVE.active && E.DRIVE.active())) { endPose(true); return; }
+  if (!Pl || Pl.s !== S || !Pl.alive || G.grabbedBy || !['play', 'bag', 'phone', 'note', 'minigame', 'shop'].includes(G.state) || driving()) { endPose(true); return; }   // [mob] (E.DRIVE never existed: window.ZA's)
   if (Pl.hp < Z.hp - 0.5 && !Z.opt.keepOnHit) leave('hurt');
   Z.hp = Pl.hp; Z.t += dt;
   const enter = Z.opt.enter ?? Z.def.enter ?? 0.6, exit = Z.opt.exit ?? Z.def.exit ?? 0.45;
@@ -542,6 +544,17 @@ function updateBuffs(dt) {
 function renderBuffs(force = false) {
   if (!buffEl) { buffEl = document.createElement('div'); buffEl.id = 'actBuffs'; document.body.appendChild(buffEl); }
   const show = E.G.state === 'play' || E.G.state === 'bag';
+  const bc = document.body.classList, phone = bc.contains('touch') && bc.contains('phone');   // [mob]
+  if (phone) {   // [mob] phones: a compact icon + timer row just under the clock (the left column is the objective's and the stick's), hidden under the tutorial box
+    const tut = document.getElementById('tut'), hide = !show || !BUFFS.size || !!(tut && tut.classList.contains('show'));
+    const h2 = hide ? '' : [...BUFFS.values()].map(b => `<div class="bf"><span class="nm">${b.eff.icon || '✦'}</span><span class="t">${b.dur <= 1.2 || b.dur >= 600 || b.eff.noTimer ? 'on' : Math.ceil(b.t) + 's'}</span><i style="width:${Math.max(0, b.t / b.dur * 100).toFixed(1)}%"></i></div>`).join('');
+    buffEl.classList.add('ph');
+    const now = performance.now();
+    if (h2 && (force || !(buffEl._pt > now - 500))) { buffEl._pt = now; let y = 0; for (const id of ['clock']) { const e = document.getElementById(id), r = e && e.getBoundingClientRect(); if (r && r.height && r.bottom < innerHeight * 0.4) y = Math.max(y, Math.round(r.bottom + 3)); } buffEl.style.top = (y || 52) + 'px'; }   // (under the clock, over the compass strip: the captions sit just below it)
+    if (force || buffEl._h !== h2) { buffEl.innerHTML = h2; buffEl._h = h2; }
+    return;
+  }
+  buffEl.classList.remove('ph'); buffEl.style.top = '';   // [mob]
   const h = show ? [...BUFFS.values()].map(b => `<div class="bf"><span class="nm">${b.eff.icon ? b.eff.icon + ' ' : ''}${b.eff.label || b.name}</span><span class="t">${b.dur <= 1.2 || b.dur >= 600 || b.eff.noTimer ? 'on' : Math.ceil(b.t) + 's'}</span><i style="width:${Math.max(0, b.t / b.dur * 100).toFixed(1)}%"></i></div>`).join('') : '';
   if (force || buffEl._h !== h) { buffEl.innerHTML = h; buffEl._h = h; }
 }
@@ -657,6 +670,8 @@ function injectCSS() {
 #actBuffs .bf { position: relative; overflow: hidden; display: flex; gap: 10px; justify-content: space-between; min-width: 128px; max-width: 46vw; padding: 4px 9px 6px; background: rgba(10,10,9,.6); border: 1px solid rgba(140,220,140,.45); border-radius: 5px; color: #dff5d8; font-size: 13px; }
 #actBuffs .bf .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #actBuffs .bf .t { opacity: .75; flex: none; }
 #actBuffs .bf i { position: absolute; left: 0; bottom: 0; height: 3px; background: #8fe08a; }
+#actBuffs.ph { left: 50%; transform: translateX(-50%); flex-direction: row; gap: 4px; max-width: 46vw; flex-wrap: wrap; justify-content: center; }   /* [mob] phones: a row under the clock */
+#actBuffs.ph .bf { min-width: 0; max-width: none; gap: 4px; padding: 1px 6px 3px; font-size: 11px; line-height: 16px; }
 body.actMG #prompt { visibility: hidden; }
 #actGame { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(0,0,0,.45); padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); box-sizing: border-box; touch-action: none; }
 #actGame .box { width: min(560px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; background: rgba(16,14,11,.94); border: 1px solid rgba(255,210,122,.45); border-radius: 10px; color: #f1e6cf; font-family: Oswald, system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0,0,0,.6); box-sizing: border-box; }

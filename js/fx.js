@@ -505,7 +505,22 @@ export function makeFX(scene, world = null) {
     beamCone.position.copy(TORCH.position); beamCone.lookAt(bv.copy(TORCH.target.position)); beamCone.scale.set(rad, rad, L);
     // brighter in the dark: the torch is dimmed by day already; a touch less indoors where the room is lit by it
     beamU.uK.value = Math.min(1, I / 90) * (LOW ? 0.18 : 0.26);
+    // [mob] a beam with nothing to land on: pointed up past the horizon (into the sky) or at nothing within ~8 m it
+    // fades away, instead of a bright solid cone hanging in the air
+    { bv.subVectors(TORCH.target.position, TORCH.position); const up = D > 0.01 ? bv.y / D : 0;
+      const ss = THREE.MathUtils.smoothstep; beamU.uK.value *= (1 - ss(up, -0.02, 0.22)) * (1 - 0.7 * ss(D, 7, 12)); }   // [mob]
+    if (beamU.uK.value < 0.004) { beamCone.visible = false; return; }   // [mob]
     beamCone.visible = true;
+  }
+  // [mob] dev: the GPU's memory every 30 s of play (textures / geometries / programs), to catch anything that keeps
+  // growing. On with ?memlog or ?dbg, or on localhost; kept in window.__memLog too.
+  const MEMLOG = (() => { try { const q = new URLSearchParams(location.search); return q.has('memlog') || q.has('dbg') || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); } catch { return false; } })();   // [mob]
+  let memT = 0;   // [mob]
+  function memLog() {   // [mob]
+    const R = typeof window !== 'undefined' && window.ZA && window.ZA.renderer; if (!R) return;
+    const m = R.info.memory, e = { t: Math.round(performance.now() / 1000), tex: m.textures, geo: m.geometries, prog: (R.info.programs || []).length };
+    (window.__memLog ||= []).push(e); if (window.__memLog.length > 200) window.__memLog.shift();
+    console.info(`[mem] textures ${e.tex}  geometries ${e.geo}  programs ${e.prog}`);
   }
   const tv = new THREE.Vector3(), tq = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
   const F = {
@@ -517,6 +532,7 @@ export function makeFX(scene, world = null) {
     update(dt, cam) {
       if (!pooled) { pool(); if (!pooled && ++F._noW > 120) { pooled = true; for (const l of fxLights) scene.add(l); } }
       glow.update(dt); smoke.update(dt); bits.update(dt); streaks.update(dt); debUpdate(dt); holeUpdate(dt); beamUpdate(dt);   // [gfx] streaks, flashlight beam
+      if (MEMLOG && (memT += dt) >= 30) { memT = 0; memLog(); }   // [mob]
       if (!F._lights) { F._lights = {}; scene.traverse(o => { if (o.isHemisphereLight) F._lights.hemi = o; else if (o.isDirectionalLight && o.castShadow) F._lights.sun = o; }); }
       { const { hemi, sun } = F._lights, a = AMB.value; a.setRGB(0.12, 0.12, 0.13);
         if (hemi) a.setRGB(hemi.color.r, hemi.color.g, hemi.color.b).multiplyScalar(hemi.intensity * 1.1);

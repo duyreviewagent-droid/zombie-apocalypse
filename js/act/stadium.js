@@ -990,7 +990,7 @@ export default function setup(A) {
     // ---- the catering kitchen (first floor): two hobs, two sinks, the microwave, the dishwasher, drawers, cupboards, a fridge
     { const z = NZ(29.62);
       for (const x of [19.4 - 3.55, 19.4 - 2.65]) FR('stove', x, z, 0.9, PI, { floorY: L1, hobY: 0.9, name: 'the hob' });
-      for (const x of [19.4 - 0.4, 19.4 + 3.4]) FR('sink', x, z, 0.9, PI, { floorY: L1, tap: [x - 0.198, z - 0.26], tapY: 1.12 });
+      for (const x of [19.4 - 0.4, 19.4 + 3.4]) FR('sink', x, z, 0.9, PI, { floorY: L1, actBias: 0.08 /* [mob] */, tap: [x - 0.198, z - 0.26], tapY: 1.12 });
       FR('microwave', 21.6, z, 1.05, PI, { floorY: L1 });
       recs('dish').push({ x: 19.9, z: z + 0.5, y: 0.6, yaw: PI, fy: L1, p: P3(19.9, L1 + 0.8, z + 0.3) });
       CT('kitchen2', 20.6, z, 0.5, 'Kitchen drawers', 0, L1); CT('pantry', 14.8, z, 0.5, 'Kitchen cupboard', 0, L1);
@@ -1044,7 +1044,7 @@ export default function setup(A) {
     let kn = 0;
     const kiosk = (st, u0, v0) => {
       const k1 = KIOSKN[kn++ % 5], vc = v0 + 3.2, uc = u0 + 2.1, yaw = st.yaw, Q = (u, v) => SP(st, u, v);
-      { const [x, z] = Q(uc - 0.1, v0 + 0.55), [tx, tz] = Q(uc - 0.1 + 0.16, v0 + 0.32); FR('sink', x, z, 0.9, yaw, { tap: [tx, tz], tapY: 1.12 }); }
+      { const [x, z] = Q(uc - 0.1, v0 + 0.55), [tx, tz] = Q(uc - 0.1 + 0.16, v0 + 0.32); FR('sink', x, z, 0.9, yaw, { tap: [tx, tz], tapY: 1.12, actBias: 0.08 /* [mob] the mirror over it / the urinal beside it wins unless you point right at the tap */ }); }
       if (k1 === 'HOT DRINKS' || k1 === 'BURGERS') { const [x, z] = Q(u0 + 3.7, v0 + 0.55); recs('coffee').push({ x, z, y: 1.15, yaw, m: P3(x, 1.12, z) }); }
       { const [x, z] = Q(u0 + 1.2, v0 + 0.5); recs('pie').push({ x, z, y: 1.3, yaw, p: P3(x, 1.2, z) }); }
       { const [x, z] = Q(u0 + 1.5, vc - 0.3); recs('cup').push({ x, z, y: 1.12, yaw, p: P3(x, 1.12, z), bar: k1 === 'BAR' || k1 === 'HALF-TIME' }); }
@@ -1117,7 +1117,7 @@ export default function setup(A) {
 
   // ---------------------------------------------------------------- the toilets: urinals, hand dryers, mirrors
   SPT('urinal', {
-    radius: 1.1, label: 'Use the urinal', sub: c => c.G.phase === 'outbreak' ? 'quick — and keep an eye on the door' : 'while the queue\'s at the kiosks',
+    radius: 1.1, bias: -0.1 /* [mob] */, label: 'Use the urinal', sub: c => c.G.phase === 'outbreak' ? 'quick — and keep an eye on the door' : 'while the queue\'s at the kiosks',
     canUse: (G, P, c) => c.state.busy ? false : female() ? 'Not designed for me. The stalls are over there.' : true,
     use(c) {
       const S = c.S, st = c.state; st.busy = true; let t = 0;
@@ -1143,8 +1143,14 @@ export default function setup(A) {
       c.later(() => { if (st.busy) st.snd = c.sound('act/sd_shower', r.p, { gain: 0.32, rate: 0.62, ref: 2, loop: true }); c.noise(r.p, 6); }, 0.35);
     },
   });
+  // [mob] the wash basins under the mirrors (decor sinks, not ours): their tap only wins when you point right at it
+  let sinksMarked = null;
+  function markSinks() {
+    const W = A.world; if (!W || sinksMarked === W) return; sinksMarked = W;
+    const M = recs('mirror'); for (const f of W.furn || []) if ((f.kind === 'sink' || f.kind === 'basin') && M.some(m => Math.hypot(m.x - f.x, m.z - f.z) < 1.8)) f.actBias = Math.max(f.actBias || 0, 0.1);
+  }
   SPT('mirror', {
-    radius: 1.2, bias: -0.04, label: 'Look in the mirror', sub: '',
+    radius: 1.2, bias: () => { markSinks(); return -0.09; } /* [mob] */, label: 'Look in the mirror', sub: '',
     use(c) {
       const P = c.P, G = c.G, hp = P.hp / (P.maxHp || 100);
       standAt(c, { back: 0.55, leaveLabel: 'Step away' });
@@ -1158,7 +1164,7 @@ export default function setup(A) {
 
   // ---------------------------------------------------------------- the kiosks: coffee, pies, the drinks on the counter
   SPT('coffee', {
-    radius: 1.3, label: 'Make a coffee', sub: c => powered() ? 'from the machine — strong and hot' : 'no power',
+    radius: 1.3, bias: -0.04 /* [mob] */, label: 'Make a coffee', sub: c => powered() ? 'from the machine — strong and hot' : 'no power',
     canUse: (G, P, c) => c.state.busy ? false : powered() ? true : 'Dead. No power to the machine.',
     use(c) {
       const r = c.rec, st = c.state; st.busy = true;
@@ -1173,7 +1179,7 @@ export default function setup(A) {
     },
   });
   SPT('pie', {
-    radius: 1.3, label: c => (c.state.n || 0) >= 2 ? 'The pie warmer' : powered() ? 'Take a hot pie' : 'Take a pie from the warmer', sub: c => (c.state.n || 0) >= 2 ? 'empty' : powered() ? 'steak and ale, molten in the middle' : 'stone cold now — still food',
+    radius: 1.3, bias: -0.08 /* [mob] (beats the menu board over it) */, label: c => (c.state.n || 0) >= 2 ? 'The pie warmer' : powered() ? 'Take a hot pie' : 'Take a pie from the warmer', sub: c => (c.state.n || 0) >= 2 ? 'empty' : powered() ? 'steak and ale, molten in the middle' : 'stone cold now — still food',
     canUse: (G, P, c) => (c.state.n || 0) >= 2 ? 'Empty. Just crumbs and a grease stain.' : true,
     use(c) {
       const r = c.rec, st = c.state; st.n = (st.n || 0) + 1;
@@ -1254,12 +1260,12 @@ export default function setup(A) {
     },
   });
   SPT('bottles', {
-    radius: 1.2, label: c => (c.state.n || 0) >= 2 ? 'Water bottles' : 'Take a water bottle', sub: c => (c.state.n || 0) >= 2 ? 'the rest are empty' : 'the players\' — they won\'t mind',
+    radius: 1.2, bias: -0.04 /* [mob] */, label: c => (c.state.n || 0) >= 2 ? 'Water bottles' : 'Take a water bottle', sub: c => (c.state.n || 0) >= 2 ? 'the rest are empty' : 'the players\' — they won\'t mind',
     canUse: (G, P, c) => (c.state.n || 0) >= 2 ? 'The rest are empty.' : true,
     use(c) { const r = c.rec; c.state.n = (c.state.n || 0) + 1; c.face(r.x, r.z); c.hands(1, r.p, { inT: 0.35, hold: 0.2, out: 0.3, curl: 0.95 }); c.later(() => { c.sound('r/rummage', r.p, { n: 8, gain: 0.25, ref: 1.2 }); c.addItem('water', 1); }, 0.45); },
   });
   SPT('ice', {
-    radius: 1.4, los: false, label: 'Get in the ice bath', sub: c => c.G.phase === 'outbreak' ? 'the ice has melted. It\'s still freezing.' : 'what the players do after the match',
+    radius: 1.0, bias: 0.06 /* [mob] was 1.4: it out-ranked everything in the physio room */, los: false, label: 'Get in the ice bath', sub: c => c.G.phase === 'outbreak' ? 'the ice has melted. It\'s still freezing.' : 'what the players do after the match',
     canUse: (G, P, c) => c.state.busy ? false : true,
     use(c) {
       const r = c.rec, st = c.state; st.busy = true;
@@ -1271,7 +1277,7 @@ export default function setup(A) {
     },
   });
   SPT('whistle', {
-    radius: 1.3, label: 'Blow the referee\'s whistle', sub: c => crowdOn() ? 'the spare one on his desk' : 'loud. Very loud.',
+    radius: 1.3, bias: -0.04 /* [mob] */, label: 'Blow the referee\'s whistle', sub: c => crowdOn() ? 'the spare one on his desk' : 'loud. Very loud.',
     use(c) {
       const r = c.rec, S = c.S;
       c.face(r.p.x, r.p.z); c.hands(1, r.p, { inT: 0.35, hold: 0.15, out: 0.01, curl: 0.95 });

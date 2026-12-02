@@ -284,6 +284,7 @@ export function buildMap(K) {
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28 + r() * 0.4; inst(G.frond, 'frondDead', mat4(tv.x, tv.y - 0.1, tv.z, a, 0.62, 0.62, 0.62, 1.3 + r() * 0.35)); }
     K.solid(x, z, 0.24, 0.24, 0, y + 3.2, 'wood', y);
   }
+  for (const g of [G.scrub, G.tuft]) if (g) g.userData.mobHalf = true;   // [mob] phones / tablets draw half the scrub and crop tufts (world.js)
   const scrub = (x, z, s = 1) => { inst(G.scrub, 'scrub', mat4(x, hY(x, z), z, R() * 6, s * (0.8 + R() * 0.5), s * (0.5 + R() * 0.4), s * (0.8 + R() * 0.5)), true); };
   // s: metres across (like K.rock). Sunk a little way so it sits IN the ground, not on it.
   const boulder = (x, z, s = 1) => {
@@ -615,7 +616,8 @@ export function buildMap(K) {
     for (const dz of [-4, 4]) blk(bx, -3.2, wz + dz, 1.6, -0.6, 0.7, 0, 'd_sandstone', 'concrete');
     // the survey jeep, abandoned on the north bank
     K.car(SPOTS.jeep.x, SPOTS.jeep.z, 0.4, 4, 'suv');
-    note('survey', SPOTS.jeep.x + 1.6, SPOTS.jeep.z, 0.9); K.container('car', SPOTS.jeep.x + 1.6, SPOTS.jeep.z, 0.9, 'Survey jeep glovebox', 0);   // [fix100]
+    { const jc = Math.cos(0.4), js = Math.sin(0.4), gx = SPOTS.jeep.x - 1.85 * jc + 0.5 * js, gz = SPOTS.jeep.z + 1.85 * js + 0.5 * jc;   // [mob] the glovebox from the passenger side: the driver's door (+x) stays free for 'Drive the SUV'
+      note('survey', gx, gz, 0.9); K.container('car', gx, gz, 0.9, 'Survey jeep glovebox', 0); }   // [fix100] [mob]
     // dead tamarisk and oleander along the banks
     for (let i = 0; i < 40; i++) { const x = -100 + R() * 200; if (Math.abs(x - HWY) < 8) continue; scrub(x, wadiZ(x) + (R() < 0.5 ? -1 : 1) * (11 + R() * 4), 1.1 + R() * 0.6); }
   }
