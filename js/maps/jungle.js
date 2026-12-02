@@ -9,6 +9,8 @@
 // Coordinates: metres, y up, ground y = 0 on the valley floor (K.terrain carves the river, raises the mountain and
 // the ridges, slopes the beach into the sea).
 import { jungleKit, jungleDecor, rng, smooth, clamp, lerp, fbm } from './jungle.kit.js';
+import { wetFloor } from './jungle.kit.js';   // [gfx] the soaked forest floor
+import { wetGround } from './decor.js';     // [gfx] mud pools in the clearings
 import { tier } from '../tex.js';   // [realism] phones / tablets: the cheaper path (no extra rock lumps, one mist layer)
 
 // the river's centre line (x at a given z) — also used by the story / tests
@@ -117,6 +119,7 @@ export function buildMap(K) {
   };
   const T = heightAt;
   const tmesh = K.terrain(T, 2);
+  if (tmesh && tmesh.material) wetFloor(K, tmesh.material);   // [gfx]
   // the mountain over the cave: walking uses the carved T (the rooms' floors are at 0), but the drawn ground stays
   // whole over the buried rooms, so no trench of sky shows over the Throat. Only the openings (where the mountain is
   // lower than the ceiling) leave a hole; the cliff-face rocks at the mouth and the crawl frame it.
@@ -180,6 +183,9 @@ export function buildMap(K) {
   const cleared = (x, z, m = 0) => CLEAR.some(r => inRect(r, x, z, m));
   const riverD = (x, z) => (z > -100 && z < 132) ? Math.abs(x - RIVER_X(z)) : 99;
   const free = (x, z, m = 3) => trailD(x, z) > m + 1.5 && !cleared(x, z, m) && riverD(x, z) > 8.5 + m * 0.5 && Math.hypot(x + 25, z + 92) > 12 && z > -93 && z < 106 && Math.abs(x) < 132;
+  // [gfx] the clearings are trampled mud after the rain: brown standing pools wherever the ground is flat
+  { const WG = wetGround(K), Rp = rng(6107), rp = (a, b) => a + Rp() * (b - a), flat = (x, z) => Math.abs(T(x, z)) < 0.03 && Math.abs(T(x + 1.5, z)) < 0.03 && Math.abs(T(x - 1.5, z)) < 0.03 && Math.abs(T(x, z + 1.5)) < 0.03 && Math.abs(T(x, z - 1.5)) < 0.03;
+    for (const [x0, z0, x1, z1] of CLEAR) for (let i = 0; i < 18; i++) { const x = rp(x0 + 2, x1 - 2), z = rp(z0 + 2, z1 - 2); if (!flat(x, z) || riverD(x, z) < 9) continue; const sz = rp(1.2, 3.0); WG.puddle(x, z, sz * rp(1.1, 1.8), sz, Rp() * 6.28, 0, 'mud'); } }
 
   // ================================================================ the river, the waterfall, the sea
   {

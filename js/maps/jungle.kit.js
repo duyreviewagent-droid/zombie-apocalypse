@@ -694,7 +694,7 @@ export function jungleKit(K) {
     jTarp: std({ map: tentTex([40, 70, 130], 41), roughness: 0.7, side: THREE.DoubleSide }),
     jRuinDark: std({ ...stone, color: 0x888070, roughness: 1 }),
     // [realism] standing water on the mud paths (mirror-smooth, the env sky in it), river mist, waterfall spray
-    jPuddle: new THREE.MeshStandardMaterial({ color: 0x1c1710, roughness: 0.03, metalness: 0.0, envMapIntensity: 1.4, alphaMap: puddleTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    jPuddle: new THREE.MeshStandardMaterial({ color: 0x3a3022, roughness: 0.03, metalness: 0.0, envMapIntensity: 2.8,   /* [gfx] (was 0x1c1710 / 1.4: a black hole, now it shows the sky) */ alphaMap: puddleTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     jMist: new THREE.MeshBasicMaterial({ color: 0xdfe8e4, alphaMap: mistTex(), transparent: true, depthWrite: false, opacity: 0.4, vertexColors: true, side: THREE.DoubleSide }),
     jSpray: new THREE.PointsMaterial({ color: 0xeef4f2, size: 3.8, sizeAttenuation: true, transparent: true, depthWrite: false, opacity: 0.13, alphaMap: (() => { const t = canvas(64, 64, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, '#fff'); gr.addColorStop(0.5, '#777'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.fillRect(0, 0, w, w); }, false); return t; })() }),
   };
@@ -798,3 +798,37 @@ const JCELLS = [
 ];
 let JD = null;
 export function jungleDecor(K) { const D = decor(K); if (!JD || JD.D !== D) JD = { D, JA: D.atlas('jungle', JCELLS) }; return JD; }
+
+
+// [gfx] THE RAINFOREST FLOOR IS WET: patches of soaked leaf litter and mud that shine (low roughness, darker, a little
+// sky in them), more of it on the trails' mud and in the hollows; a fine "drip" pattern breaks it up so it reads as
+// wet leaves, not plastic. Chained onto the world's ground shader (the terrain + the endless sheet). Same on phones
+// (a few noise taps, no extra textures).
+export function wetFloor(K, gm) {
+  if (typeof location !== 'undefined' && /[?&]nomapgfx\b/.test(location.search)) return;   // (tests: before / after)
+  const prev = gm.onBeforeCompile, prevKey = gm.customProgramCacheKey ? gm.customProgramCacheKey.bind(gm) : null;
+  gm.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(gm, sh, r);
+    const hasMask = /vec4 m = texture2D\(mask/.test(sh.fragmentShader), hasN = /varying vec3 vWN;/.test(sh.fragmentShader);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vJW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvJW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vJW; float jWet = 0.0;
+      float jh2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      float jn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(jh2(i), jh2(i+vec2(1,0)), f.x), mix(jh2(i+vec2(0,1)), jh2(i+vec2(1,1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 w3 = vJW.xz;
+        float n = jn2(w3 * 0.11) * 0.6 + jn2(w3 * 0.37 + 5.0) * 0.4;
+        float mudK = ${hasMask ? 'clamp(m.g * 1.4 + m.r * 0.5, 0.0, 1.0)' : '0.0'};
+        jWet = smoothstep(0.45, 0.75, n + mudK * 0.3);
+        ${hasN ? 'jWet *= smoothstep(0.7, 0.95, vWN.y);' : ''}
+        jWet *= 0.55 + 0.45 * jn2(w3 * 2.3);                       // broken up: wet leaves, drier ones on top
+        diffuseColor.rgb *= mix(1.0, 0.58, jWet);                  // soaked: darker, richer
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.95, 1.0, 0.9), jWet);
+      }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.72, jWet);`);
+  };
+  gm.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|gfx-jwet';
+  gm.needsUpdate = true;
+}

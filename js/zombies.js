@@ -13,7 +13,7 @@ import { tier } from './tex.js';
 import { Soldier, zombieKind, clamp, lerp, wrapPi, damp, dampAngle, aimBone, addTurn } from './soldier.js';
 import { refreshHitShapes } from './combat.js';
 import { hairDead } from './hair.js';
-import { applyLook, lookFor, lkOf, kindName, outfit } from './looks.js';   // [fix100] outfit: Dale's dyed work clothes
+import { applyLook, lookFor, lkOf, kindName, outfit, chFinish, chKey } from './looks.js';   // [gfx] chFinish: the character finish   // [fix100] outfit: Dale's dyed work clothes
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -175,8 +175,13 @@ ${LK ? LK.decl : ''}
           normal = normalize(abs(zdet) * normal - zgr * 1.4);
         }
         #endif`);
+    // [gfx] the finish: a cold rim on dead skin, fuzz on the rags, the hair's highlight dulled; eyes and teeth left out
+    chFinish(sh, { skin: '(step(zSlot, 0.5) + step(4.5, zSlot) * max(0.0, 1.0 - clothW - hairW))', cloth: 'clothW', hair: 'hairW * 0.05', tint: 'mix(vec3(1.0), vec3(0.8, 1.0, 0.9), zAmt)' });   // [gfx-i] dead hair stays matte (no satin strand sheen in sun)
+    // [gfx] wet flesh and fresh blood: a sharp, bright glint off the wound
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight *= 1.0 - zWet * zAmt * 0.18 * (1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))));
+      #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'zombie-v4' + (LK ? LK.key : '');
+  m.customProgramCacheKey = () => 'zombie-v4' + (LK ? LK.key : '') + chKey();   // [gfx]
   m.needsUpdate = true;
   if (!amt) ZMATS.set(key, m);
   return m;

@@ -428,8 +428,9 @@ export function makeWorld(scene, renderer) {
     m.userData.pk = 'fol' + sway; m.alphaToCoverage = true;
     chainCompile(m, sh => {
       Object.assign(sh.uniforms, FOL);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float fTime; varying vec3 vFWP; varying float vFAo; varying vec3 vFTint;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float fTime; varying vec3 vFWP; varying float vFAo; varying vec3 vFTint; attribute vec2 fcard; varying float vFCard;')   // [gfx] fcard: leaf-card coords
         .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vFCard = length(fcard);   // [gfx]
           vec3 fIp = modelMatrix[3].xyz;
           #ifdef USE_INSTANCING
             fIp = (modelMatrix * instanceMatrix[3]).xyz;
@@ -447,8 +448,8 @@ export function makeWorld(scene, renderer) {
               fw = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
             #endif
             vFWP = fw.xyz; }`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 fSun, fSunCol; varying vec3 vFWP; varying float vFAo; varying vec3 vFTint;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vFTint;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 fSun, fSunCol; varying vec3 vFWP; varying float vFAo; varying vec3 vFTint; varying float vFCard;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vFTint; diffuseColor.a *= 1.0 - smoothstep(0.55, 1.0, vFCard);')   // [gfx] round soft-edged leaf cards
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
           reflectedLight.indirectDiffuse *= vFAo; reflectedLight.directDiffuse *= mix(0.75, 1.0, vFAo);
           { vec3 vd = normalize(vFWP - cameraPosition); float tr = pow(max(dot(vd, fSun), 0.0), 3.0);
@@ -479,6 +480,94 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         totalEmissiveRadiance *= glow; diffuseColor.a = mix(0.24, diffuseColor.a, clamp(lv, 0.0, 1.0)); }`);
   };
   MAT.glassLit.customProgramCacheKey = () => 'glassLitN' + glKey;
+  // ---- [gfx] buildings: glass that reflects, rooms behind the lit windows, weathered walls and roofs ----
+  // All of it in the shared materials' shaders (world-space tricks): no new meshes, no new draw calls, no textures.
+  { const gfxChain = (m, key, fn) => { const prev = m.onBeforeCompile, pk = m.customProgramCacheKey.call(m); if (m.userData.pk) m.userData.pk += key;   // [gfx]
+      m.onBeforeCompile = (sh, r) => { if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev.call(m, sh, r); fn(sh); }; m.customProgramCacheKey = () => pk + key; };   // [gfx]
+    const GFX_NOISE = `float gfxH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gfxN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gfxH(i), gfxH(i + vec2(1.0, 0.0)), f.x), mix(gfxH(i + vec2(0.0, 1.0)), gfxH(i + vec2(1.0, 1.0)), f.x), f.y); }`;   // [gfx]
+    const GFX_WV = `{ mat4 gfxM = modelMatrix;
+        #ifdef USE_INSTANCING
+          gfxM = modelMatrix * instanceMatrix;
+        #endif
+        vGfxW = (gfxM * vec4(transformed, 1.0)).xyz; vGfxN = normalize(mat3(gfxM) * objectNormal); }`;   // [gfx]
+    const gfxWorld = sh => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGfxW; varying vec3 vGfxN;').replace('#include <project_vertex>', '#include <project_vertex>\n' + GFX_WV);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGfxW; varying vec3 vGfxN;\n' + GFX_NOISE); };   // [gfx]
+    const GU = { gfxZen: uni.zen, gfxHor: uni.hor, gfxNight: uni.night };   // [gfx] (the live sky colours: the glass shows today's sky)
+    // window glass: a Fresnel reflection of the sky with the street's skyline along the bottom of it (head-on you see
+    // into the room, at an angle the glass turns to a mirror), instead of a faint tint that only fades what's behind  [gfx]
+    // (tk: how much the pane darkens what's behind it by day — real glass reads darker than the wall round it)
+    const GLASS_FS = (rk, tk, lit) => `{ vec3 gV = normalize(vGfxW - cameraPosition), gN = normalize(vGfxN); if (dot(gN, gV) > 0.0) gN = -gN;
+          float eK = ${lit ? 'clamp(dot(totalEmissiveRadiance, vec3(0.6)), 0.0, 1.0)' : '0.0'}, dK = (1.0 - eK) * ${tk.toFixed(2)};
+          float nv = clamp(-dot(gN, gV), 0.0, 1.0), F = (0.2 + 0.78 * pow(1.0 - nv, 3.0)) * (1.0 - 0.6 * eK);
+          vec3 rr = reflect(gV, gN); float az = atan(rr.x, rr.z);
+          vec3 rc = mix(gfxHor * 1.1, gfxZen * 1.05, smoothstep(0.0, 0.5, rr.y));
+          float bh = 0.03 + 0.2 * gfxN(vec2(az * 7.0, 1.0)) + 0.07 * gfxN(vec2(az * 29.0, 4.0)), band = 1.0 - smoothstep(bh - 0.012, bh + 0.012, rr.y);
+          rc = mix(rc, gfxHor * vec3(0.26, 0.29, 0.28), band);   // the roofs and trees across the street
+          rc *= (1.0 - gfxNight * 0.9) * ${rk.toFixed(2)};
+          float a = mix(diffuseColor.a, 0.74, dK); outgoingLight = mix(outgoingLight, vec3(0.012, 0.022, 0.03), dK);
+          float a2 = 1.0 - (1.0 - a) * (1.0 - F);
+          outgoingLight = (outgoingLight * a * (1.0 - F) + rc * F) / max(a2, 0.001); diffuseColor.a = a2; }
+          #include <opaque_fragment>`;   // [gfx]
+    const glassFx = (m, rk, tk) => gfxChain(m, 'gfxG', sh => { gfxWorld(sh); Object.assign(sh.uniforms, GU);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 gfxZen, gfxHor; uniform float gfxNight;')
+        .replace('#include <opaque_fragment>', GLASS_FS(rk, tk, false)); });
+    glassFx(MAT.glass, 1.0, 0.25); glassFx(MAT.shopGlass, 0.9, 0.3);   // [gfx]
+    // the lit windows at night: a room behind the glass (interior mapping: the ray from the eye is followed into a box
+    // of a room — back wall, side walls, floor, ceiling, a lamp hanging in the middle, a doorway or a sofa), so a
+    // window is a warm room with depth instead of a flat yellow card. Phones get the reflection, not the room.  [gfx]
+    gfxChain(MAT.glassLit, 'gfxL' + (LOW > 1 ? 0 : 1), sh => { gfxWorld(sh); Object.assign(sh.uniforms, GU);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 gfxZen, gfxHor; uniform float gfxNight;')
+        .replace('#include <lights_fragment_begin>', (LOW > 1 ? '' : `if (totalEmissiveRadiance.r + totalEmissiveRadiance.g > 0.0005) {
+          vec3 Nw = normalize(vGfxN), rd = normalize(vGfxW - cameraPosition); if (dot(rd, Nw) > 0.0) Nw = -Nw;
+          vec3 U = normalize(cross(vec3(0.0, 1.0, 0.0), Nw));
+          vec2 lp = vec2(dot(vGfxW, U), vGfxW.y); vec3 ld = vec3(dot(rd, U), rd.y, max(-dot(rd, Nw), 0.04));
+          float cw = 3.8, cx = floor(lp.x / cw), rh = gfxH(vec2(cx, floor(dot(vGfxW, Nw) * 0.3) + 7.0));
+          float y0 = floor(lp.y / 3.0) * 3.0 - 0.05, y1 = y0 + 2.8, D = 2.4 + rh * 2.2;
+          float tx = ((ld.x > 0.0 ? cx + 1.0 : cx) * cw - lp.x) / (abs(ld.x) > 1e-4 ? ld.x : 1e-4);
+          float ty = ((ld.y > 0.0 ? y1 : y0) - lp.y) / (abs(ld.y) > 1e-4 ? ld.y : 1e-4), tz = D / ld.z, t = min(min(tx, ty), tz);
+          vec3 h = vec3(lp.x + ld.x * t, lp.y + ld.y * t, ld.z * t); float rx = h.x / cw - cx, hy = h.y - y0;
+          vec3 wc = rh < 0.33 ? vec3(1.0, 0.9, 0.78) : rh < 0.66 ? vec3(0.88, 0.92, 1.0) : vec3(1.0, 0.84, 0.8), col;
+          if (t == tz) { col = wc;
+            if (abs(rx - 0.22 - rh * 0.5) < 0.11 && hy < 2.1) col *= 0.3;   // a doorway into the dark hall
+            else if (hy < 0.85 && abs(rx - 0.5) < 0.32 && fract(rh * 7.0) > 0.35) col *= 0.42 + 0.1 * step(0.65, hy);   // a sofa / a bed against the wall
+            else if (hy > 1.3 && hy < 1.9 && abs(rx - 0.62 + rh * 0.3) < 0.12) col *= vec3(0.55, 0.6, 0.7); }   // a picture
+          else if (t == ty) col = ld.y < 0.0 ? vec3(0.5, 0.36, 0.24) * (0.75 + 0.25 * gfxN(h.xz * vec2(1.0, 9.0))) : wc * 1.08;
+          else col = wc * 0.78;
+          vec3 Lp = vec3((cx + 0.5) * cw, y1 - 0.45, D * 0.55); float dl = length(h - Lp);
+          col *= (0.16 + 1.9 / (1.0 + dl * dl * 0.32)) * (1.0 - 0.3 * smoothstep(0.0, 5.0, h.z));
+          totalEmissiveRadiance *= col * 1.15; }
+          `) + '#include <lights_fragment_begin>')
+        .replace('#include <opaque_fragment>', GLASS_FS(1.0, 1.0, true)); });
+    // siding and brick: weathered, not fresh from the catalogue — rain-splashed grime along the bottom, dark streaks
+    // running down from under the eaves and the window heads, the paint a touch uneven from board to board  [gfx]
+    const weather = (m, streaks) => gfxChain(m, 'gfxW' + streaks, sh => { gfxWorld(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        if (abs(vGfxN.y) < 0.5) { float y = vGfxW.y, al = dot(vGfxW.xz, normalize(vec2(abs(vGfxN.z), abs(vGfxN.x)) + 1e-4));
+          float n1 = gfxN(vec2(al * 1.7, y * 2.5)), n2 = gfxN(vec2(al * 6.0, y * 0.6));
+          float g = (1.0 - smoothstep(0.04, 0.32 + 0.38 * n1, y)) * 0.62;   // the splash line
+          ${streaks ? `float sc = floor(al * 5.0), sh = gfxH(vec2(sc, 3.1)), top = 2.72 - step(2.75, y) * 10.0;
+          float st = step(0.62, sh) * smoothstep(top - 0.6 - sh * 1.3, top, y) * (1.0 - step(top + 0.02, y)) * (0.55 + 0.45 * n2);
+          g += st * 0.5 * smoothstep(0.0, 0.25, fract(al * 5.0)) * (1.0 - smoothstep(0.75, 1.0, fract(al * 5.0)));
+          g += (gfxN(vec2(al * 0.35, y * 0.25)) - 0.5) * 0.14;` : 'g += (n2 - 0.5) * 0.1;'}
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.56, 0.52, 0.46), clamp(g, -0.3, 1.0)); }`); });
+    for (let i = 0; i < 8; i++) weather(MAT['siding' + i], 1);   // [gfx]
+    weather(MAT.brick, 0);   // [gfx]
+    // the shingles: weathered in patches (sun-bleached, darker where the moss and the damp sit), the lower courses by the
+    // gutters grimier — so a roof isn't one flat even colour from ridge to eave  [gfx]
+    for (let i = 0; i < 3; i++) gfxChain(MAT['shingle' + i], 'gfxR', sh => { gfxWorld(sh);   // [gfx]
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { vec2 q = vGfxW.xz; float b = gfxN(q * 0.45) * 0.6 + gfxN(q * 1.7) * 0.4, mo = smoothstep(0.62, 0.85, gfxN(q * 0.9 + 17.0));
+          diffuseColor.rgb *= 0.84 + 0.3 * b; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.7, 0.5), mo * 0.55);
+          diffuseColor.rgb *= 1.0 - 0.22 * (1.0 - smoothstep(2.7, 3.25, vGfxW.y)) * step(2.6, vGfxW.y); }`); });
+    // the kerb face: black tyre scuffs along it, gutter grime at its foot, the top arris chipped here and there  [gfx]
+    gfxChain(MAT.curb, 'gfxK', sh => { gfxWorld(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        if (abs(vGfxN.y) < 0.5 && vGfxW.y < 0.16) { float y = vGfxW.y, al = dot(vGfxW.xz, normalize(vec2(abs(vGfxN.z), abs(vGfxN.x)) + 1e-4));
+          float sc = smoothstep(0.58, 0.82, gfxN(vec2(al * 1.6, 2.0))) * (1.0 - smoothstep(0.03, 0.1, y)) * (0.6 + 0.4 * gfxN(vec2(al * 14.0, y * 30.0)));
+          float gr = (1.0 - smoothstep(0.0, 0.06, y)) * 0.35, ch = step(0.86, gfxH(vec2(floor(al * 7.0), 5.0))) * smoothstep(0.085, 0.105, y);
+          diffuseColor.rgb *= (1.0 - sc * 0.62) * (1.0 - gr) * (1.0 - ch * 0.3); }`); });   // [gfx]
+  }
   // metres per texture repeat for each material
   const TILE = { roadWhite: 1.5, roadLine: 1.5, mulch: 1.2, ceilTile: 0.6, ceiling: 3, road: 6, walk: 1.5, drive: 3, concrete: 3, curb: 1.5, brick: 2, trim: 1, plank: 1.5, fence: 1.5, bark: 1.5, floorWood: 2.4, floorCarpet: 2, floorCarpet2: 2, floorTile: 1.2, floorTile2: 1.2, cabinet: 1, darkWood: 1, counter: 1.5, counterG: 1.5, counterB: 1.5, counterM: 1.5, counterL: 1.5, walnut: 1, oak: 1, cabinetSage: 1, steel: 1, tileSubway: 0.6, tileSubway2: 0.6, tileBath: 0.6, tileBath2: 0.6, dirt: 3, gravel: 2, rug0: 2, rug1: 2 };
   for (let i = 0; i < 8; i++) TILE['siding' + i] = 1;
@@ -848,6 +937,32 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     if (!DMAT.has(t)) DMAT.set(t, new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.05, depthWrite: false, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     return DMAT.get(t);
   }
+  // [gfx] leaf cards: little sprays of leaves (alpha-tested, round soft edges via the 'fcard' attribute the foliage
+  // shader reads) sticking out of each foliage clump at all angles, so a crown / hedge / bush has a ragged leafy
+  // outline instead of a smooth ball. Part of the clump geometry itself: no extra draw calls. Phones: fewer cards.
+  function leafCards(g) {   // [gfx]
+    const R = TX.rng(4242), NC = LOW ? 10 : 20, P = [], N = [], U = [], F = [], V = THREE.Vector3;
+    const d = new V(), ax = new V(), bx = new V(), l = new V(), c = new V(), q = new V(), tmp = new V();
+    for (let k = 0; k < NC; k++) {
+      const u = R() * 1.8 - 0.8, a = R() * 6.2832, s = Math.sqrt(1 - u * u); d.set(s * Math.cos(a), u, s * Math.sin(a));
+      tmp.set(0, 1, 0); if (Math.abs(d.y) > 0.9) tmp.set(1, 0, 0);
+      ax.crossVectors(d, tmp).normalize(); bx.crossVectors(d, ax); const r = R() * 6.2832; tmp.copy(ax).multiplyScalar(Math.cos(r)).addScaledVector(bx, Math.sin(r)); bx.crossVectors(d, tmp); ax.copy(tmp);
+      const tilt = 0.45 + R() * 0.75; l.copy(d).multiplyScalar(Math.sin(tilt)).addScaledVector(bx, Math.cos(tilt)).normalize();
+      c.copy(d).multiplyScalar(0.86 + R() * 0.16);
+      const hw = 0.3 + R() * 0.2, hl = hw * (0.9 + R() * 0.45), u0 = R() * 3, v0 = R() * 2, su = hw * 0.55, sv = hl * 0.55;
+      const crn = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+      for (const [sx, sy] of crn) {
+        q.copy(c).addScaledVector(ax, hw * sx).addScaledVector(l, hl * sy); P.push(q.x, q.y, q.z);
+        tmp.copy(q).normalize().add(d).normalize(); N.push(tmp.x, tmp.y, tmp.z);
+        U.push(u0 + su * sx, v0 + sv * sy); F.push(sx, sy);
+      }
+    }
+    const n0 = g.attributes.position.count, cat = (A, B, n) => { const o = new Float32Array(A.array.length + B.length); o.set(A.array); o.set(B, A.array.length); return new THREE.BufferAttribute(o, n); };
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', cat(g.attributes.position, P, 3)); out.setAttribute('normal', cat(g.attributes.normal, N, 3)); out.setAttribute('uv', cat(g.attributes.uv, U, 2));
+    const fc = new Float32Array((n0 + F.length / 2) * 2); fc.set(F, n0 * 2); out.setAttribute('fcard', new THREE.BufferAttribute(fc, 2));
+    g.dispose(); out.computeBoundingSphere(); return out;
+  }
   // ---------------- shared prop geometry ----------------
   const GEO = {
     trunk: new THREE.CylinderGeometry(0.16, 0.28, 1, 8).translate(0, 0.5, 0),
@@ -855,7 +970,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     blob0: new THREE.IcosahedronGeometry(1, 0),
     // a lumpy clump of foliage: an inner dark core and shells of leaf texture, so it reads as leaves, not a ball
     clump: (() => { const g = new THREE.IcosahedronGeometry(1, LOW ? 1 : 2);   // (phones / tablets: a quarter of the triangles)
-      const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const n = 1 + 0.22 * Math.sin(x * 5.1 + y * 3.3) * Math.cos(z * 4.7 - x * 2.1) + 0.1 * Math.sin(y * 11 + z * 9); p.setXYZ(i, x * n, y * n, z * n); } g.computeVertexNormals(); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 2); return g; })(),
+      const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const n = 1 + 0.22 * Math.sin(x * 5.1 + y * 3.3) * Math.cos(z * 4.7 - x * 2.1) + 0.1 * Math.sin(y * 11 + z * 9); p.setXYZ(i, x * n, y * n, z * n); } g.computeVertexNormals(); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 2); return leafCards(g); })(),   // [gfx] + leaf cards
     clumpIn: new THREE.IcosahedronGeometry(0.72, 1),
     pineCone: (() => { const g = new THREE.ConeGeometry(1, 1, 14, 3, true); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 0.4) { p.setX(i, p.getX(i) * (1 + (Math.random() - 0.5) * 0.25)); p.setZ(i, p.getZ(i) * (1 + (Math.random() - 0.5) * 0.25)); p.setY(i, y + (Math.random() - 0.5) * 0.12); } } g.computeVertexNormals(); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 2); return g; })(),
     // a dark solid cone inside each layer of needles, so a pine still reads as a full tree far away (thin needles
@@ -997,9 +1112,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     inst(GEO.flare, MAT.bark, mat4(x, 0, z, rnd() * 6, s, s, s));   // the root flare where it meets the ground
     // a few thick limbs leave the trunk below the crown; finer branches out from the top
     const nl = 2 + Math.floor(rnd() * 2);
-    for (let i = 0; i < nl; i++) { const yb = (2.0 + rnd() * 0.8) * s; inst(GEO.branch, MAT.bark, mat4(X0(yb), yb, Z0(yb), rnd() * 6.28, 2.4 * s, (1.8 + rnd() * 0.8) * s, 2.4 * s, 0.85 + rnd() * 0.3, 0)); }
+    const tips = [];   // [gfx] where each limb ends: a spray of leaves goes there (no bare sticks under a floating crown)
+    for (let i = 0; i < nl; i++) { const yb = (2.0 + rnd() * 0.8) * s; const M = mat4(X0(yb), yb, Z0(yb), rnd() * 6.28, 2.4 * s, (1.8 + rnd() * 0.8) * s, 2.4 * s, 0.85 + rnd() * 0.3, 0); inst(GEO.branch, MAT.bark, M); tips.push([new THREE.Vector3(0, 1, 0).applyMatrix4(M), 1]); }   // [gfx] (same dice, same order)
     const nb = 4 + Math.floor(rnd() * 3);
-    for (let i = 0; i < nb; i++) { const a = i / nb * 6.28 + rnd(), yb = h * (0.5 + rnd() * 0.2); inst(GEO.branch, MAT.bark, mat4(X0(yb), yb, Z0(yb), a, 1.2 * s, (1.6 + rnd()) * s, 1.2 * s, 0.75 + rnd() * 0.4, 0)); }
+    for (let i = 0; i < nb; i++) { const a = i / nb * 6.28 + rnd(), yb = h * (0.5 + rnd() * 0.2); const M = mat4(X0(yb), yb, Z0(yb), a, 1.2 * s, (1.6 + rnd()) * s, 1.2 * s, 0.75 + rnd() * 0.4, 0); inst(GEO.branch, MAT.bark, M); if (!LOW && i % 2 === 0) tips.push([new THREE.Vector3(0, 1, 0).applyMatrix4(M), 0]); }   // [gfx]
     const lm = FALL.k && (((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1) < FALL.k ? fallLeaves() : kind ? MAT.leaves2 : MAT.leaves;   // [maple-out] (a hash: no extra dice)
     // crowns differ: tall and narrow, round, or broad and spreading; heavier on one side, some foliage hanging lower
     const form = rnd(), heavy = rnd() * 6.28;
@@ -1012,6 +1128,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       inst(GEO.clump, lm, mat4(px, yy, pz, rnd() * 6, sc * 1.1, sc * 0.85, sc * 1.1));
       if (i % 2 === 0) inst(GEO.clumpIn, MAT.leafCore, mat4(px, yy, pz, 0, sc, sc * 0.8, sc), false);
     }
+    { const r2 = TX.rng((Math.round(x * 31.7) * 92821 + Math.round(z * 17.3) * 68917 + 7) | 0);   // [gfx] leaf sprays on the limb ends (own dice: the map's stream is untouched)
+      for (const [t, big] of tips) { const k = big && !LOW ? 2 : 1;
+        for (let j = 0; j < k; j++) { const sc = (big ? 0.8 + r2() * 0.35 : 0.65 + r2() * 0.3) * s * (j ? 0.75 : 1), py = Math.max(2.5, t.y + (r2() - 0.3) * 0.5 * s);
+          inst(GEO.clump, lm, mat4(t.x + (r2() - 0.5) * 0.7 * s, py, t.z + (r2() - 0.5) * 0.7 * s, r2() * 6, sc * 1.15, sc * 0.8, sc * 1.15)); } } }
     solid(x, z, 0.3 * s, 0.3 * s, 0, h, 'wood');   // as wide as the trunk you see
   }
   function pine(x, z, s = 1, rnd = Math.random) {
@@ -1026,8 +1146,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     for (let k = 0; k < ns; k++) {
       const o = (k - (ns - 1) / 2) * sl, sx = x + c * o, sz = z - s * o;
       breakable('hedge', sx, sz, yaw, { mat: 'leaves', mode: 'flatten', hp: 5, py: 0.04, ang: 0.95, sy: 0.38, carMin: 2.5, carK: 0.2, dent: 0.12, h, cy: h * 0.6, deb: [['leaf', 30], ['twig', 7]], spread: sl * 0.5 }, () => {
-        { const a = o - sl / 2 + (k === 0 ? 0.1 : -0.02), b = o + sl / 2 - (k === ns - 1 ? 0.1 : -0.02), m = (a + b) / 2; BRK.hideNext = true; inst(GEO.ubox, MAT.leafCore, mat4(x + c * m, h * 0.425, z - s * m, yaw, b - a, h * 0.85, 0.6)); BRK.hideNext = false; }
-        for (let i = 0; i < nAll; i++) { const oo = (i - (nAll - 1) / 2) * 0.7; if (oo < o - sl / 2 - 1e-6 || oo >= o + sl / 2 - 1e-6) continue; inst(GEO.clump, MAT.hedge, mat4(x + c * oo, h * 0.55, z - s * oo, Math.random() * 6, 0.5, h * 0.52, 0.48)); }
+        { const a = o - sl / 2 + (k === 0 ? 0.1 : -0.02), b = o + sl / 2 - (k === ns - 1 ? 0.1 : -0.02), m = (a + b) / 2; BRK.hideNext = true; inst(GEO.ubox, MAT.leafCore, mat4(x + c * m, h * 0.425, z - s * m, yaw, b - a, h * 0.85, LOW ? 0.6 : 0.46)); BRK.hideNext = false; }   // [gfx] desktop: the dark core tucked in behind the fuller leaves
+        for (let i = 0; i < nAll; i++) { const oo = (i - (nAll - 1) / 2) * 0.7; if (oo < o - sl / 2 - 1e-6 || oo >= o + sl / 2 - 1e-6) continue; inst(GEO.clump, MAT.hedge, mat4(x + c * oo, h * 0.55, z - s * oo, Math.random() * 6, 0.5, h * 0.52, 0.48));
+          if (!LOW) for (const side of [-1, 1]) { const od = oo + (Math.random() - 0.5) * 0.3, pz = side * (0.2 + Math.random() * 0.06), hy = h * (side > 0 ? 0.38 : 0.72) + (Math.random() - 0.5) * 0.12;   // [gfx] a fuller, lumpier hedge: a clump bulging out each face (desktop)
+            inst(GEO.clump, Math.random() < 0.35 ? MAT.leaves : MAT.hedge, mat4(x + c * od + s * pz, hy, z - s * od + c * pz, Math.random() * 6, 0.36, h * 0.34, 0.34)); } }   // (some fresh lighter growth)
         solid(sx, sz, sl / 2, 0.42, yaw, h, 'leaves', 0, h < 1.15 ? { vault: true } : {});
       }, () => {
         // what's left: torn-off foliage lying about, snapped stems sticking up out of it
@@ -2091,6 +2213,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
             inst(GEO.clump, MAT.hedge, mat4(px, 0.05 + sc * 0.75, pz, r3() * 6, sc * 1.1, sc * 0.9, sc * 1.1), false);
             const fmat = r3() < 0.5 ? f1 : f2;
             for (let k = 0; k < 7; k++) { const a = r3() * 6.28, q = sc * (0.4 + r3() * 0.55), [qx, qz] = P(lx + Math.cos(a) * q, lz + Math.sin(a) * q); inst(K.bloom, fmat, mat4(qx, 0.05 + sc * (1.35 + r3() * 0.35) - q * 0.6, qz, r3() * 6, 1, 0.6, 1), false); }
+            if (!LOW) { const rb = TX.rng((Math.round(px * 53.1) * 7349 + Math.round(pz * 29.3) * 1931) | 0);   // [gfx] desktop: a fuller bed — more blooms (own dice: the house's stay put)
+              for (let k = 0; k < 8; k++) { const a = rb() * 6.28, q = sc * (0.3 + rb() * 0.75), qx = px + Math.cos(a) * q, qz = pz + Math.sin(a) * q; inst(K.bloom, rb() < 0.8 ? fmat : f1, mat4(qx, 0.05 + sc * (1.2 + rb() * 0.5) - q * 0.45, qz, rb() * 6, 0.8 + rb() * 0.5, 0.6, 0.8 + rb() * 0.5), false); } }
           } }
         // the AC condenser on the drive side, round the back corner: a concrete pad, the louvred cabinet, the fan
         // guard on top, the copper line set into the wall (low enough to vault)
@@ -2818,12 +2942,19 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   const canvasTex = (w, h, fn) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; fn(cv.getContext('2d'), w, h); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   function streetFurniture() {
     const X = (geo, mat, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0, sh = true) => xadd(geo, mat, mat4(x, y, z, ry, sx, sy, sz, rx, rz), sh);
-    const stopM = std({ map: canvasTex(256, 256, (g) => {
-      const oct = (r2, col) => { g.fillStyle = col; g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g.lineTo(128 + Math.cos(a) * r2, 128 + Math.sin(a) * r2); } g.fill(); };
-      oct(128, '#f2f0ea'); oct(116, '#b81c1c'); g.fillStyle = '#f6f4ee'; g.font = 'bold 78px Helvetica'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('STOP', 128, 132);
-    }), roughness: 0.5 });
+    const stopM = std({ map: canvasTex(512, 512, (g) => {   // [gfx] sharper, a sun-faded top edge, the reflective sheeting's grain, two bolts
+      const R = TX.rng(77), oct = (r2, col) => { g.fillStyle = col; g.beginPath(); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; g.lineTo(256 + Math.cos(a) * r2, 256 + Math.sin(a) * r2); } g.fill(); };
+      oct(256, '#f2f0ea'); oct(236, '#b81c1c'); const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, 'rgba(255,200,190,0.16)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(40,10,10,0.12)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+      g.fillStyle = '#f6f4ee'; g.font = 'bold 156px Helvetica'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('STOP', 256, 264);
+      for (let k = 0; k < 2600; k++) { g.fillStyle = `rgba(${R() < 0.5 ? '255,255,255' : '0,0,0'},${0.03 + R() * 0.05})`; g.fillRect(R() * 512, R() * 512, 2, 2); }
+      for (let k = 0; k < 30; k++) { g.fillStyle = `rgba(60,50,40,${0.05 + R() * 0.08})`; g.beginPath(); g.arc(R() * 512, 300 + R() * 212, 4 + R() * 18, 0, 7); g.fill(); }   // road grime low on it
+      for (const y of [56, 456]) { g.fillStyle = '#c8c6c0'; g.beginPath(); g.arc(256, y, 9, 0, 7); g.fill(); g.fillStyle = '#6a6864'; g.beginPath(); g.arc(256, y, 4, 0, 7); g.fill(); }
+    }), roughness: 0.38 });
     const octG = new THREE.CircleGeometry(0.38, 8, Math.PI / 8);
-    const blade = n => std({ map: fitLab([n], '#1d5e2e', '#f4f4ee', 512, 96, 'bold 60px Helvetica'), roughness: 0.5 });
+    const blade = n => std({ map: canvasTex(512, 96, (g) => {   // [gfx] a real street blade: a white border inset, small caps, a block number
+      g.fillStyle = '#1d5e2e'; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#f4f4ee'; g.lineWidth = 4; g.beginPath(); g.roundRect(6, 6, 500, 84, 10); g.stroke();
+      g.fillStyle = '#f4f4ee'; g.textBaseline = 'middle'; g.font = 'bold 58px Helvetica'; g.textAlign = 'center'; g.fillText(n, 256, 52); g.font = 'bold 20px Helvetica'; g.textAlign = 'left'; g.fillText('100', 18, 30);
+      const gr = g.createLinearGradient(0, 0, 0, 96); gr.addColorStop(0, 'rgba(255,255,255,0.1)'); gr.addColorStop(1, 'rgba(0,0,0,0.12)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 96); }), roughness: 0.4 });
     const mainB = blade('MAIN ST'), mapleB = blade('MAPLE AVE');
     for (const [x, z, ry] of [[5.5, 5.5, 0], [-5.5, 5.5, -Math.PI / 2], [-5.5, -5.5, Math.PI], [5.5, -5.5, Math.PI / 2]]) {
       const tall = x > 0 && z > 0 ? 2.95 : 2.5;
@@ -2834,10 +2965,28 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       if (tall > 2.6) for (const [m, y, by] of [[mainB, 2.68, 0], [mapleB, 2.86, Math.PI / 2]]) for (const f of [0, Math.PI]) X(GEO.uplane, m, x + Math.sin(by + f) * 0.012, y, z + Math.cos(by + f) * 0.012, by + f, 0.95, 0.16, 1, 0, 0, false);
     }
     // manhole covers in the lanes, curb-inlet storm drains every ~30 m
-    const mhM = std({ map: canvasTex(128, 128, (g) => { g.fillStyle = '#2a2826'; g.beginPath(); g.arc(64, 64, 63, 0, 7); g.fill(); g.strokeStyle = '#4a4642'; g.lineWidth = 3; for (const r2 of [58, 40, 22]) { g.beginPath(); g.arc(64, 64, r2, 0, 7); g.stroke(); } for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; g.beginPath(); g.moveTo(64 + Math.cos(a) * 22, 64 + Math.sin(a) * 22); g.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58); g.stroke(); } g.fillStyle = '#5a5650'; g.font = 'bold 14px Helvetica'; g.textAlign = 'center'; g.fillText('SEWER', 64, 69); }), alphaTest: 0.5, roughness: 0.6, metalness: 0.5, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-    const mhG = new THREE.CircleGeometry(0.34, 24).rotateX(-Math.PI / 2);
+    const mhTex = canvasTex(256, 256, (g) => {   // [gfx] a cast-iron cover: a raised waffle tread worn bright on top, a steel rim, rust, the asphalt patch round it
+      const R = TX.rng(313); g.fillStyle = '#26231f'; g.beginPath(); for (let k = 0; k <= 40; k++) { const a = k / 40 * 6.283, q = 118 + R() * 9; g.lineTo(128 + Math.cos(a) * q, 128 + Math.sin(a) * q); } g.fill();   // the patch (ragged edge)
+      for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(${R() < 0.5 ? '90,86,80' : '10,10,10'},0.5)`; const a = R() * 6.283, q = 106 + R() * 18; g.fillRect(128 + Math.cos(a) * q, 128 + Math.sin(a) * q, 2, 2); }
+      g.fillStyle = '#55524d'; g.beginPath(); g.arc(128, 128, 106, 0, 7); g.fill(); g.fillStyle = '#1a1816'; g.beginPath(); g.arc(128, 128, 97, 0, 7); g.fill();   // the rim, the gap
+      g.fillStyle = '#3a3632'; g.beginPath(); g.arc(128, 128, 95, 0, 7); g.fill();
+      g.save(); g.beginPath(); g.arc(128, 128, 90, 0, 7); g.clip();
+      for (let y = 30; y < 230; y += 11) for (let x = 30; x < 230; x += 11) { const w = Math.hypot(x - 128, y - 128) < 60 ? '#7c766d' : '#6a655d'; g.fillStyle = '#211e1b'; g.fillRect(x, y + 1, 8, 8); g.fillStyle = w; g.fillRect(x, y, 7, 7); }
+      g.restore(); g.fillStyle = '#2a2724'; g.fillRect(64, 112, 128, 32); g.fillStyle = '#8a847a'; g.font = 'bold 26px Helvetica'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SEWER', 128, 129);
+      g.strokeStyle = '#8a847a'; g.lineWidth = 3; g.beginPath(); g.arc(128, 128, 90, 0, 7); g.stroke();
+      for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(${120 + R() * 40},${56 + R() * 20},24,${0.14 + R() * 0.16})`; g.beginPath(); g.arc(50 + R() * 156, 50 + R() * 156, 6 + R() * 22, 0, 7); g.fill(); }   // rust
+      for (const a of [0.6, 3.74]) { g.fillStyle = '#0c0b0a'; g.fillRect(128 + Math.cos(a) * 72 - 6, 128 + Math.sin(a) * 72 - 3, 12, 6); }   // the pick holes
+    });
+    const mhM = std({ map: mhTex, bumpMap: mhTex, bumpScale: 2.5, alphaTest: 0.5, roughness: 0.55, metalness: 0.45, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    const mhG = new THREE.CircleGeometry(0.42, 28).rotateX(-Math.PI / 2);   // [gfx] (0.34 m cover + its rim and patch)
     for (const a of [-92, -52, 34, 76]) { X(mhG, mhM, a, 0.022, a > 0 ? 1.9 : -1.9, 0, 1, 1, 1, 0, 0, false); X(mhG, mhM, a > 0 ? -1.9 : 1.9, 0.022, a + 6, 0, 1, 1, 1, 0, 0, false); }
-    const grM = std({ map: canvasTex(64, 32, (g) => { g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#3a3836'; g.fillRect(0, 0, 64, 3); g.fillRect(0, 29, 64, 3); for (let x = 0; x < 64; x += 6) g.fillRect(x, 0, 2, 32); }), roughness: 0.6, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    const grTex = canvasTex(256, 96, (g) => {   // [gfx] a cast grate: a frame, deep slots, bars lit along their top edges, leaves and grit caught in it, a rust stain
+      const R = TX.rng(911); g.fillStyle = '#4a4642'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#020202'; g.fillRect(10, 10, 236, 76);
+      for (let x = 14; x < 244; x += 14) { g.fillStyle = '#2e2b28'; g.fillRect(x, 10, 6, 76); g.fillStyle = '#6a655e'; g.fillRect(x, 10, 6, 2); g.fillRect(x, 10, 1, 76); }
+      for (const y of [32, 62]) { g.fillStyle = '#34312d'; g.fillRect(10, y, 236, 5); g.fillStyle = '#625d56'; g.fillRect(10, y, 236, 1); }
+      for (let k = 0; k < 26; k++) { g.fillStyle = ['#5a4a2a', '#6a5430', '#3e3a22', '#7a5a2a'][k % 4]; g.beginPath(); g.ellipse(R() * 256, R() * 96, 3 + R() * 6, 2 + R() * 3, R() * 3, 0, 7); g.fill(); }
+      g.fillStyle = 'rgba(120,64,28,0.25)'; g.fillRect(0, 70 + R() * 10, 256, 14); g.strokeStyle = '#2a2724'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 253, 93); });
+    const grM = std({ map: grTex, bumpMap: grTex, bumpScale: 2.5, roughness: 0.6, metalness: 0.55, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
     for (const main of [true, false]) for (const sd of [-1, 1]) for (const a of [-86, -56, -28, 28, 56, 86]) {
       if (cutAt(main, sd, a) || cutAt(main, sd, a + 0.6) || cutAt(main, sd, a - 0.6)) continue;
       const ry = main ? 0 : Math.PI / 2, [gx, gz] = main ? [a, sd * 3.84] : [sd * 3.84, a], [sx2, sz2] = main ? [a, sd * 4.055] : [sd * 4.055, a];
@@ -5876,7 +6025,7 @@ function buildGrass(scene, densityFn, count = 110000, PATCH = 44) {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 blade; uniform vec2 center; uniform float time; uniform sampler2D dmap; uniform vec3 player;
-      varying vec3 vGCol; varying float vT;`)
+      varying vec3 vGCol; varying float vT; varying float vFl;`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <begin_vertex>', `
         vec2 wp = center + mod(blade.xy - center + ${(PATCH / 2).toFixed(1)}, ${PATCH.toFixed(1)}) - ${(PATCH / 2).toFixed(1)};
@@ -5885,8 +6034,15 @@ function buildGrass(scene, densityFn, count = 110000, PATCH = 44) {
         float dist = length(wp - center);
         float keep = step(blade.w, dens) * (1.0 - smoothstep(${(PATCH * 0.36).toFixed(1)}, ${(PATCH * 0.5).toFixed(1)}, dist));
         float H = (0.07 + blade.w * 0.2) * keep;
-        float t = position.y; vT = t;
-        float c = cos(blade.z), s = sin(blade.z); vec3 p = vec3(position.x * c, 0.0, position.x * s);
+        // [gfx] meadow patches: lush deep-green swathes, dry straw-coloured ones, longer grass in drifts; wildflowers in some
+        float gN = sin(wp.x * 0.13 + sin(wp.y * 0.09) * 2.3) * cos(wp.y * 0.11 - sin(wp.x * 0.07) * 1.9) * 0.5 + 0.5;
+        float gN2 = sin(wp.x * 0.41 + wp.y * 0.37 + sin(wp.y * 0.23) * 3.0) * 0.5 + 0.5;
+        H *= mix(0.75, 1.45, smoothstep(0.25, 0.85, gN * 0.7 + gN2 * 0.3));
+        float fh = fract(blade.z * 13.37 + blade.w * 7.13), isF = step(fh, 0.05 * smoothstep(0.45, 0.8, gN2)) * step(0.3, blade.w);
+        H = mix(H, (0.2 + blade.w * 0.16) * keep, isF);
+        float t = position.y; vT = t; vFl = isF * (0.002 + 0.998 * smoothstep(0.78, 0.92, t));
+        float c = cos(blade.z), s = sin(blade.z); float fx = mix(position.x, sign(position.x) * 0.022, isF * step(0.74, t)); vec3 p = vec3(fx * c, 0.0, fx * s);
+        if (isF > 0.5) { vec2 vd = normalize(wp - cameraPosition.xz + 1e-4); p.xz = fx * vec2(-vd.y, vd.x); }   // (a flower turns its face to you)
         float gust = sin(wp.x * 0.07 + time * 1.3) * 0.5 + sin(wp.y * 0.05 + time * 0.9) * 0.5;
         vec2 bend = vec2(0.5, 0.3) * (0.25 + gust * 0.35) + vec2(sin(time * 3.1 + blade.z * 5.0), cos(time * 2.7 + blade.w * 7.0)) * 0.05;
         vec2 away = wp - player.xz; float pd = length(away);
@@ -5896,9 +6052,11 @@ function buildGrass(scene, densityFn, count = 110000, PATCH = 44) {
         p.y = t * H * (1.0 - 0.25 * length(bend) * t);
         vec3 transformed = vec3(wp.x + p.x, p.y - 0.01, wp.y + p.z);
         float tone = fract(blade.z * 7.13);
-        vGCol = mix(vec3(0.24, 0.3, 0.11), vec3(0.44, 0.42, 0.18), tone);`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGCol; varying float vT;')
-      .replace('#include <map_fragment>', 'diffuseColor.rgb *= vGCol * mix(0.32, 0.75, vT);');
+        vGCol = mix(vec3(0.24, 0.3, 0.11), vec3(0.44, 0.42, 0.18), tone);
+        vGCol *= mix(vec3(0.82, 1.06, 0.78), vec3(1.25, 1.08, 0.72), smoothstep(0.35, 0.95, gN));   // [gfx] lush / dry patches
+        if (isF > 0.5) { float fc = fract(blade.w * 31.7); vGCol = fc < 0.4 ? vec3(0.95, 0.82, 0.18) : fc < 0.7 ? vec3(0.92, 0.92, 0.88) : fc < 0.85 ? vec3(0.62, 0.42, 0.85) : vec3(0.95, 0.5, 0.55); }`);   // [gfx] dandelion, daisy, violet, clover-pink
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGCol; varying float vT; varying float vFl;')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb *= vFl > 0.001 ? mix(vec3(0.24, 0.3, 0.11) * mix(0.32, 0.75, vT), vGCol * 0.8, vFl) : vGCol * mix(0.32, 0.75, vT) * mix(0.85, 1.12, vT * vT);');   // [gfx] flower heads; sunlit tips
   };
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true;
   scene.add(mesh);

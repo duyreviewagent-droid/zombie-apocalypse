@@ -14,6 +14,7 @@
 import { prisonMats, prisonDecor, geos, frame, decal, bunk, toiletSink, messTable, hospitalBed, washer, workbench, weightBench, desk, lockers, sign, strip, rng, officeChair } from './prison.kit.js';   // [fix100] officeChair
 
 import { ITEMS } from '../loot.js';
+import { wetGround } from './decor.js';   // [gfx] puddles, oil and grime on the yard and the roads
 const hasItem = id => !!(ITEMS && ITEMS[id]);
 
 // ---------------------------------------------------------------- the plan (world metres; y up; north = −z)
@@ -136,6 +137,17 @@ export function buildMap(K) {
   K.slab(36, 62, 52, 100, 'road', 'asphalt');   // the service road from the sally port
   K.slab(-60, 112, 32, 152, 'road', 'asphalt'); K.slab(38, 100.4, 50, 158, 'road', 'asphalt'); K.slab(32, 120, 38, 140, 'road', 'asphalt');
   K.slab(-8, 100.4, 8, 112, 'walk', 'concrete');
+  // [gfx] last night's rain: puddles in the low spots of the yard, the patrol road and the car park (near-mirror water
+  // that takes the sky by day and the floodlights at night), oil under where the vans park, grime by the doors
+  { const WG = wetGround(K), wr = rng(8812), rr = (a, b) => a + wr() * (b - a);
+    const pud = (x0, z0, x1, z1, n, s0, s1, kind = 'water') => { for (let i = 0; i < n; i++) { const s = rr(s0, s1); WG.puddle(rr(x0, x1), rr(z0, z1), s * rr(1, 1.8), s, wr() * 6.28, 0.02, kind); } };
+    pud(-38, 6, 38, 60, 26, 1.2, 3.4);                                    // the yard
+    pud(-98, -98, 98, -94, 10, 1.0, 2.4); pud(-98, 94, 98, 98.6, 10, 1.0, 2.4); pud(-98.6, -92, -94, 92, 10, 1.0, 2.2); pud(94, -92, 98.6, 92, 10, 1.0, 2.2);   // the patrol road
+    pud(37, 63, 51, 99, 7, 1.2, 2.8); pud(-58, 113, 30, 151, 16, 1.4, 3.6); pud(39, 101, 49, 156, 7, 1.2, 2.6);           // the service road, the car park
+    pud(-90, -65, 90, -61, 8, 0.8, 1.8); pud(-55.5, -59, -50.5, 39, 6, 0.8, 1.6); pud(50.5, -59, 55.5, 39, 6, 0.8, 1.6);  // the walks
+    for (let i = 0; i < 14; i++) { const x = -53 + i * 6; if (wr() < 0.7) WG.stain(x + rr(-0.6, 0.6), 119 + rr(-0.5, 0.5), rr(1.2, 2.0), wr() * 6.28, 0.02, 'oil'); if (wr() < 0.6) WG.stain(x + rr(-0.6, 0.6), 134 + rr(-1, 1), rr(1.2, 2.0), wr() * 6.28, 0.02, 'oil'); }
+    for (let i = 0; i < 10; i++) WG.stain(rr(38, 50), rr(64, 98), rr(1.0, 2.4), wr() * 6.28, 0.02, 'oil');
+  }
   // parking bays
   for (let i = 0; i < 14; i++) { const x = -56 + i * 6; bx(x - 0.06, 0.02, 116, x + 0.06, 0.03, 122, 'roadWhite'); bx(x - 0.06, 0.02, 146, x + 0.06, 0.03, 152, 'roadWhite'); bx(x - 0.06, 0.02, 128, x + 0.06, 0.03, 140, 'roadWhite'); }
   bx(-58, 0.02, 133.94, 28, 0.03, 134.06, 'roadWhite');

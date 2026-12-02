@@ -87,15 +87,26 @@ let composer, film, bloomPass = null;
 // the look: a cold, washed-out grade, heavy vignette, film grain; red at the edges when you're hurt, colour draining
 // as you bleed out, a sick green pulse as the infection takes hold
 const FilmShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.045 }, res: { value: new THREE.Vector2(1, 1) }, hurt: { value: 0 }, flash: { value: 0 }, desat: { value: 0 }, sick: { value: 0 }, night: { value: 0 }, life: { value: 0 }, gold: { value: 0 }, day: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.028 }, res: { value: new THREE.Vector2(1, 1) }, hurt: { value: 0 }, flash: { value: 0 }, desat: { value: 0 }, sick: { value: 0 }, night: { value: 0 }, life: { value: 0 }, gold: { value: 0 }, day: { value: 0 },
+    texel: { value: new THREE.Vector2(1, 1) }, sharp: { value: 0 }, clar: { value: 0 }, lift: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 0 }, con: { value: 0 } },   // [gfx] sharpen + the map's colour grade (set in render())
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, hurt, flash, desat, sick, night, life, gold, day; uniform vec2 res; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, hurt, flash, desat, sick, night, life, gold, day, sharp, clar, sat, con; uniform vec2 res, texel; uniform vec3 lift, gain; varying vec2 vUv;   // [gfx]
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5; float r2 = dot(c,c);
       vec2 wob = sick > 0.4 ? vec2(sin(vUv.y * 9.0 + time * 1.3), cos(vUv.x * 7.0 + time)) * 0.0025 * (sick - 0.4) : vec2(0.0);
       vec2 uv = vUv + wob;
       vec3 col = texture2D(tDiffuse, uv).rgb;
+      if (sharp > 0.001) {   // [gfx] a contrast-adaptive sharpen (CAS-like): crisp textures and edges, clamped to the neighbours (no halos)
+        vec3 sa = texture2D(tDiffuse, uv + vec2(texel.x, 0.0)).rgb, sb = texture2D(tDiffuse, uv - vec2(texel.x, 0.0)).rgb,
+             sc = texture2D(tDiffuse, uv + vec2(0.0, texel.y)).rgb, sd = texture2D(tDiffuse, uv - vec2(0.0, texel.y)).rgb;
+        vec3 mn = min(col, min(min(sa, sb), min(sc, sd))), mx = max(col, max(max(sa, sb), max(sc, sd)));
+        vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-3), 0.0, 1.0));   // [gfx] less where it's already contrasty
+        col = clamp(col + (col * 4.0 - sa - sb - sc - sd) * amp * sharp * 0.25, mn, mx); }
+      if (clar > 0.001) {   // [gfx] clarity: a wide, gentle local contrast on the mid-tones (the "HD" punch of a modern game; flat haze gets depth)
+        vec2 o = texel * 3.5; vec3 bl = 0.25 * (texture2D(tDiffuse, uv + o).rgb + texture2D(tDiffuse, uv - o).rgb + texture2D(tDiffuse, uv + vec2(o.x, -o.y)).rgb + texture2D(tDiffuse, uv + vec2(-o.x, o.y)).rgb);
+        float lc = dot(col, vec3(0.2126, 0.7152, 0.0722)), lb = dot(bl, vec3(0.2126, 0.7152, 0.0722)), mid = smoothstep(0.03, 0.25, lc) * (1.0 - smoothstep(0.7, 1.0, lc));
+        col *= 1.0 + clamp((lc - lb) / max(lb, 0.04), -0.5, 0.5) * clar * mid; }
       if (hurt > 0.001) { vec2 off = c * r2 * hurt * 0.02; col.r = texture2D(tDiffuse, uv + off).r; col.b = texture2D(tDiffuse, uv - off).b; }   // [extra] colour fringes only when hurt
       col = clamp(col, 0.0, 64.0); if (col.r != col.r || col.g != col.g || col.b != col.b) col = vec3(0.0);   // [extra] one bad (NaN / inf) pixel can't spread black through bloom or blow out white
       float l = dot(col, vec3(0.3, 0.59, 0.11));
@@ -108,12 +119,17 @@ const FilmShader = {
         col *= mix(vec3(1.0), mix(vec3(1.0, 0.96, 1.02), vec3(1.14, 1.0, 0.8), hk), gold);   // golden hour: amber light, lilac shade
         float sat = 0.06 * day * (1.0 - night); col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.0 + sat), 0.0); }   // daylight colour has a little more body
       col = mix(col, (col - 0.18) * 1.08 + 0.18, smoothstep(0.02, 0.25, col));   // a touch of contrast (pivot at mid-grey; the shadows keep their toe)
-      col *= mix(1.0, mix(mix(0.5, 0.78, life), mix(0.6, 0.87, life), night), smoothstep(0.08, 0.66, r2 * 1.5)); // a lens's vignette (lighter at night: the dark is dark enough)
+      { float gl = dot(col, vec3(0.2126, 0.7152, 0.0722)), sh = 1.0 - smoothstep(0.0, 0.45, gl), hl = smoothstep(0.3, 0.95, gl);   // [gfx] the map's grade: tinted shade, tinted light (teal / amber),
+        col *= mix(vec3(1.0), lift, sh) * mix(vec3(1.0), gain, hl);                                                                // [gfx] a little more colour and a soft S-curve
+        col = max(mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.0 + sat), 0.0);
+        vec3 cc = clamp(col, 0.0, 1.0); col += (cc * cc * (3.0 - 2.0 * cc) - cc) * con; }
+      col *= mix(1.0, mix(mix(0.72, 0.86, life), mix(0.74, 0.9, life), night), smoothstep(0.1, 0.7, r2 * 1.5)); // a lens's vignette (lighter at night: the dark is dark enough)   // [gfx] subtler
       col = mix(col, vec3(0.42, 0.02, 0.0), smoothstep(0.08, 0.5, r2) * hurt * 0.85);
       col = mix(col, col * vec3(0.8, 1.15, 0.7), sick * (0.25 + 0.15 * sin(time * 2.0)) * smoothstep(0.05, 0.5, r2 + 0.1));
       col += vec3(1.0, 0.95, 0.85) * flash;
       float n = h(vUv * res + fract(time) * 91.7) - 0.5;
       col += n * grain * (0.35 + 0.65 * (1.0 - l));
+      col += (h(gl_FragCoord.xy + fract(time) * 37.0) + h(gl_FragCoord.yx * 1.31 + 5.7) - 1.0) / 255.0;   // [gfx] a triangular 1-LSB dither: no banding in the sky / fog gradients
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`,
 };
@@ -138,6 +154,13 @@ const FXAAShader = {
     }`,
 };
 let fxaa = null, aoPass = null;
+// [gfx] one NaN / inf pixel in the scene (a degenerate normal somewhere) was blurred by the bloom into a big black block over
+// the screen at night: the bloom's bright-pass now drops bad pixels and caps the rest
+function tameBloom(bp) {   // [gfx]
+  const m = bp.materialHighPassFilter;   // [gfx]
+  m.fragmentShader = m.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = min(max(texel.rgb, vec3(0.0)), vec3(24.0)); if (!(texel.r + texel.g + texel.b < 1e4)) texel = vec4(0.0);'); m.needsUpdate = true;   // [gfx]
+  return bp;   // [gfx]
+}
 function buildComposer() {
   if (MOB) return buildComposerMobile();
   if (composer) { try { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); for (const p of composer.passes) p.dispose && p.dispose(); } catch { } }   // (a quality change: let the old one go)
@@ -162,10 +185,10 @@ function buildComposer() {
     { const r0 = ao.render.bind(ao); ao.render = (rd, wb, rb, ...a) => { const d = (composer.sceneRT && composer.sceneRT.depthTexture) || sceneDepth; ao.gtaoMaterial.uniforms.tDepth.value = d; ao.pdMaterial.uniforms.tDepth.value = d; return r0(rd, wb, rb, ...a); }; }   // [extra] always the scene's depth
     ao.blendIntensity = q >= 3 ? 0.95 : 0.7; composer.addPass(ao); aoPass = ao;
   }
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.5, 0.92); composer.addPass(bloomPass);   // [fix100] a higher threshold: lamp and tower halos glow, they don't wash out the screen
+  bloomPass = tameBloom(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.5, 0.92)); composer.addPass(bloomPass);   // [gfx] tameBloom   // [fix100] a higher threshold: lamp and tower halos glow, they don't wash out the screen
   composer.addPass(new OutputPass());
   fxaa = q >= 1 && q < 3 ? new ShaderPass(FXAAShader) : null; if (fxaa) composer.addPass(fxaa);
-  film = new ShaderPass(FilmShader); composer.addPass(film);
+  film = new ShaderPass(FilmShader); composer.addPass(film); film.uniforms.sharp.value = q >= 3 ? 0.3 : 0.45; film.uniforms.clar.value = q >= 1 ? 0.45 : 0;   // [gfx] Ultra has MSAA at up to 2x: less to restore
   renderer.shadowMap.type = THREE.PCFShadowMap;   // [render] 17-tap PCF follows sun.shadow.radius (world.js widens it under cloud: soft overcast shadows); PCFSoft ignores it
   resize();
 }
@@ -179,17 +202,17 @@ function buildComposerMobile() {
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = null;
-  if (MOB.bloom && q >= 1) { bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 0.93); composer.addPass(bloomPass); }   // [fix100] tamer halos
+  if (MOB.bloom && q >= 1) { bloomPass = tameBloom(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 0.93)); composer.addPass(bloomPass); }   // [gfx] tameBloom   // [fix100] tamer halos
   composer.addPass(new OutputPass());
   fxaa = DEV.tablet && q >= 1 ? new ShaderPass(FXAAShader) : null; if (fxaa) composer.addPass(fxaa);   // tablets: a cheap edge smooth (no MSAA here)
-  film = new ShaderPass(FilmShader); composer.addPass(film);
+  film = new ShaderPass(FilmShader); composer.addPass(film); film.uniforms.sharp.value = q >= 1 ? 0.45 : 0; film.uniforms.clar.value = q >= 2 ? 0.35 : 0;   // [gfx] 4 taps: phones get the crisp look too (not at Low)
   renderer.shadowMap.type = THREE.PCFShadowMap;
   resize();
 }
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-  if (composer) { const pr = renderer.getPixelRatio(); composer.setPixelRatio(pr); composer.setSize(w, h); film.uniforms.res.value.set(w, h); if (fxaa) fxaa.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr)); }
+  if (composer) { const pr = renderer.getPixelRatio(); composer.setPixelRatio(pr); composer.setSize(w, h); film.uniforms.res.value.set(w, h); film.uniforms.texel.value.set(1 / Math.max(1, Math.round(w * pr)), 1 / Math.max(1, Math.round(h * pr))); if (fxaa) fxaa.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr)); }   // [gfx] texel: the sharpen's step
   const ov = $('overlay'), od = ODPR(); ov.width = w * od; ov.height = h * od; ov.style.width = w + 'px'; ov.style.height = h + 'px';
 }
 addEventListener('resize', resize);
@@ -3661,6 +3684,14 @@ function step(dt) {
   if (DBG) { let d = $('dbg'); if (!d) { d = document.createElement('div'); d.id = 'dbg'; d.style.cssText = 'position:fixed;top:120px;left:10px;color:#0f0;font:12px monospace;z-index:30;white-space:pre;text-shadow:0 0 3px #000'; document.body.appendChild(d); } d.textContent = `${SND.debugInfo()} | fps ${(1 / dtS).toFixed(0)} pr ${renderer.getPixelRatio().toFixed(2)} | ${G.state} | zombies ${Z.list.filter(u => u.alive).length}/${Z.list.length} chase ${G.chasing} | ${P.s.pos.x.toFixed(1)},${P.s.pos.z.toFixed(1)} | calls ${renderer.info.render.calls} tris ${renderer.info.render.triangles}`; }
 }
 let frameN = 0, shadowEvery = 1;
+// [gfx] the per-map colour grade: lift = tint in the shade, gain = tint in the light, sat = extra colour, con = S-curve
+const GRADE = {
+  maple: { lift: [0.94, 1.0, 1.07], gain: [1.06, 1.01, 0.93], sat: 0.2, con: 0.3 },     // [gfx] a sunny suburb: cool blue shade, warm sun (the "teal and orange" of a TV drama)
+  desert: { lift: [0.92, 1.0, 1.1], gain: [1.07, 1.0, 0.9], sat: 0.14, con: 0.32 },     // [gfx] baked: orange light, deep teal shade
+  prison: { lift: [0.94, 0.99, 1.07], gain: [1.03, 1.0, 0.96], sat: 0.08, con: 0.3 },   // [gfx] steel and concrete: cold, hard
+  jungle: { lift: [0.93, 1.03, 1.02], gain: [1.06, 1.03, 0.9], sat: 0.2, con: 0.3 },    // [gfx] humid: green shade, yellow sun
+  stadium: { lift: [0.95, 0.99, 1.06], gain: [1.04, 1.01, 0.96], sat: 0.14, con: 0.28 },  // [gfx] floodlit night games: neutral, crisp
+};
 const CEIL_FILL = new THREE.Color(0x8a7a64);   // [fix100]
 function render() {
   renderer.info.reset(); frameN++;
@@ -3670,13 +3701,17 @@ function render() {
     const h = G.hour ?? 12, out = (1 - (G.insideK || 0) * 0.6) * (1 - Math.min(1, (world.rain || 0) * 1.5)) * (1 - (world.night || 0));
     film.uniforms.gold.value = Math.max(smooth(5.4, 6.6, h) * (1 - smooth(7.4, 9.0, h)), smooth(16.4, 18.0, h) * (1 - smooth(19.2, 20.4, h))) * out * 0.62;
     film.uniforms.day.value = G.state === 'title' ? 0 : clamp(world.daylight ?? (1 - (world.night || 0)), 0, 1);
+    const gr = GRADE[MAP_ID] || GRADE.maple, n = world.night || 0, d = 1 - n * 0.75, u = film.uniforms;   // [gfx] each map its own mood, softer at night (the blue night grade takes over)
+    u.lift.value.set(1 + (gr.lift[0] - 1) * d, 1 + (gr.lift[1] - 1) * d, 1 + (gr.lift[2] - 1) * d); u.gain.value.set(1 + (gr.gain[0] - 1) * d, 1 + (gr.gain[1] - 1) * d, 1 + (gr.gain[2] - 1) * d);   // [gfx]
+    u.sat.value = gr.sat * (1 - n * 0.6); u.con.value = gr.con * (1 - n * 0.7);   // [gfx] (the S-curve would crush the night's shadows)
   }
   if (!MOB) { renderer.shadowMap.autoUpdate = shadowEvery < 2; if (shadowEvery > 1) renderer.shadowMap.needsUpdate = frameN % shadowEvery === 0; }
   if (window.__hitBoxes && C.t - (window.__hitT || 0) > 0.5) { window.__hitT = C.t; window.__hitBoxes(); } if (window.__hitDbg) window.__hitDbg();
   // [fix100] the shadow maps at most once and the scene's matrices exactly once per frame, however many passes draw it
   const SM = renderer.shadowMap, au = SM.autoUpdate; if (au) { SM.autoUpdate = false; SM.needsUpdate = true; }
   scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;
-  try { composer.render(); } finally { scene.matrixWorldAutoUpdate = true; if (au) SM.autoUpdate = true; }
+  const e0 = renderer.toneMappingExposure; if (G.state !== 'title') renderer.toneMappingExposure = e0 * (1 + 0.07 * clamp(world.daylight ?? 0, 0, 1) * (1 - (G.insideK || 0)));   // [gfx] a sunlit street opens up a touch (the S-curve then holds the highlights)
+  try { composer.render(); } finally { scene.matrixWorldAutoUpdate = true; if (au) SM.autoUpdate = true; renderer.toneMappingExposure = e0; }   // [gfx] e0
 }
 let perfT = 0, perfN = 0, perfSum = 0;
 let perfGood = 0, perfLvl = 0;

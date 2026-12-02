@@ -11,6 +11,7 @@
 //   · all round: dunes, and red mesas on the horizon.
 // Coordinates: x east, z south (−z is north). Ground 0 except the wadi, the rocky hill (NW) and the dunes outside.
 import { install, rng, mat4, labelTex, desertDecor } from './desert.kit.js';
+import { sandGround } from './desert.kit.js';   // [gfx] wind ripples + heat shimmer on the sand
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const wadiZ = x => 52 + 5 * Math.sin(x / 23);
@@ -72,7 +73,8 @@ export function buildMap(K) {
   const note = (id, x, z, y) => notes.push({ id, x, z, y });
 
   // ================================================================ ground
-  K.terrain(heightAt, 1);
+  const tMesh = K.terrain(heightAt, 1);
+  if (tMesh && tMesh.material) sandGround(K, tMesh.material);   // [gfx]
   // the square: big sandstone flags; Main Street and the lanes: packed gravel
   K.slab(-22, -18, 14, 8, 'd_sandstone', 'concrete');
   K.region(14, -7.5, HWY - 4.2, -0.5, 'dirt', 'gravel');

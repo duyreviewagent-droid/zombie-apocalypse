@@ -16,6 +16,7 @@ import { makeMatch } from './stadium.match.js';
 import { makeEvac } from './stadium.evac.js';
 import { Soldier } from '../soldier.js';
 import * as LOOKS from '../looks.js';
+import { addWorldShader, gfxOff } from './decor.js';   // [gfx] the pitch's mowing sheen, the floodlight beams
 import { textures, signAtlas, barsTexture, geos, builder, rng, bakePerson, personSource, HOME, AWAY, stadiumDecor } from './stadium.kit.js';
 const Q_HAS = k => { try { return new URLSearchParams(location.search).has(k); } catch { return false; } };
 const Q_NOREAL = () => Q_HAS('noreal');   // (test hooks: ?noreal — the far crowd figures only; ?nomatch — nobody on the pitch)
@@ -79,6 +80,17 @@ export function buildMap(K) {
   // ---------------------------------------------------------------- materials
   const add = (k, m, tile) => { MAT[k] = m; if (tile) TILE[k] = tile; return m; };
   add('sdGrass', std({ map: T.grass, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 10.5);
+  // [gfx] real mowing stripes change with where you stand: the blades of one stripe lean toward you (darker), the next
+  // away (bright) — and swap when you turn round. Plus a slow lush / tired variation so 105 m of turf never tiles.
+  if (!gfxOff()) addWorldShader(MAT.sdGrass, 'mow', { pars: `float mh2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      float mn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mh2(i), mh2(i+vec2(1,0)), f.x), mix(mh2(i+vec2(0,1)), mh2(i+vec2(1,1)), f.x), f.y); }`,
+    frag: `#ifdef USE_MAP
+      { vec3 tc = cameraPosition - vGW; vec2 vd = normalize(tc.xz + 1e-4); float graz = 1.0 - clamp(tc.y / length(tc), 0.0, 1.0);
+        float side = fract(vMapUv.x) < 0.5 ? 1.0 : -1.0;
+        float lean = vd.y * side * (0.4 + 0.6 * graz);
+        diffuseColor.rgb *= 1.0 + 0.32 * lean;
+        diffuseColor.rgb *= 0.93 + 0.13 * (mn2(vGW.xz * 0.05) * 0.6 + mn2(vGW.xz * 0.21 + 4.0) * 0.4); }
+      #endif` });
   add('sdApron', std({ map: T.apron, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 4);
   add('sdLine', std({ color: 0xf4f4ee, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 1);
   add('sdTread', std({ map: T.tread, roughness: 0.92 }), 2.4);
@@ -1356,6 +1368,23 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
     K.level.add(l, l.target); floods.push(l);
   }
   const fill = new THREE.HemisphereLight(0xe4ecff, 0x40503a, 0); K.level.add(fill);
+  // [gfx] the beams: soft cones of light in the night air from each pylon down onto the pitch (additive, no depth write;
+  // desktop only — four big see-through cones cost fill rate a phone doesn't have)
+  let BEAM = null;
+  if (!tier() && !gfxOff()) {
+    const u = { value: 0 }, g = new THREE.Group();
+    const bm = new THREE.ShaderMaterial({ uniforms: { uI: u, uCol: { value: new THREE.Color(0xfff4e0) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      vertexShader: `varying float vV, vD; varying vec3 vN, vE; void main() { vV = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vE = normalize(-mv.xyz); vD = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform float uI; uniform vec3 uCol; varying float vV, vD; varying vec3 vN, vE;
+        void main() { float rim = abs(dot(normalize(vN), normalize(vE))); float a = pow(rim, 1.5) * pow(vV, 2.0) * smoothstep(10.0, 40.0, vD) * uI * 0.2; gl_FragColor = vec4(uCol * a, 1.0); }` });
+    for (const p of pylons) {
+      const head = new THREE.Vector3(p.hx, p.hy - 1, p.hz), tgt = new THREE.Vector3(p.x * 0.15, 0, p.z * 0.15), d = head.clone().sub(tgt), L = d.length();
+      const geo = new THREE.CylinderGeometry(2.8, 26, L, 28, 1, true);   // (uv.y: 1 at the lamps, 0 on the grass)
+      const m = new THREE.Mesh(geo, bm); m.position.copy(head).add(tgt).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      m.frustumCulled = true; m.renderOrder = 3; m.castShadow = m.receiveShadow = false; g.add(m);
+    }
+    g.visible = false; K.level.add(g); BEAM = { u, g };
+  }
   // ---- emergency lighting: battery-backed EXIT signs (always lit), bulkhead lamps that come on when the mains go,
   // and a handful of real lights where you have to find your way (concourses, tunnel, corridor, back stairs). Pooled
   // on phones / tablets (world.addLight).
@@ -1459,6 +1488,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
     const on = STADIUM.lights ? warm : 0, night = W.night != null ? W.night : 1 - (W.daylight ?? 1);
     for (const l of floods) { l.intensity = on * 3.2 * (tier() ? 1.6 : 1) * (0.35 + 0.65 * night); l.color.setRGB(1, 0.78 + 0.22 * warm, 0.55 + 0.45 * warm); if (l.castShadow) { l.shadow.autoUpdate = false; if (l.intensity > 0.05 && night > 0.3 && (shFrame++ % 3) === 0) l.shadow.needsUpdate = true; } }   // [fix100] (the flood's shadow map: only at night, every 3rd frame)
     lens.emissiveIntensity = 0.15 + on * 7;
+    if (BEAM) { BEAM.u.value = on * night; BEAM.g.visible = BEAM.u.value > 0.02; }   // [gfx]
     // the fill: floodlit stands and pitch (fades with distance from the centre so the car park stays dark)
     const dc = focus ? Math.hypot(focus.x, focus.z) : 0;
     fill.intensity = on * night * 0.32 * Math.max(0.15, 1 - Math.max(0, dc - 70) / 50);

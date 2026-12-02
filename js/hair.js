@@ -11,6 +11,7 @@
 //  - styleFemale: her skin tone (light, olive, tan, brown, dark) re-dyed into her own copy of the texture, the yellow
 //    trousers and the black top in other colours, then the hair. People and the dead alike.
 import * as THREE from 'three';
+import { chFinish, chKey } from './looks.js';   // [gfx] the shared character finish (used only at shader compile: the circular import is fine)
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -441,8 +442,9 @@ function hairMat(col, kind, dead) {
         diffuseColor.rgb = hc * (gl_FrontFacing ? 1.0 : 0.8);
         diffuseColor.a *= ha;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.88, hDead);');
+    chFinish(sh, { hair: '(1.0 - hDead * 0.9)' });   // [gfx] strand highlights and an edge halo (dulled on the dead)
   };
-  m.customProgramCacheKey = () => 'hair-v3';
+  m.customProgramCacheKey = () => 'hair-v3' + chKey();   // [gfx]
   return m;
 }
 const LIVE = new Map(), DEAD = new Map();

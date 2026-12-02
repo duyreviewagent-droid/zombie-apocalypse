@@ -616,9 +616,11 @@ function build() {
   const lamp = new THREE.PointLight(0xffc890, 0, 9, 1.6);
   // a faint visible beam: an open cone from the lamp to where it lands, brightest at the lamp
   const beamGeo = new THREE.ConeGeometry(1, 1, 28, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
-  const beamM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uK: { value: 0.12 } },
-    vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ vZ = position.z; vec4 mv = modelViewMatrix * vec4(position,1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float uK; varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5); float a = uK * pow(1. - vZ, 1.6) * edge; gl_FragColor = vec4(vec3(1.,0.95,0.85) * a, a); }' });
+  const beamM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uK: { value: 0.12 }, uT: { value: 0 } },   // [gfx] uT
+    // [gfx] a real light shaft: soft edges, hazy and uneven (slow-drifting noise along it), a hot core near the lamp; no
+    // longer squared away by the blend (it used to come out as a² — barely there)
+    vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; varying vec3 vL; void main(){ vZ = position.z; vL = position; vec4 mv = modelViewMatrix * vec4(position,1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float uK; uniform float uT; varying float vZ; varying vec3 vN; varying vec3 vV; varying vec3 vL; float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); } float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); } void main(){ float e = abs(dot(normalize(vN), normalize(vV))); float edge = e * e * (3. - 2. * e); float n = n3(vec3(atan(vL.y, vL.x) * 2.0, vZ * 9.0 - uT * 0.6, uT * 0.15)) * 0.6 + n3(vec3(atan(vL.y, vL.x) * 5.0, vZ * 22.0 - uT, 3.0)) * 0.4; float a = uK * pow(1. - vZ, 1.3) * edge * (0.45 + 0.9 * n) * (1. + 2.5 * smoothstep(0.08, 0., vZ)); gl_FragColor = vec4(vec3(1.,0.95,0.85), a); }' });
   const beam = new THREE.Mesh(beamGeo, beamM); beam.frustumCulled = false;
   const dust = makeDust(), wash = makeWash();
   return { army, ambDecals, wash, group, M, rotor, blades, arms, disc, discM, tailBlades, tdiscM, tailHub, slid, nav, beacons, spotGlow, spot, lamp, beam, dust, crew, pilots: people.pilots, seated: people.seated, crewWave: 0, rotA: 0, tailA: 0, slidZ0: slid.position.z };
@@ -715,8 +717,9 @@ function makeDust() {
   geo.setAttribute('aOff', aOff); geo.setAttribute('aDat', aDat); geo.instanceCount = N;
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { map: { value: tex }, uCol: { value: new THREE.Color(0.55, 0.47, 0.36) } },
     // (a cloud right in front of the lens fades out and never grows bigger than the view: no brown wall over the screen)
-    vertexShader: 'attribute vec3 aOff; attribute vec3 aDat; varying vec2 vUv; varying float vA; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(aOff, 1.); float dist = -mv.z; vA = aDat.y * smoothstep(2.5, 10., dist); float sz = min(aDat.x, max(0.4, dist * 0.55)); float c = cos(aDat.z), s = sin(aDat.z); vec2 q = vec2(c * position.x - s * position.y, s * position.x + c * position.y) * sz; mv.xy += q; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform sampler2D map; uniform vec3 uCol; varying vec2 vUv; varying float vA; void main(){ vec4 t = texture2D(map, vUv); float a = t.a * vA; if (a < 0.004) discard; gl_FragColor = vec4(uCol * (0.75 + 0.25 * t.r), a); }' });
+    // [gfx] each cloud lit from above (bright crown, shaded underside: reads as a billow, not a flat brown disc)
+    vertexShader: 'attribute vec3 aOff; attribute vec3 aDat; varying vec2 vUv; varying float vA; varying float vUp; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(aOff, 1.); float dist = -mv.z; vA = aDat.y * smoothstep(2.5, 10., dist); float sz = min(aDat.x, max(0.4, dist * 0.55)); float c = cos(aDat.z), s = sin(aDat.z); vec2 q = vec2(c * position.x - s * position.y, s * position.x + c * position.y); vUp = q.y + 0.5; mv.xy += q * sz; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform sampler2D map; uniform vec3 uCol; varying vec2 vUv; varying float vA; varying float vUp; void main(){ vec4 t = texture2D(map, vUv); float a = t.a * vA; if (a < 0.004) discard; gl_FragColor = vec4(uCol * (0.62 + 0.25 * t.r + 0.38 * vUp), a); }' });
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 3;
   const P = []; for (let i = 0; i < N; i++) P.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 1, g: 1, r: 0, vr: 0 });
   let next = 0, acc = 0;
@@ -796,7 +799,7 @@ function animate(dt) {
   H.spot.intensity = 650 * (0.1 + 0.9 * night);   // (by day a searchlight barely shows on sunlit ground)
   const len = _l.distanceTo(H.spot.target.position) * 1.05, rad = len * Math.tan(H.spot.angle) * 0.85;
   H.beam.position.copy(_l); H.beam.lookAt(H.spot.target.position); H.beam.scale.set(rad, rad, len);
-  H.beam.material.uniforms.uK.value = 0.14 * night + 0.02;
+  H.beam.material.uniforms.uK.value = 0.07 * night + 0.004; H.beam.material.uniforms.uT.value = t;   // [gfx] (a, not a², now: see the beam shader)
   H.spotGlow.material.opacity = 0.3 + 0.7 * night;
   // the warm cabin light falls out of the open door (helps you find it in the dark)
   g.localToWorld(_q.set(1.2, 2.0, 0.25)); H.lamp.position.copy(_q); H.lamp.intensity = 8 * S.door * (0.3 + 0.7 * night);
@@ -1297,7 +1300,7 @@ function animateOther(dt) {
     // landing light: from the left wing root, ahead and down
     g.localToWorld(_l.set(1.2, 2.12, 1.25)); g.localToWorld(_t.set(0, 0, 60)); _t.y = ground(_t.x, _t.z);
     H.spot.position.copy(_l); H.spot.target.position.lerp(_t, 1 - Math.exp(-dt * 5)); H.spot.intensity = 380 * (0.3 + 0.7 * night);
-    H.beam.visible = night > 0.3; if (H.beam.visible) { const len = _l.distanceTo(H.spot.target.position), rad = len * Math.tan(H.spot.angle) * 0.85; H.beam.position.copy(_l); H.beam.lookAt(H.spot.target.position); H.beam.scale.set(rad, rad, len); H.beam.material.uniforms.uK.value = 0.08 * night; }
+    H.beam.visible = night > 0.3; if (H.beam.visible) { const len = _l.distanceTo(H.spot.target.position), rad = len * Math.tan(H.spot.angle) * 0.85; H.beam.position.copy(_l); H.beam.lookAt(H.spot.target.position); H.beam.scale.set(rad, rad, len); H.beam.material.uniforms.uK.value = 0.045 * night; H.beam.material.uniforms.uT.value = S.T; }   // [gfx]
     H.spotGlow.material.opacity = 0;
     g.localToWorld(_q.set(0.9, 1.4, 0.7)); H.lamp.position.copy(_q); H.lamp.intensity = 4 * S.door * (0.3 + 0.7 * night);
     // desert dust: the prop blast on the ground and the wheels on the roll
@@ -1314,7 +1317,7 @@ function animateOther(dt) {
     if (S.st === 'landed' || S.st === 'descend') { const a = Math.sin(t * 0.5) * 0.6; _t.set(C.lz.x - Math.sin(C.lz.yaw + a) * 10, S.gy + 0.4, C.lz.z - Math.cos(C.lz.yaw + a) * 10); }
     else g.localToWorld(_t.set(Math.sin(t * 0.4) * 14, -1.8, 30));
     H.spot.position.copy(_l); H.spot.target.position.lerp(_t, 1 - Math.exp(-dt * 2.5)); H.spot.intensity = 420 * (0.25 + 0.75 * night);
-    H.beam.visible = night > 0.3; if (H.beam.visible) { const len = _l.distanceTo(H.spot.target.position), rad = len * Math.tan(H.spot.angle) * 0.85; H.beam.position.copy(_l); H.beam.lookAt(H.spot.target.position); H.beam.scale.set(rad, rad, len); H.beam.material.uniforms.uK.value = 0.1 * night; }
+    H.beam.visible = night > 0.3; if (H.beam.visible) { const len = _l.distanceTo(H.spot.target.position), rad = len * Math.tan(H.spot.angle) * 0.85; H.beam.position.copy(_l); H.beam.lookAt(H.spot.target.position); H.beam.scale.set(rad, rad, len); H.beam.material.uniforms.uK.value = 0.055 * night; H.beam.material.uniforms.uT.value = S.T; }   // [gfx]
     H.spotGlow.material.opacity = 0;
     g.localToWorld(_q.set(0, 1.5, -0.6)); H.lamp.position.copy(_q); H.lamp.intensity = 3 * (0.3 + 0.7 * night);
     // the wake: spray at the stern while it moves

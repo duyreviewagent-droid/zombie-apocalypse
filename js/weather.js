@@ -226,6 +226,212 @@ const CFS = `
     if (a < 0.003) discard;
     gl_FragColor = vec4(col, a);
   }`;
+// [gfx] ================================================================ the sky, finished off
+// A second dome over world.js's sky (same sunDir / zen / hor / sunCol / night / cloud uniforms, shared by reference),
+// drawn as a transparent pass at the far plane so it only ever touches sky pixels (one draw, no overdraw on the town).
+// It adds what the base sky lacks: a deep blue zenith on clear days, the twilight colours (a gold-orange horizon on the
+// sun's side, the pink "belt of Venus" over the blue earth shadow opposite, a violet zenith), a wide sunlit haze round
+// the sun, a layer of sun-lit volumetric-looking cumulus (bright tops, grey bellies, silver edges toward the sun, pink
+// undersides at sunset, moonlit rims at night, a dark moving rain deck, lit from inside by lightning), crisp coloured
+// twinkling stars + the Milky Way between the clouds, and a moon halo. Premultiplied output: rgb is added over the sky.
+const SKY2_VS = `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
+const SKY2_FS = `
+  uniform vec3 sunDir, zen, hor, sunCol, moonDir, boltDir, fogCol; uniform float night, cloud, time, rain, sunny, boltK; varying vec3 vDir;
+  float h2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+  float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+  float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
+  float fbm(vec2 p, int o){ float s = 0.0, a = 0.5; for (int i = 0; i < OCT; i++){ if (i >= o) break; s += a * vn(p); p = p * 2.07 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+  float lum(vec3 c){ return dot(c, vec3(0.3, 0.59, 0.11)); }
+  void over(inout vec4 acc, vec3 c, float a){ acc.rgb = c * a + acc.rgb * (1.0 - a); acc.a = a + acc.a * (1.0 - a); }
+  void main(){
+    vec3 d = normalize(vDir);
+    if (d.y < -0.08) discard;
+    float up = max(d.y, 0.0), day = 1.0 - night, s = max(dot(d, sunDir), 0.0);
+    float clear = 1.0 - smoothstep(0.3, 0.95, cloud);
+    float sunUp = smoothstep(-0.06, 0.06, sunDir.y);
+    // twilight: the sun within ~15 degrees of the horizon, either side
+    float tw = (1.0 - smoothstep(0.05, 0.32, sunDir.y)) * smoothstep(-0.22, -0.03, sunDir.y) * (1.0 - min(rain * 1.5, 1.0));
+    vec2 hx = normalize(d.xz + 1e-5), sx = normalize(sunDir.xz + 1e-5);
+    float side = clamp(dot(hx, sx) * 0.5 + 0.5, 0.0, 1.0);   // [gfx-i] >1 made pow(1-side) NaN: a dotted line up the sky                          // 1: the sun's side of the sky, 0: opposite
+    vec4 acc = vec4(0.0);
+    // ---- the clear sky: deep blue overhead, the white haze kept to the horizon
+    vec3 deep = zen * vec3(0.62, 0.86, 1.22) * (1.0 + sunny * 0.15);
+    over(acc, deep, clear * day * (1.0 - rain) * (1.0 - tw * 0.7) * smoothstep(0.04, 0.75, up) * (0.42 + sunny * 0.25));
+    // ---- twilight colours
+    vec3 warm = sunCol * vec3(1.15, 0.72, 0.42);
+    over(acc, mix(vec3(0.12, 0.10, 0.26), vec3(0.30, 0.20, 0.42), side) * (0.6 + day * 0.6), tw * smoothstep(0.15, 0.9, up) * 0.45);   // violet zenith
+    acc.rgb += warm * tw * exp(-up * 7.0) * pow(side, 3.0) * (0.85 + clear * 0.6);                                     // the glowing horizon under the sun
+    acc.rgb += warm * tw * exp(-up * 2.2) * pow(side, 6.0) * 0.25;
+    float belt = smoothstep(0.02, 0.07, up) * (1.0 - smoothstep(0.12, 0.3, up)) * pow(1.0 - side, 1.5);
+    over(acc, vec3(0.95, 0.5, 0.55) * (0.55 + 0.45 * day), tw * belt * 0.38 * clear);                                        // belt of Venus
+    over(acc, vec3(0.22, 0.27, 0.42) * (0.5 + 0.5 * day), tw * (1.0 - smoothstep(0.0, 0.05, up)) * pow(1.0 - side, 1.5) * 0.4 * clear);   // the earth's shadow
+    // ---- the air lit round the sun (wide, soft: the haze a low sun shines through)
+    acc.rgb += sunCol * (pow(s, 5.0) * 0.16 + pow(s, 32.0) * 0.32 + pow(s, 400.0) * 0.9) * day * sunUp * (1.0 - cloud * 0.45) * (1.0 - min(rain * 1.6, 1.0)) * (1.0 + tw * 0.8);
+    // ---- night sky: stars (coloured, crisp, twinkling) and the Milky Way
+    float starK = night * smoothstep(0.02, 0.2, d.y) * (1.0 - smoothstep(0.75, 1.05, cloud));
+    vec3 stars = vec3(0.0);
+    if (starK > 0.01) {
+      vec3 q = d * STARRES; vec3 c = floor(q); float hs = h3(c);
+      vec3 o = vec3(h3(c + 7.1), h3(c + 13.7), h3(c + 3.3)) * 0.6 + 0.2;
+      float r = length(fract(q) - o);
+      float sz = 0.15 + 0.17 * pow(fract(hs * 41.0), 3.0);
+      float st = step(0.968, hs) * smoothstep(sz, sz * 0.2, r);
+      float tw2 = 0.65 + 0.35 * sin(time * (2.0 + hs * 5.0) + hs * 80.0);
+      vec3 sc = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.65), fract(hs * 17.0));
+      stars = sc * st * tw2 * (0.6 + 1.6 * pow(fract(hs * 97.0), 3.0));
+      vec3 gp = normalize(vec3(0.35, 0.55, -0.76));                   // the galactic plane's pole
+      float g = dot(d, gp), band = exp(-g * g * 22.0);
+      float mw = band * (0.55 + 0.45 * fbm(vec2(atan(d.x, d.z) * 3.0, g * 9.0), 3)) * smoothstep(0.42, 0.72, fbm(d.xz * 9.0 / (d.y + 0.4), 3));
+      stars += vec3(0.55, 0.6, 0.8) * mw * 0.11 + vec3(0.7, 0.75, 0.95) * band * 0.025;
+      stars *= starK;
+    }
+    // ---- the moon's halo (a soft aura and the faint 22 degree ring on a hazy night)
+    float mc = max(dot(d, moonDir), 0.0), mang = acos(min(mc, 1.0));
+    vec3 moonGlow = vec3(0.6, 0.7, 0.95) * (exp(-mang * 30.0) * 0.18 + exp(-pow((mang - 0.384) / 0.022, 2.0)) * 0.035 * (0.3 + cloud)) * night * smoothstep(-0.02, 0.05, d.y);
+    // ---- clouds
+    float cd = 0.0; vec3 cc = vec3(0.0);
+    if (d.y > -0.01) {
+      vec2 q = d.xz / (up + 0.09) * 0.42;
+      vec2 wnd = vec2(time * 0.010, time * 0.004) * (1.0 + rain * 2.5);
+      q += mod(wnd, 256.0);
+      #if WARP
+      q += (vec2(vn(q * 0.6), vn(q * 0.6 + 5.2)) - 0.5) * 1.1;
+      #endif
+      float n = fbm(q, OCT);
+      float cov = mix(0.585, 0.42, cloud) - rain * 0.1 + night * (1.0 - rain) * 0.07;
+      cd = smoothstep(cov, cov + 0.1 + cloud * 0.16, n) * smoothstep(-0.01, 0.12, d.y);
+      float thick = smoothstep(cov + 0.04, cov + 0.3, n);
+      // light: is there more cloud a step toward the sun (in the layer's own plane)? then this bit is in shade
+      vec2 toS = sunDir.xz / (abs(sunDir.y) + 0.25);
+      float n2 = fbm(q + normalize(toS + 1e-4) * 0.16, OCT - 1);
+      float lit = clamp(0.62 + (n - n2) * 6.0, 0.0, 1.0) * (1.0 - thick * 0.45);
+      float sunL = day * sunUp * (1.0 - rain * 0.7);
+      vec3 amb = mix(hor, zen, 0.45) * mix(0.9, 0.4, rain) * (0.7 + 0.25 * clear);
+      vec3 sunT = mix(vec3(1.0), sunCol, 0.55 + tw * 0.45) * (1.25 + sunny * 0.25);
+      cc = amb * (0.78 - thick * 0.4) + sunT * lit * sunL * (1.0 - thick * 0.35);
+      cc += sunCol * pow(s, 10.0) * (1.0 - thick) * 2.2 * sunL;                            // silver linings toward the sun
+      cc += warm * tw * (1.0 - lit) * 0.7 * smoothstep(0.0, 0.25, 1.0 - up);              // sunset: the bellies glow pink-orange
+      cc = mix(cc, cc * vec3(0.32, 0.34, 0.4), rain * thick);                              // rain: heavy, dark undersides
+      // at night: almost black, the edges near the moon picking up its light
+      cc = mix(cc, vec3(0.045, 0.05, 0.07) * (0.6 + 0.4 * (1.0 - thick)) + vec3(0.55, 0.62, 0.8) * (pow(mc, 12.0) * 0.35 + pow(mc, 3.0) * 0.06) * (1.0 - thick * 0.7), night);
+      // lightning: the deck lights up from inside, brightest round the bolt
+      cc += vec3(0.75, 0.8, 1.0) * boltK * (0.25 + 2.2 * pow(max(dot(d, boltDir), 0.0), 5.0)) * (0.35 + thick);
+      // far off they melt into the horizon haze (the fog colour where the town meets the sky)
+      float far = 1.0 - smoothstep(0.0, 0.22, up);
+      cc = mix(cc, mix(hor, fogCol, 0.5), far * 0.75);
+      cd *= 1.0 - smoothstep(0.035, 0.0, mang) * 0.55 * (1.0 - thick);                     // thin cloud lets the moon through
+    }
+    acc.rgb += (stars + moonGlow) * (1.0 - cd) * (1.0 - acc.a * 0.5);
+    over(acc, cc, cd * mix(0.9, 1.0, rain));
+    // lightning without a visible bolt (behind the deck): the whole sky flickers
+    acc.rgb += vec3(0.5, 0.55, 0.7) * boltK * 0.12 * (1.0 - cd);
+    gl_FragColor = acc;
+  }`;
+// [gfx] the atmosphere post pass (desktop / Mac only: it needs the scene depth). One full-screen pass + a quarter-size
+// god-ray pass: (1) distance haze recoloured to the sky behind it (warm and bright toward the sun, the sky's own
+// horizon colour elsewhere: no grey band where the town meets the sky), (2) a ground mist that pools low (dawn, night,
+// rain), (3) light shafts from the bright sky round the sun, blocked by roofs, trees and clouds, (4) in rain, a wet
+// sheen: the ground picks up the sky at grazing angles.
+const RAYS_FS = `
+  uniform sampler2D tDepth, tCol; uniform vec2 sunUV; uniform float aspect; varying vec2 vUv;
+  void main(){
+    vec2 dl = sunUV - vUv; vec2 st = dl / 24.0;
+    float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);   // a per-pixel jitter: no steps in the shafts
+    vec2 uv = vUv + st * j; float acc = 0.0, w = 1.0;
+    for (int i = 0; i < 24; i++) {
+      uv += st;
+      vec2 cu = clamp(uv, 0.001, 0.999);
+      float sky = step(0.99999, texture2D(tDepth, cu).x);
+      vec3 c = texture2D(tCol, cu).rgb; float L = dot(c, vec3(0.3, 0.59, 0.11)); L = (L == L) ? min(L, 4.0) : 0.0;   // [gfx-i] a NaN sky pixel must not streak
+      float near = exp(-length((cu - sunUV) * vec2(aspect, 1.0)) * 7.0);   // only the sky right round the sun shines through
+      acc += sky * near * clamp(L - 0.9, 0.0, 3.0) * w; w *= 0.94;
+    }
+    gl_FragColor = vec4(acc / 24.0, 0.0, 0.0, 1.0);
+  }`;
+const ATMO_FS = `
+  #include <packing>
+  uniform sampler2D tDiffuse, tDepth, tRays; uniform mat4 projInv, camWorld; uniform vec2 rTexel;
+  uniform vec3 camPos, sunDir, sunCol, fogCol, horCol, mistCol; uniform float fogD, rayK, mistK, mistH, gY, glowK, wetK2, lowSun;
+  varying vec2 vUv;
+  void main(){
+    vec4 c = texture2D(tDiffuse, vUv);
+    float dz = texture2D(tDepth, vUv).x;
+    vec4 vp = projInv * vec4(vUv * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0); vp /= vp.w;
+    vec3 wp = (camWorld * vec4(vp.xyz, 1.0)).xyz, rd = wp - camPos;
+    float dist = length(rd); vec3 dir = rd / max(dist, 1e-4);
+    if (dz < 0.99999) {
+      float s = max(dot(dir, sunDir), 0.0);
+      // the fog the materials already mixed in (FogExp2) gets the colour of the sky behind it
+      float fogF = 1.0 - exp(-fogD * fogD * dist * dist);
+      vec3 hc = horCol + sunCol * glowK * (pow(s, 2.5) * (0.1 + lowSun * 0.35) + pow(s, 7.0) * 0.2 + pow(s, 40.0) * 0.25);
+      c.rgb += (hc - fogCol) * fogF * 0.7;
+      // ground mist: the density falls off with height above the ground (integrated along the ray)
+      float h0 = max(camPos.y - gY, 0.0), h1 = max(wp.y - gY, 0.0), dh = h1 - h0;
+      float e0 = exp(-h0 / mistH), e1 = exp(-h1 / mistH);
+      float od = mistK * dist * (abs(dh) > 0.01 ? (e0 - e1) * mistH / dh : e0);
+      float mist = (1.0 - exp(-od)) * smoothstep(1.5, 8.0, dist);
+      c.rgb = mix(c.rgb, mistCol + sunCol * glowK * pow(s, 4.0) * 0.25, clamp(mist, 0.0, 0.7));
+      // rain: wet ground catches the sky at grazing angles (fades out near you and far off)
+      float g = step(wp.y, gY + 0.25) * smoothstep(2.0, 6.0, dist) * (1.0 - smoothstep(40.0, 80.0, dist));
+      float fr = pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
+      c.rgb += hc * fr * g * wetK2 * 0.3;
+    }
+    vec2 rt = rTexel;   // (a small blur over the quarter-size shafts)
+    float ry = texture2D(tRays, vUv + rt).r + texture2D(tRays, vUv - rt).r + texture2D(tRays, vUv + vec2(rt.x, -rt.y)).r + texture2D(tRays, vUv + vec2(-rt.x, rt.y)).r;
+    float air = dz < 0.99999 ? mix(0.15, 1.0, smoothstep(3.0, 45.0, dist)) : 1.0;   // shafts hang in the air: little of it between you and things close by
+    c.rgb += sunCol * ry * 0.25 * rayK * air;
+    gl_FragColor = c;
+  }`;
+class AtmoPass extends ShaderPass {
+  constructor() {
+    super({
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tRays: { value: null }, projInv: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() },
+        camPos: { value: new THREE.Vector3() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, fogCol: { value: new THREE.Color() }, horCol: { value: new THREE.Color() }, mistCol: { value: new THREE.Color() },
+        fogD: { value: 0 }, rayK: { value: 0 }, rTexel: { value: new THREE.Vector2() }, mistK: { value: 0 }, mistH: { value: 2.5 }, gY: { value: 0 }, glowK: { value: 0 }, wetK2: { value: 0 }, lowSun: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: ATMO_FS,
+    });
+    this.material.depthTest = this.material.depthWrite = false;
+    this.rmat = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: null }, tCol: { value: null }, sunUV: { value: new THREE.Vector2() }, aspect: { value: 1 } }, depthTest: false, depthWrite: false,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`, fragmentShader: RAYS_FS });
+    this.rq = new FullScreenQuad(this.rmat);
+    this.black = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.black.needsUpdate = true;
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const comp = this.comp, srt = comp && comp.sceneRT, depth = (srt && srt.depthTexture) || readBuffer.depthTexture || null;
+    const U = this.uniforms, w = readBuffer.width, h = readBuffer.height;
+    if (!this.cq) {
+      this.cmat = new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }' });
+      this.cq = new FullScreenQuad(this.cmat);
+    }
+    if (!depth) {   // (no depth this frame: pass the picture through untouched)
+      this.cmat.uniforms.t.value = readBuffer.texture; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.cq.render(renderer); return;
+    }
+    U.tDepth.value = depth; U.tDiffuse.value = readBuffer.texture;
+    // the light shafts, at a quarter of the size (they're soft anyway)
+    if (U.rayK.value > 0.001) {
+      const rw = Math.max(1, w >> 2), rh = Math.max(1, h >> 2);
+      if (!this.rrt) this.rrt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: false });
+      else if (this.rrt.width !== rw || this.rrt.height !== rh) this.rrt.setSize(rw, rh);
+      this.rmat.uniforms.tDepth.value = depth; this.rmat.uniforms.tCol.value = readBuffer.texture; this.rmat.uniforms.aspect.value = w / Math.max(1, h);
+      renderer.setRenderTarget(this.rrt); this.rq.render(renderer);
+      U.tRays.value = this.rrt.texture; U.rTexel.value.set(1.5 / rw, 1.5 / rh);
+    } else U.tRays.value = this.black;
+    this.fsQuad.material = this.material;
+    // never draw into the target whose depth we're reading (a WebGL feedback loop): go through a private target then
+    const loop = !this.renderToScreen && writeBuffer.depthTexture && writeBuffer.depthTexture === depth;
+    if (loop) {
+      if (!this.priv) this.priv = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+      else if (this.priv.width !== w || this.priv.height !== h) this.priv.setSize(w, h);
+      renderer.setRenderTarget(this.priv); this.fsQuad.render(renderer);
+      this.cmat.uniforms.t.value = this.priv.texture;
+      renderer.setRenderTarget(writeBuffer); this.cq.render(renderer);
+    } else { renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.fsQuad.render(renderer); }
+  }
+  dispose() { super.dispose(); for (const o of [this.priv, this.rrt, this.cmat, this.rmat, this.cq, this.rq, this.black]) o && o.dispose(); }
+}
 const quadGeo = (inst, attrName, arr, extraKind = false) => {
   const g = new THREE.InstancedBufferGeometry();
   const P = extraKind
@@ -340,8 +546,23 @@ export function makeRain(scene, N = 9000) {
     boltGeo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
     boltGeo.setIndex(I);
     boltMat.color.setRGB(1.6, 1.65, 2.0);
+    sky2U.boltDir.value.set(cx - cam.x, top * 0.5, cz - cam.z).normalize();   // [gfx] the cloud deck lights up round it
     boltT = 0;
   }
+  // ---- [gfx] the sky overlay (all devices; phones: fewer cloud octaves, no domain warp, coarser stars)
+  const sky2U = {
+    sunDir: { value: new THREE.Vector3(0, 1, 0) }, zen: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, moonDir: { value: new THREE.Vector3(0, 1, 0) },
+    night: { value: 0 }, cloud: { value: 0.6 }, time: { value: 0 }, rain: { value: 0 }, sunny: { value: 0 }, boltK: { value: 0 }, boltDir: { value: new THREE.Vector3(0, 1, 0) }, fogCol: { value: new THREE.Color() },
+  };
+  const sky2 = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
+    uniforms: sky2U, vertexShader: SKY2_VS, fragmentShader: SKY2_FS, side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: true, fog: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    defines: { OCT: LOW > 1 ? 3 : LOW ? 4 : 5, WARP: LOW ? 0 : 1, STARRES: LOW ? '130.0' : '160.0' },
+  }));
+  sky2.renderOrder = -9; sky2.frustumCulled = false; sky2.name = 'sky2'; scene.add(sky2);
+  let baseDome = null, atmo = null, atmoComp = null, fogMine = null;
+  const fogHor = new THREE.Color(), sunScr = new THREE.Vector3(), camFwd = new THREE.Vector3();
+  const findDome = () => { baseDome = null; for (const o of scene.children) if (o !== sky2 && o.material && o.material.uniforms && o.material.uniforms.zen && o.material.uniforms.sunDir) { baseDome = o; break; } };
   const amb = ambientLife(scene, LOW);   // [fix100] birds, butterflies, fireflies, dust devils, blowing newspaper
   // ---- heat haze pass (put into the composer once, right after the scene render)
   let haze = null, hazeComposer = null;
@@ -352,6 +573,8 @@ export function makeRain(scene, N = 9000) {
     mesh, splashes, sand, wetK, gust, curtain, bolt, get amb() { return amb; },   // [fix100] amb: ambient life
     strike(close = 0.5, dist = 0) { const za = ZA(); if (za && za.camera) makeBolt(za.camera.position, close, true, dist); },   // test hook (boltHold: keep it on screen)
     gustNow: 0,
+    noAtmo: typeof location !== 'undefined' && /[?&]noatmo/.test(location.search), noSky2: typeof location !== 'undefined' && /[?&]nosky2/.test(location.search),   // [gfx] A/B switches
+    get sky2() { return sky2; }, get atmo() { return atmo; },   // [gfx]
     // the desert sandstorm: one a day at a random hour (force: start one now, for tests / the story)
     storm: { k: 0, day: -1, start: -1, end: -1, on: false },
     onSandstorm: null,
@@ -445,6 +668,65 @@ export function makeRain(scene, N = 9000) {
         hk = smooth(10.5, 11.5, h) * (1 - smooth(15.5, 16.5, h)) * (1 - sk) * (1 - (G.insideK || 0) * 0.8);
       }
       R.storm.k = sk;
+      // [gfx] the sky overlay follows the base sky's uniforms; the fog takes on the colour of the horizon it melts into
+      if (!baseDome || baseDome.parent !== scene) findDome();
+      sky2.visible = !!baseDome && !R.noSky2;
+      const camO = za && za.camera, insideK = (G && G.insideK) || 0;
+      if (baseDome) {
+        const b = baseDome.material.uniforms;
+        sky2U.sunDir.value.copy(b.sunDir.value); sky2U.moonDir.value.copy(b.moonDir.value); sky2U.zen.value.copy(b.zen.value); sky2U.hor.value.copy(b.hor.value); sky2U.sunCol.value.copy(b.sunCol.value);
+        sky2U.night.value = b.night.value; sky2U.cloud.value = b.cloud.value; sky2U.time.value = t % 7200; sky2U.rain.value = k; sky2U.sunny.value = Math.min(1, (W && W.sunny) || 0) * (1 - k);
+        sky2U.boltK.value = bolt.visible ? boltMat.opacity : 0;
+        sky2.position.copy(camO ? camO.position : cam);
+        if (scene.fog && !R.noSky2 && !(fogMine && scene.fog.color.equals(fogMine))) {   // (only when world.setTime re-based it this frame: never compounds)
+          const sd = b.sunDir.value, tw = (1 - smooth(0.05, 0.32, sd.y)) * smooth(-0.22, -0.03, sd.y);
+          fogHor.copy(b.hor.value).lerp(b.sunCol.value, tw * 0.25);
+          scene.fog.color.lerp(fogHor, (0.3 + tw * 0.25) * (1 - b.night.value * 0.4) * (1 - sk) * (1 - Math.min(1, k * 1.5)));   // (rain: the fog stays rain-grey)
+        }
+        sky2U.fogCol.value.copy(scene.fog ? scene.fog.color : b.hor.value);
+      }
+      // [gfx] the atmosphere pass (Mac / desktop only: phones have no scene depth to read)
+      const comp2 = za && za.composer;
+      if (comp2 && !LOW && baseDome && camO && !R.noAtmo) {
+        if (atmoComp !== comp2) {
+          atmoComp = comp2; atmo = null;
+          try {
+            if (comp2.renderTarget1 && comp2.renderTarget1.depthTexture) {
+              atmo = new AtmoPass(); atmo.comp = comp2;
+              const bi = comp2.passes.findIndex(p => p.constructor && p.constructor.name === 'UnrealBloomPass');
+              const oi = comp2.passes.findIndex(p => p.constructor && p.constructor.name === 'OutputPass');
+              comp2.insertPass(atmo, bi >= 0 ? bi : oi >= 0 ? oi : comp2.passes.length);   // before the bloom: the shafts and the sun haze glow too
+            }
+          } catch (e) { atmo = null; R.atmoErr = String(e); }
+        }
+        if (atmo) {
+          const U = atmo.uniforms, b = baseDome.material.uniforms, sd = b.sunDir.value, nt = b.night.value, cl = b.cloud.value;
+          const sunUp = smooth(-0.06, 0.06, sd.y), glow = (1 - nt) * sunUp * (1 - cl * 0.45) * (1 - Math.min(1, k * 1.6)) * (1 - sk);   // (rain: the sun is gone behind the deck)
+          U.projInv.value.copy(camO.projectionMatrixInverse); U.camWorld.value.copy(camO.matrixWorld); U.camPos.value.setFromMatrixPosition(camO.matrixWorld);
+          U.sunDir.value.copy(sd); U.sunCol.value.copy(b.sunCol.value); U.horCol.value.copy(b.hor.value);
+          U.fogCol.value.copy(scene.fog ? scene.fog.color : b.hor.value); U.fogD.value = scene.fog ? scene.fog.density : 0;
+          U.glowK.value = glow; U.lowSun.value = 1 - smooth(0, 0.55, sd.y);
+          // ground mist: thick at dawn, some at night, in rain; a wisp by day; none indoors or in the desert's dry air
+          const hr = G ? G.hour : 12, dawn = smooth(4.5, 6, hr) * (1 - smooth(7.5, 9.5, hr));
+          const desertK = W && W.presetName === 'desert' ? 0.35 : 1;
+          U.mistK.value = (0.004 + dawn * 0.022 + nt * 0.012 + k * 0.006) * desertK * (1 - insideK) * (1 - sk);
+          U.mistH.value = 1.8 + k * 1.5 + dawn;
+          U.mistCol.value.copy(U.fogCol.value).lerp(b.hor.value, 0.3).multiplyScalar((1 + (1 - nt) * 0.08) * (1 - k * 0.4));
+          try { U.gY.value = W && W.groundY ? W.groundY(U.camPos.value.x, U.camPos.value.z) || 0 : 0; } catch (e) { U.gY.value = 0; }
+          U.wetK2.value = k * (1 - insideK);
+          // the light shafts: only when you're looking toward a sun that's up
+          camO.getWorldDirection(camFwd);
+          const facing = smooth(0.0, 0.35, camFwd.dot(sd));
+          let rk = 0;
+          if (facing > 0 && glow > 0.01) {
+            sunScr.copy(U.camPos.value).addScaledVector(sd, 1000).project(camO);
+            atmo.rmat.uniforms.sunUV.value.set(sunScr.x * 0.5 + 0.5, sunScr.y * 0.5 + 0.5);
+            rk = facing * glow * (1 - smooth(1.0, 1.9, Math.max(Math.abs(sunScr.x), Math.abs(sunScr.y)))) * (1 - insideK * 0.6) * (1 + U.lowSun.value * 0.8);
+          }
+          U.rayK.value = rk * 0.5;
+          atmo.enabled = true;
+        }
+      } else if (atmo && (R.noAtmo || LOW)) atmo.enabled = false;
       if (scene.fog) {
         // world.setTime re-bases the fog each frame; if it didn't this frame, start from the last base so it can't compound
         if (scene.fog.density !== fogSet) fogBase = scene.fog.density;
@@ -455,6 +737,7 @@ export function makeRain(scene, N = 9000) {
           fogSet = scene.fog.density;
         } else { scene.fog.density = fogBase; fogSet = -1; }
       }
+      if (scene.fog) (fogMine || (fogMine = new THREE.Color())).copy(scene.fog.color);   // [gfx] (what we left it at: see the fog sync above)
       sand.visible = sk > 0.01;
       if (sand.visible) {
         uni.time.value = t; uni.cam.value.copy(cam);

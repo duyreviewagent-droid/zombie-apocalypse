@@ -642,3 +642,75 @@ export function dzAudit(depth = 0.6) {
   }
   return hits;
 }
+
+// ---------------------------------------------------------------- [gfx] WET GROUND: puddles, mud pools, oil / grime stains
+// Flat decals laid on the ground: a soft-edged puddle whose middle is near-mirror (roughness map: ~0.04 in the water,
+// a damp darker rim round it), so it picks up the sky (scene.environment) by day and the floodlights / lamps at night.
+// All of one kind share one material + one plane geometry and merge (K.xadd): a few draw calls per map in all.
+//   const WG = wetGround(K);  WG.puddle(x, z, sx, sz, yaw, y, 'water'|'mud');  WG.stain(x, z, s, yaw, y, 'oil'|'grime')
+// Phones get the same decals (they're cheap: no extra lights, no normal maps), but at 128² textures.
+const WG_CACHE = new WeakMap();   // [gfx]
+export const gfxOff = () => typeof location !== 'undefined' && /[?&]nomapgfx\b/.test(location.search);   // [gfx] (tests: before / after shots)
+export function wetGround(K) {   // [gfx]
+  if (WG_CACHE.has(K.MAT)) return WG_CACHE.get(K.MAT);
+  if (gfxOff()) { const no = { mats: {}, puddle() {}, stain() {}, off: true }; WG_CACHE.set(K.MAT, no); return no; }
+  const low = !!(K.TX && K.TX.isLow && K.TX.isLow()), N = low ? 128 : 256;
+  const canvas = (fn, srgb = true) => { const c = document.createElement('canvas'); c.width = c.height = N; fn(c.getContext('2d'), N, N); const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  // a blob: a few overlapping soft ellipses (the same seed paints the colour, alpha and roughness, so they line up)
+  const blobs = (seed, n) => { const r = rng(seed), o = []; for (let i = 0; i < n; i++) { const t = i / (n - 1) - 0.5, x = 0.5 + t * 0.62 + (r() - 0.5) * 0.08, y = 0.5 + Math.sin(t * 3.2) * 0.1 + (r() - 0.5) * 0.12, mid = 1 - Math.abs(t) * 1.3; o.push([x, y, (0.07 + r() * 0.07) * (0.6 + mid * 0.7), 0.55 + r() * 0.5, r() * 3]); } return o; };   // a chain of soft lobes along a bent line: a puddle in a rut, not a cartoon blob
+  const paintBlobs = (g, w, h, B, inner, outer, scale = 1, edge = 0.55) => {
+    for (const [x, y, rad, asp, rot] of B) { g.save(); g.translate(x * w, y * h); g.rotate(rot); g.scale(1, asp);
+      const R = rad * w * scale, gr = g.createRadialGradient(0, 0, 0, 0, 0, R); gr.addColorStop(0, inner); gr.addColorStop(edge, inner); gr.addColorStop(1, outer);
+      g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill(); g.restore(); }
+  };
+  const B = blobs(4242, 13);
+  // colour + alpha: the damp rim (wider, fainter) under the water (darker, fuller)
+  const puddleMap = (rim, core) => canvas((g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    paintBlobs(g, w, h, B, rim, 'rgba(0,0,0,0)', 1.45, 0.4);
+    paintBlobs(g, w, h, B, core, core.replace(/[\d.]+\)$/, '0)'), 1.0, 0.86);
+    const r = rng(7); for (let i = 0; i < N * 3; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.12})`; g.fillRect(r() * w, r() * h, 1, 1); }   // grit
+  });
+  // roughness (green): dry-ish rim 0.55 → wet 0.2 → the water 0.03
+  const puddleRough = canvas((g, w, h) => {
+    g.fillStyle = 'rgb(0,250,0)'; g.fillRect(0, 0, w, h);
+    paintBlobs(g, w, h, B, 'rgba(0,215,0,1)', 'rgba(0,250,0,0)', 1.4, 0.4);   // damp: still matte-ish (no glinting halo under a lamp)
+    paintBlobs(g, w, h, B, 'rgba(0,10,0,1)', 'rgba(0,10,0,0)', 0.98, 0.9);    // the water: a sharp edge, mirror inside
+  }, false);
+  const mk = (map, col, env = 1.7) => { const m = new THREE.MeshStandardMaterial({ map, color: col, roughness: 1, roughnessMap: puddleRough, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: env, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); m.userData.noDetail = true; return m; };
+  const water = mk(puddleMap('rgba(40,40,40,0.4)', 'rgba(70,72,74,0.92)'), 0xffffff, 3.2);
+  const mud = mk(puddleMap('rgba(52,38,24,0.5)', 'rgba(74,58,38,0.94)'), 0xffffff, 2.6);
+  // stains: oil (a dark, slightly glossy rainbow-less blot) and grime (matte soot / dirt)
+  const SB = blobs(99, 9);
+  const stainMap = (core) => canvas((g, w, h) => { g.clearRect(0, 0, w, h); paintBlobs(g, w, h, SB, core, core.replace(/[\d.]+\)$/, '0)'), 1.1); const r = rng(3); for (let i = 0; i < N * 2; i++) { g.fillStyle = core.replace(/[\d.]+\)$/, (r() * 0.5).toFixed(2) + ')'); g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); } });
+  const oil = new THREE.MeshStandardMaterial({ map: stainMap('rgba(12,12,14,0.7)'), roughness: 0.35, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const grime = new THREE.MeshStandardMaterial({ map: stainMap('rgba(30,26,20,0.5)'), roughness: 1, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  oil.userData.noDetail = grime.userData.noDetail = true;
+  const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const gy = (x, z) => (K.W && K.W.terrainH ? K.W.terrainH(x, z) : 0);
+  const WG = {
+    mats: { water, mud, oil, grime },
+    puddle(x, z, sx, sz = sx, yaw = 0, y = null, kind = 'water') { K.xadd(geo, kind === 'mud' ? mud : water, K.mat4(x, (y ?? gy(x, z)) + 0.03, z, yaw, sx, 1, sz), false); },
+    stain(x, z, s, yaw = 0, y = null, kind = 'oil') { K.xadd(geo, kind === 'grime' ? grime : oil, K.mat4(x, (y ?? gy(x, z)) + 0.028, z, yaw, s, 1, s * 0.8), false); },
+  };
+  WG_CACHE.set(K.MAT, WG);
+  return WG;
+}
+
+// [gfx] patch a material's shader with a world-position varying (vGW) and extra GLSL, chained after any patch it has
+export function addWorldShader(mat, key, { pars = '', frag = '', after = '#include <color_fragment>', normal = '', emissive = '', uniforms = {} }) {   // [gfx]
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(mat, sh, r);
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;\n' + pars)
+      .replace(after, after + '\n' + frag);
+    if (normal) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + normal);
+    if (emissive) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + emissive);
+  };
+  mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|gfx-' + key;
+  mat.needsUpdate = true;
+  return mat;
+}

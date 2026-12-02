@@ -629,3 +629,55 @@ const DCELLS = [
 let DD = null;
 export function desertDecor(K) { const D = decor(K); if (!DD || DD.D !== D) DD = { D, DA: D.atlas('desert', DCELLS) }; return DD; }
 void drgb;
+
+// [gfx] THE SAND: wind ripples (shaded and lit: they tilt the normal, so the low sun rakes across them) and, far off on
+// the flat, a heat shimmer — the hot air mirrors the hazy sky in wavering pools that slide about. Chained onto the
+// world's ground shader (one material: the terrain + the endless sheet). Phones: the ripples' colour only, a still mirage.
+export function sandGround(K, gm) {
+  if (typeof location !== 'undefined' && /[?&]nomapgfx\b/.test(location.search)) return;   // (tests: before / after)
+  const low = !!(K.TX && K.TX.isLow && K.TX.isLow()), uT = { value: 0 };
+  const prev = gm.onBeforeCompile, prevKey = gm.customProgramCacheKey ? gm.customProgramCacheKey.bind(gm) : null;
+  gm.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(gm, sh, r);
+    sh.uniforms.uHeat = uT;
+    const hasMask = /float dirtK\b/.test(sh.fragmentShader), hasN = /varying vec3 vWN;/.test(sh.fragmentShader);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vSW; uniform float uHeat; float sRip = 0.0, sK = 0.0, sFade = 0.0, sCos = 0.0;
+      float sh2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      float sn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(sh2(i), sh2(i+vec2(1,0)), f.x), mix(sh2(i+vec2(0,1)), sh2(i+vec2(1,1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 w2 = vSW.xz; float dist = length(cameraPosition - vSW);
+        sK = ${hasMask ? '1.0 - smoothstep(0.15, 0.5, dirtK)' : '1.0'};
+        ${hasN ? 'sK *= smoothstep(0.82, 0.97, vWN.y);' : ''}
+        // ripples ~0.55 m apart, crests bent by two layers of noise, running across the prevailing wind
+        float ph = dot(w2, vec2(0.83, 0.56)) * 11.5 + sn2(w2 * 0.21) * 7.0 + sn2(w2 * 0.9) * 1.2;
+        float aa = clamp(1.0 - fwidth(ph) * 0.35, 0.0, 1.0);
+        sFade = aa * (1.0 - smoothstep(26.0, 70.0, dist)) * sK * (0.55 + 0.45 * sn2(w2 * 0.06));
+        float s = sin(ph); sCos = cos(ph);
+        sRip = s * 0.5 + 0.5; sRip = sRip * sRip;                          // sharp bright crests, wide soft troughs
+        diffuseColor.rgb *= mix(1.0, 0.8 + 0.34 * sRip, sFade);
+        // big wind-blown drifts: paler crests, darker hollows (long wavelengths, no aliasing)
+        float big = sn2(w2 * 0.045 + 3.0) * 0.65 + sn2(w2 * 0.12) * 0.35;
+        diffuseColor.rgb *= mix(1.0, 0.9 + 0.2 * big, sK * 0.8);
+      }`);
+    if (!low) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 tw = vec3(0.83, 0.0, 0.56) * (-sCos * 0.7 * sFade);   // the slope of the ripple, as a world-space tilt
+        normal = normalize(normal + (viewMatrix * vec4(tw, 0.0)).xyz); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef USE_FOG
+      { float dist = length(cameraPosition.xz - vSW.xz), hk = smoothstep(30.0, 95.0, dist) * sK;
+        if (hk > 0.001) {
+          vec2 q = vSW.xz * vec2(0.05, 0.11) + vec2(uHeat * 0.35, uHeat * -0.12);
+          float pool = smoothstep(0.52, 0.78, sn2(q) * 0.7 + sn2(q * 2.7 + uHeat * 0.6) * 0.3);
+          float wav = 0.75 + 0.25 * sin(vSW.x * 0.9 + uHeat * 5.0 + sn2(vSW.xz * 0.3) * 6.0);
+          totalEmissiveRadiance += fogColor * pool * wav * hk * 0.8;
+          diffuseColor.rgb *= 1.0 - pool * hk * 0.45;
+        } }
+      #endif`);
+  };
+  gm.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|gfx-sand' + (low ? 'L' : '');
+  gm.needsUpdate = true;
+  if (!low && K.W && K.W.anims) K.W.anims.push((dt) => { uT.value += Math.min(dt || 0.016, 0.1); });
+}

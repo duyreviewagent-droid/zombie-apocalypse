@@ -80,12 +80,11 @@ function paintNoise(g, N, cols, n, jitter = 0, r = Math.random) {
 // ---- relief: every brick/board/shingle also paints a height field, turned into a tangent-space normal map
 // (Sobel on the height, wrapping at the edges so it tiles; NoColorSpace because it is data, not colour).
 // h: Float32Array (W*H, any range) or a canvas (its luminance is the height). strength: slope gain.
-export function normalFromHeight(h, strength = 2, W = 0, H = 0) {
-  if (!(h instanceof Float32Array)) {   // a canvas: luminance 0..1
-    const cvs = h; W = cvs.width; H = cvs.height;
-    const d = cvs.getContext('2d').getImageData(0, 0, W, H).data; h = new Float32Array(W * H);
-    for (let i = 0; i < W * H; i++) h[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
-  }
+// [gfx] rough (optional, Float32Array W*H): a roughness MULTIPLIER per texel (1 = as the material says, 0.5 = twice as
+// glossy, 1.25 = rougher), stored in the normal map's alpha (a = m * 0.8, so 1.0 -> 204) and read back by relief()'s
+// shader hook — no extra texture to upload or sample. Without it the alpha stays 255 (and is ignored).
+export function normalFromHeight(h, strength = 2, W = 0, H = 0, rough = null) {
+  if (!(h instanceof Float32Array)) { const cvs = h; W = cvs.width; H = cvs.height; h = lumOf(cvs); }   // a canvas: luminance 0..1
   const [c, g] = cv(W, H), img = g.createImageData(W, H), o = img.data, s8 = strength / 8;
   for (let j = 0; j < H; j++) {
     const ru = ((j + H - 1) % H) * W, r0 = j * W, rd = ((j + 1) % H) * W;   // row above / this / below, wrapping so it tiles
@@ -95,42 +94,122 @@ export function normalFromHeight(h, strength = 2, W = 0, H = 0) {
       const dx = (h[ru + ir] + 2 * h[r0 + ir] + h[rd + ir]) - (h[ru + il] + 2 * h[r0 + il] + h[rd + il]);
       const dy = (h[rd + il] + 2 * h[rd + i] + h[rd + ir]) - (h[ru + il] + 2 * h[ru + i] + h[ru + ir]);
       const nx = -dx * s8, ny = dy * s8, l = 127.5 / Math.sqrt(nx * nx + ny * ny + 1);
-      const k = (r0 + i) * 4; o[k] = 127.5 + nx * l; o[k + 1] = 127.5 + ny * l; o[k + 2] = 127.5 + l; o[k + 3] = 255;
+      const k = (r0 + i) * 4; o[k] = 127.5 + nx * l; o[k + 1] = 127.5 + ny * l; o[k + 2] = 127.5 + l; o[k + 3] = rough ? Math.max(80, Math.min(255, rough[r0 + i] * 204)) : 255;   // [gfx] roughness in alpha
     }
   }
   g.putImageData(img, 0, 0);
   const t = tex(c, { srgb: false }); t.colorSpace = THREE.NoColorSpace; return t;
 }
+// [gfx] luminance (0..1) of a canvas, as a height field
+function lumOf(cvs) {
+  const W = cvs.width, H = cvs.height, d = cvs.getContext('2d').getImageData(0, 0, W, H).data, h = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) h[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
+  return h;
+}
+// [gfx] a roughness sketch: a grey canvas (204 = 1.0x) to paint glossy (darker) and rough (lighter) marks into;
+// roughOf() turns it (times an optional per-texel fn) into the multiplier array normalFromHeight stores
+function roughCanvas(W, H = W) { const [c, g] = cv(W, H); g.fillStyle = 'rgb(204,204,204)'; g.fillRect(0, 0, W, H); return [c, g]; }
+function roughOf(rc, fn = null) {
+  const W = rc.width, H = rc.height, d = rc.getContext('2d').getImageData(0, 0, W, H).data, m = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) m[i] = d[i * 4] / 204 * (fn ? fn(i) : 1);
+  return m;
+}
+// [gfx] texture size: desktop gets the big one, phones and tablets are capped (load time, memory, upload)
+const SZ = (n, cap = 512) => isLow() ? Math.min(n, cap) : n;
 // attach a normal map to a colour texture (t.userData.normal) — world.js: { map: t, normalMap: t.userData.normal, normalScale }
 // (phones and tablets: no normal maps at all — no Sobel pass at load, no extra texture to upload and sample)
 const withNormal = (t, h, strength, W, H) => { if (!isLow()) t.userData.normal = normalFromHeight(h, strength, W, H); return t; };
 // material props in one go: std({ ...TX.relief(TX.brickTexture(), 1.0), roughness: 0.9 })
 export function relief(t, scale = 1) {
-  const o = { map: t }; if (t.userData.normal && !isLow()) { o.normalMap = t.userData.normal; o.normalScale = new THREE.Vector2(scale, scale); } return o;
+  const o = { map: t }; if (t.userData.normal && !isLow()) { o.normalMap = t.userData.normal; o.normalScale = new THREE.Vector2(scale, scale); }
+  if (o.normalMap && t.userData.rlf) Object.assign(o, rlfProps(t.userData.rlf));   // [gfx]
+  return o;
 }
+// ---- [gfx] the outdoor surfaces' shader hook (desktop only; phones never get it). A texture marked with rlf(t, {...})
+// and put on a material through relief() also gets, in the same draw, for a few ALU ops and no new draw calls:
+//  m: macro variation — big soft patches lighter/darker and a touch warmer/cooler, f per texture tile (so 6 m of road
+//     and 1.5 m of pavement don't repeat the same shade); t: a random tint per tile (each pavement slab poured apart);
+//  r: the roughness the texture painted into its normal map's alpha (tar seals and oil glossy, grit and joints rough);
+//  b: 1 = anti-tiling: the colour and normal are read twice at random offsets and blended by a slow noise, so the same
+//     crack or oil stain doesn't march down the street every 6 m; 2 = each tile randomly mirrored (pavement slabs: the
+//     joints stay put, the crack and the gum spots move).
+// The GLSL is the same for every material (only uniforms differ), so they share one program per variant.
+const RLF_PARS = `
+uniform vec4 rlfK; uniform float rlfB;
+float rlfH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float rlfN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rlfH(i), rlfH(i + vec2(1.0, 0.0)), f.x), mix(rlfH(i + vec2(0.0, 1.0)), rlfH(i + vec2(1.0, 1.0)), f.x), f.y); }
+vec2 rlfFl(vec2 uv) { vec2 c = floor(uv); return step(0.5, vec2(rlfH(c + 3.7), rlfH(c + 9.1))); }
+vec4 rlfS(sampler2D s, vec2 uv) {
+  if (rlfB < 0.5) return texture2D(s, uv);
+  vec2 gx = dFdx(uv), gy = dFdy(uv);
+  if (rlfB < 1.5) {
+    float l = rlfN(uv * 0.43 + 0.5) * 6.0, ia = floor(l), f = fract(l);
+    vec4 a = textureGrad(s, uv + sin(vec2(3.0, 7.0) * ia), gx, gy), b = textureGrad(s, uv + sin(vec2(3.0, 7.0) * (ia + 1.0)), gx, gy);
+    return mix(a, b, smoothstep(0.25, 0.75, f));
+  }
+  vec2 fl = rlfFl(uv), sg = 1.0 - 2.0 * fl;
+  return textureGrad(s, mix(fract(uv), 1.0 - fract(uv), fl), gx * sg, gy * sg);
+}`;
+const RLF_MAP = `
+float rlfM = 0.5, rlfA = 0.8;
+#ifdef USE_MAP
+  { vec4 sampledDiffuseColor = rlfS(map, vMapUv);
+    diffuseColor *= sampledDiffuseColor;
+    vec2 u = vMapUv * rlfK.w;
+    rlfM = rlfN(u) * 0.62 + rlfN(u * 3.3 + 5.3) * 0.38;
+    float tn = rlfH(floor(vMapUv) + 1.7), hu = rlfN(u * 0.6 + 11.0);
+    diffuseColor.rgb *= (1.0 + (rlfM - 0.5) * 2.0 * rlfK.x) * (1.0 + (tn - 0.5) * 2.0 * rlfK.y);
+    diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.96, 0.99, 1.05), vec3(1.05, 1.0, 0.94), hu), min(1.0, rlfK.x * 2.5)); }
+#endif
+#undef USE_MAP
+#include <map_fragment>
+#define USE_MAP`;
+const RLF_NRM = () => THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+  `vec4 rlfNs = rlfS(normalMap, vNormalMapUv); vec3 mapN = rlfNs.xyz * 2.0 - 1.0; rlfA = rlfNs.a;
+  if (rlfB > 1.5) mapN.xy *= 1.0 - 2.0 * rlfFl(vNormalMapUv);`) + `
+  roughnessFactor = clamp(roughnessFactor * mix(1.0, rlfA * 1.25, rlfK.z) * (1.0 + (rlfM - 0.5) * 0.3 * rlfK.z), 0.04, 1.0);`;
+function rlfProps(o) {
+  const U = { rlfK: { value: new THREE.Vector4(o.m ?? 0.08, o.t ?? 0, o.r ?? 1, o.f ?? 0.25) }, rlfB: { value: o.b ?? 0 } };
+  return {
+    defines: { STANDARD: '', RLF: '' },   // (keeps materials with and without the hook apart in the program cache)
+    customProgramCacheKey: () => 'rlf1',
+    onBeforeCompile: sh => {
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + RLF_PARS)
+        .replace('#include <map_fragment>', RLF_MAP).replace('#include <normal_fragment_maps>', RLF_NRM());
+    },
+  };
+}
+// mark a texture for the hook (no-op on phones): rlf(tex(c), { m, t, r, f, b })
+const rlf = (t, o) => { if (!isLow()) t.userData.rlf = o; return t; };
 
 export function groundTextures() {
-  const N = 512, r = rng(5);
+  const N = 512, r = rng(5), G = SZ(1024), S = G / 512;   // [gfx] lawn and dirt 1024 on desktop (they fill half the screen)
   // grass: mottled greens with tiny blade strokes
-  const [gc, gg] = cv(N);
+  const [gc, gg] = cv(G);
   // suburban lawn a few days unmown: greens ~10% duller with a dry straw-yellow octave mixed through
-  paintNoise(gg, N, [[40, 50, 24], [56, 70, 30], [72, 86, 38], [86, 92, 46]], valueNoise(N, [4, 16, 64], 3), 14, r);
-  { const dry = valueNoise(N, [3, 12, 48], 17), id = gg.getImageData(0, 0, N, N), d = id.data;
-    for (let i = 0; i < N * N; i++) { const t = Math.max(0, Math.min(1, (dry[i] - 0.5) * 2.4)) * 0.55; d[i * 4] += (110 - d[i * 4]) * t; d[i * 4 + 1] += (104 - d[i * 4 + 1]) * t; d[i * 4 + 2] += (60 - d[i * 4 + 2]) * t; }
+  paintNoise(gg, G, [[40, 50, 24], [56, 70, 30], [72, 86, 38], [86, 92, 46]], valueNoise(G, [4, 16, 64], 3), 14, r);
+  { const dry = valueNoise(G, [3, 12, 48], 17), id = gg.getImageData(0, 0, G, G), d = id.data;
+    for (let i = 0; i < G * G; i++) { const t = Math.max(0, Math.min(1, (dry[i] - 0.5) * 2.4)) * 0.55; d[i * 4] += (110 - d[i * 4]) * t; d[i * 4 + 1] += (104 - d[i * 4 + 1]) * t; d[i * 4 + 2] += (60 - d[i * 4 + 2]) * t; }
     gg.putImageData(id, 0, 0); }
-  for (let k = 0; k < 9000; k++) {
-    const x = r() * N, y = r() * N, l = 3 + r() * 6, a = -Math.PI / 2 + (r() - 0.5) * 1.1, straw = r() < 0.22;
-    gg.strokeStyle = straw ? `rgba(${120 + r() * 40 | 0},${110 + r() * 30 | 0},${56 + r() * 20 | 0},${0.25 + r() * 0.3})` : `rgba(${84 + r() * 50 | 0},${100 + r() * 50 | 0},${32 + r() * 28 | 0},${0.25 + r() * 0.35})`; gg.lineWidth = 0.8;
+  // [gfx] the soil and thatch showing between the tufts: dark little gaps first, so the blades sit on something
+  for (let k = 0; k < 2600 * S * S; k++) { gg.fillStyle = `rgba(${26 + r() * 16 | 0},${24 + r() * 14 | 0},${12 + r() * 8 | 0},${0.25 + r() * 0.3})`; gg.fillRect(r() * G, r() * G, (1 + r() * 2) * S, (1 + r() * 1.5) * S); }
+  for (let k = 0; k < 9000 * S * S; k++) {
+    const x = r() * G, y = r() * G, l = (3 + r() * 6) * S, a = -Math.PI / 2 + (r() - 0.5) * 1.1, straw = r() < 0.22;
+    gg.strokeStyle = straw ? `rgba(${120 + r() * 40 | 0},${110 + r() * 30 | 0},${56 + r() * 20 | 0},${0.25 + r() * 0.3})` : `rgba(${84 + r() * 50 | 0},${100 + r() * 50 | 0},${32 + r() * 28 | 0},${0.25 + r() * 0.35})`; gg.lineWidth = 0.8 * S;
     gg.beginPath(); gg.moveTo(x, y); gg.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); gg.stroke();
+    if (S > 1 && k % 3 === 0) { gg.strokeStyle = 'rgba(16,20,8,0.22)'; gg.lineWidth = 0.7 * S; gg.beginPath(); gg.moveTo(x + S, y + S * 0.6); gg.lineTo(x + Math.cos(a) * l + S, y + Math.sin(a) * l + S * 0.6); gg.stroke(); }   // [gfx] each blade's shadow side
   }
   // dirt path: packed earth, pebbles
-  const [dc, dg] = cv(N);
-  paintNoise(dg, N, [[66, 50, 36], [92, 72, 52], [112, 92, 68], [128, 108, 82]], valueNoise(N, [8, 32, 128], 9), 18, r);
-  for (let k = 0; k < 900; k++) {
-    const x = r() * N, y = r() * N, s = 0.8 + r() * 2.6, v = 90 + r() * 80 | 0;
-    dg.fillStyle = `rgba(${v},${v - 8},${v - 18},0.85)`; dg.beginPath(); dg.ellipse(x, y, s, s * (0.6 + r() * 0.4), r() * 3, 0, 7); dg.fill();
-    dg.fillStyle = 'rgba(20,14,8,0.35)'; dg.beginPath(); dg.ellipse(x + s * 0.3, y + s * 0.4, s, s * 0.5, 0, 0, 7); dg.fill();
+  const [dc, dg] = cv(G);
+  paintNoise(dg, G, [[66, 50, 36], [92, 72, 52], [112, 92, 68], [128, 108, 82]], valueNoise(G, [8, 32, 128, 512], 9), 18, r);
+  for (let k = 0; k < 900 * S * S; k++) {
+    const x = r() * G, y = r() * G, s = (0.8 + r() * 2.6) * S, v = 78 + r() * 50 | 0;   // [gfx-i] soil-toned grit, not white dots
+    dg.fillStyle = 'rgba(20,14,8,0.35)'; dg.beginPath(); dg.ellipse(x + s * 0.3, y + s * 0.4, s, s * 0.5, 0, 0, 7); dg.fill();   // [gfx] the shadow first, the stone on top
+    dg.fillStyle = `rgba(${v},${v - 12},${v - 26},0.7)`;   /* [gfx-i] */ dg.beginPath(); dg.ellipse(x, y, s, s * (0.6 + r() * 0.4), r() * 3, 0, 7); dg.fill();
+    dg.fillStyle = 'rgba(230,205,170,0.06)'; dg.beginPath(); dg.ellipse(x - s * 0.25, y - s * 0.25, s * 0.35, s * 0.22, 0, 0, 7); dg.fill();   // [gfx] lit top   [gfx-i] dimmer, smaller
   }
+  for (let k = 0; k < 14; k++) drawCrack(dg, r, G, G, r() * G, r() * G, r() * 6.3, 8 + (r() * 8 | 0), 9 * S, (0.6 + r() * 0.8) * S, 0.22);   // [gfx] dried-mud cracks
   // forest floor: dead leaves, needles, twigs over dark humus
   const [lc, lg] = cv(N);
   paintNoise(lg, N, [[30, 22, 14], [52, 38, 22], [70, 52, 30]], valueNoise(N, [8, 32], 13), 10, r);
@@ -184,7 +263,10 @@ export function barkTexture(kind = 'oak') {
     for (let k = 0; k < 120; k++) { g.fillStyle = `rgba(${120 + r() * 40 | 0},${140 + r() * 30 | 0},${90 + r() * 30 | 0},${0.15 + r() * 0.25})`; g.beginPath(); g.arc(r() * W, r() * H, 1 + r() * 5, 0, 7); g.fill(); }
   }
   // seamless left/right edge; the furrows and plates in relief
-  return withNormal(tex(c), c, 3.2);
+  if (isLow()) return tex(c);
+  const hh = lumOf(c), t = tex(c);   // [gfx] the deep furrows rougher (and damp-dark), the plates a little smoother
+  t.userData.normal = normalFromHeight(hh, 4, W, H, hh.map(v => 1.15 - v * 0.4));
+  return rlf(t, { m: 0.06, f: 0.35, r: 1, b: 0 });
 }
 
 // A pine bough seen from above: a woody stem with dense needle tufts. Alpha cut-out.
@@ -209,7 +291,13 @@ export function rockTexture() {
     d[i * 4] = R; d[i * 4 + 1] = G; d[i * 4 + 2] = B;
   }
   g.putImageData(id, 0, 0);
-  return tex(c);
+  if (isLow()) return tex(c);
+  // [gfx] relief (it had none): the grain, the joints and the lichen crusts standing proud; lichen and moss matte,
+  // the bare stone a little smoother; read with anti-tiling so a boulder field isn't one rock stamped over and over
+  const hh = lumOf(c), ro = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) { const l = Math.max(0, Math.min(1, (L[i] - 0.66) * 9)), m = Math.max(0, Math.min(1, (M[i] - 0.68) * 7)); hh[i] += (l * 0.08 + m * 0.05); ro[i] = 0.86 + l * 0.3 + m * 0.35 + (0.5 - hh[i]) * 0.2; }
+  const t = tex(c); t.userData.normal = normalFromHeight(hh, 3.5, N, N, ro);
+  return rlf(t, { m: 0.1, f: 0.4, r: 1, b: 1 });
 }
 
 let _plank = null;
@@ -254,32 +342,37 @@ export function blobShadow() {
 
 // ---------------------------------------------------------------- war materials
 export function brickTexture() {
-  const W = 512, H = 512, r = rng(101);
-  const [c, g] = cv(W, H);
+  const W = SZ(1024), H = W, S = W / 512, r = rng(101);   // [gfx] 1024 on desktop (2 m tile: ~512 px/m)
+  const [c, g] = cv(W, H), [rc, rg] = roughCanvas(W, H);
   const [hc, hg] = cv(W, H); hg.fillStyle = '#000'; hg.fillRect(0, 0, W, H);   // height: mortar recessed, bricks proud
   // mortar: sandy grey, uneven, gritty
   paintNoise(g, W, [[112, 106, 96], [132, 126, 114], [150, 144, 132]], valueNoise(W, [16, 64, 256], 103), 18, r);
-  const bw = 64, rows = 22, bh = H / rows;   // a whole number of courses per tile, so it repeats with no seam
+  rg.fillStyle = 'rgb(250,250,250)'; rg.fillRect(0, 0, W, H);   // [gfx] the mortar is the roughest thing on the wall
+  const bw = 64 * S, rows = 22, bh = H / rows, i2 = 2 * S;   // a whole number of courses per tile, so it repeats with no seam
   // a real wall is a blend: mostly reds, some orange, browns, the odd dark over-fired clinker
   const PAL = [[128, 58, 40], [140, 66, 44], [118, 52, 38], [150, 78, 50], [104, 50, 38], [134, 72, 56], [92, 44, 34], [158, 92, 62]];
   for (let row = 0; row < rows; row++) for (let col = 0; col < W / bw; col++) {
-    const x0 = col * bw + (row % 2) * bw / 2 + (r() - 0.5) * 2, y = row * bh + (r() - 0.5) * 0.8;
-    const q = r(), p = q < 0.06 ? [62, 36, 30] : PAL[r() * PAL.length | 0], v = 0.86 + r() * 0.24, hv = 200 + r() * 40 | 0;
-    const chips = []; for (let k = 0; k < 6; k++) chips.push([2 + r() * (bw - 6), 2 + r() * (bh - 6), 1 + r() * 3, 1 + r() * 2]);
-    const specks = []; for (let k = 0; k < 26; k++) specks.push([r() < 0.5 ? '40,20,14' : '196,130,96', 0.08 + r() * 0.2, 2 + r() * (bw - 6), 2 + r() * (bh - 6), 1 + r() * 4, 1 + r() * 2.5]);
-    const corner = r() < 0.12 ? [r() < 0.5 ? 2 : bw - 9, r() < 0.5 ? 2 : bh - 7] : null;
+    const x0 = col * bw + (row % 2) * bw / 2 + (r() - 0.5) * 2 * S, y = row * bh + (r() - 0.5) * 0.8 * S;
+    const q = r(), clinker = q < 0.06, p = clinker ? [62, 36, 30] : PAL[r() * PAL.length | 0], v = 0.86 + r() * 0.24, hv = 200 + r() * 40 | 0;
+    const rv = clinker ? 150 : 175 + r() * 45 | 0;   // [gfx] each brick's own sheen; the glassy over-fired ones glossier
+    const chips = []; for (let k = 0; k < 6; k++) chips.push([i2 + r() * (bw - 3 * i2), i2 + r() * (bh - 3 * i2), (1 + r() * 3) * S, (1 + r() * 2) * S]);
+    const specks = []; for (let k = 0; k < 26 * S; k++) specks.push([r() < 0.5 ? '40,20,14' : '196,130,96', 0.08 + r() * 0.2, i2 + r() * (bw - 3 * i2), i2 + r() * (bh - 3 * i2), (1 + r() * 4) * S * 0.7, (1 + r() * 2.5) * S * 0.7]);
+    const pits = []; if (!isLow()) for (let k = 0; k < 10; k++) pits.push([i2 + r() * (bw - 3 * i2), i2 + r() * (bh - 3 * i2), (0.5 + r() * 1.2) * S]);   // [gfx] sand-struck face: little pits
+    const corner = r() < 0.12 ? [r() < 0.5 ? i2 : bw - 9 * S, r() < 0.5 ? i2 : bh - 7 * S] : null;
     const face = r() < 0.5, kiss = r() < 0.25 ? 0.12 + r() * 0.12 : 0;   // a flashed (darker) end where bricks touched in the kiln
     for (const x of [x0 - W, x0, x0 + W]) {   // drawn wrapped
-      g.fillStyle = `rgb(${p[0] * v | 0},${p[1] * v | 0},${p[2] * v | 0})`; g.fillRect(x + 2, y + 2, bw - 4, bh - 4);
-      if (kiss) { const gr = g.createLinearGradient(face ? x + 2 : x + bw - 2, 0, face ? x + 22 : x + bw - 22, 0); gr.addColorStop(0, `rgba(40,18,10,${kiss * 2})`); gr.addColorStop(1, 'rgba(40,18,10,0)'); g.fillStyle = gr; g.fillRect(x + 2, y + 2, bw - 4, bh - 4); }
-      g.strokeStyle = 'rgba(30,14,8,0.18)'; g.lineWidth = 1; g.strokeRect(x + 2.5, y + 2.5, bw - 5, bh - 5);   // the darker fired skin at the arrises
-      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + 2, y + bh - 2, bw - 4, 1.2);   // the bed joint under each brick sits in shadow
-      g.fillStyle = 'rgba(255,230,200,0.06)'; g.fillRect(x + 2, y + 2, bw - 4, 1);   // the top arris catches the sky
-      hg.fillStyle = `rgb(${hv},0,0)`; hg.fillRect(x + 2.5, y + 2.5, bw - 5, bh - 5);   // each brick sits a touch differently
-      hg.fillStyle = 'rgba(230,0,0,0.6)'; hg.fillRect(x + 3.5, y + 3.5, bw - 7, bh - 7);   // rounded arrises
+      g.fillStyle = `rgb(${p[0] * v | 0},${p[1] * v | 0},${p[2] * v | 0})`; g.fillRect(x + i2, y + i2, bw - 2 * i2, bh - 2 * i2);
+      rg.fillStyle = `rgb(${rv},${rv},${rv})`; rg.fillRect(x + i2, y + i2, bw - 2 * i2, bh - 2 * i2);
+      if (kiss) { const gr = g.createLinearGradient(face ? x + i2 : x + bw - i2, 0, face ? x + 22 * S : x + bw - 22 * S, 0); gr.addColorStop(0, `rgba(40,18,10,${kiss * 2})`); gr.addColorStop(1, 'rgba(40,18,10,0)'); g.fillStyle = gr; g.fillRect(x + i2, y + i2, bw - 2 * i2, bh - 2 * i2); }
+      g.strokeStyle = 'rgba(30,14,8,0.18)'; g.lineWidth = S; g.strokeRect(x + i2 + 0.5 * S, y + i2 + 0.5 * S, bw - 2 * i2 - S, bh - 2 * i2 - S);   // the darker fired skin at the arrises
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + i2, y + bh - i2, bw - 2 * i2, 1.2 * S);   // the bed joint under each brick sits in shadow
+      g.fillStyle = 'rgba(255,230,200,0.06)'; g.fillRect(x + i2, y + i2, bw - 2 * i2, S);   // the top arris catches the sky
+      hg.fillStyle = `rgb(${hv},0,0)`; hg.fillRect(x + i2 + 0.5 * S, y + i2 + 0.5 * S, bw - 2 * i2 - S, bh - 2 * i2 - S);   // each brick sits a touch differently
+      hg.fillStyle = 'rgba(230,0,0,0.6)'; hg.fillRect(x + i2 + 1.5 * S, y + i2 + 1.5 * S, bw - 2 * i2 - 3 * S, bh - 2 * i2 - 3 * S);   // rounded arrises
       for (const [a, b, w, h] of chips) { hg.fillStyle = 'rgba(0,0,0,0.5)'; hg.fillRect(x + a, y + b, w, h); }   // chips and pits
+      for (const [a, b, rr] of pits) { hg.fillStyle = 'rgba(0,0,0,0.35)'; hg.beginPath(); hg.arc(x + a, y + b, rr, 0, 7); hg.fill(); }
       for (const [col, al, a, b, w, h] of specks) { g.fillStyle = `rgba(${col},${al})`; g.fillRect(x + a, y + b, w, h); }
-      if (corner) { g.fillStyle = 'rgba(126,118,106,0.9)'; g.fillRect(x + corner[0], y + corner[1], 7, 5); hg.fillStyle = 'rgba(40,0,0,1)'; hg.fillRect(x + corner[0], y + corner[1], 7, 5); }   // a knocked-off corner
+      if (corner) { g.fillStyle = 'rgba(126,118,106,0.9)'; g.fillRect(x + corner[0], y + corner[1], 7 * S, 5 * S); hg.fillStyle = 'rgba(40,0,0,1)'; hg.fillRect(x + corner[0], y + corner[1], 7 * S, 5 * S); rg.fillStyle = 'rgb(250,250,250)'; rg.fillRect(x + corner[0], y + corner[1], 7 * S, 5 * S); }   // a knocked-off corner
     }
   }
   // weathering: a little soft mottling across the wall and faint white efflorescence salts in drifts (no tile-sized gradient: it would band)
@@ -290,26 +383,48 @@ export function brickTexture() {
     d[i * 4] = d[i * 4] * f + (210 - d[i * 4]) * e; d[i * 4 + 1] = d[i * 4 + 1] * f + (206 - d[i * 4 + 1]) * e; d[i * 4 + 2] = d[i * 4 + 2] * f + (196 - d[i * 4 + 2]) * e;
   }
   g.putImageData(id, 0, 0);
+  if (isLow()) return tex(c);
   // height = red channel of the height canvas + fine grit
-  const hd = hg.getImageData(0, 0, W, H).data, hh = new Float32Array(W * H), grit = valueNoise(W, [64, 256], 109);
+  const hd = hg.getImageData(0, 0, W, H).data, hh = new Float32Array(W * H), grit = valueNoise(W, [64, 256, 512], 109);
   for (let i = 0; i < W * H; i++) hh[i] = hd[i * 4] / 255 * 0.85 + grit[i] * 0.15;
-  return withNormal(tex(c), hh, 3, W, H);
+  const t = tex(c); t.userData.normal = normalFromHeight(hh, 3 * S, W, H, roughOf(rc, i => 1 + Math.max(0, ef[i] - 0.62) * 0.6));   // [gfx] salts are chalky
+  return rlf(t, { m: 0.05, f: 0.18, r: 1, b: 0 });
 }
+let _concN = null, _concD = null;   // [gfx] painted once at tone 1 (the pour, the relief); each tone is a rescale of it
 export function concreteTexture(tone = 1) {
-  const N = 512, r = rng(111);
+  const N = SZ(1024), S = N / 512;   // [gfx] 1024 on desktop (3 m tile: ~340 px/m)
   const [c, g] = cv(N);
-  paintNoise(g, N, [[96, 94, 90], [122, 120, 115], [140, 138, 132], [156, 154, 148]].map(a => a.map(x => x * tone)), valueNoise(N, [3, 8, 32, 128, 256], 113), 12, r);
+  if (!_concD) _concD = concreteBase(N, S);
+  const id = g.createImageData(N, N), d = id.data, b = _concD;
+  for (let i = 0; i < b.length; i += 4) { d[i] = b[i] * tone; d[i + 1] = b[i + 1] * tone; d[i + 2] = b[i + 2] * tone; d[i + 3] = 255; }
+  g.putImageData(id, 0, 0);
+  const t = tex(c); t.userData.normal = isLow() ? null : _concN;
+  return rlf(t, { m: 0.1, f: 0.3, r: 1, b: 1 });
+}
+function concreteBase(N, S) {
+  const r = rng(111), tone = 1, [c, g] = cv(N), [rc, rg] = roughCanvas(N);
+  paintNoise(g, N, [[96, 94, 90], [122, 120, 115], [140, 138, 132], [156, 154, 148]], valueNoise(N, [3, 8, 32, 128, 256], 113), 12, r);
   grain(g, N, N, r, 12 * tone, 0.03, 36 * tone);   // sand and fine aggregate
-  for (let k = 0; k < 500; k++) { g.fillStyle = `rgba(40,40,40,${0.15 + r() * 0.3})`; g.beginPath(); g.arc(r() * N, r() * N, 0.6 + r() * 2.2, 0, 7); g.fill(); }   // blowholes
-  for (let k = 0; k < 5; k++) drawCrack(g, r, N, N, r() * N, r() * N, r() * 6.3, 10 + (r() * 10 | 0), 12, 0.6 + r() * 0.6, 0.3 + r() * 0.15);
-  const hgt = isLow() ? null : normalFromHeight(c, 1.6);   // relief from the pits and cracks before the rain streaks go on (streaks are colour only)
+  // [gfx] exposed aggregate where the surface has weathered: little rounded stones, pale and dark, with a shadow side
+  { const wn = valueNoise(N, [3, 9], 119);
+    for (let k = 0; k < 5000 * S * S; k++) { const x = r() * N, y = r() * N; if (wn[(y | 0) * N + (x | 0)] < 0.58 && r() < 0.93) continue;
+      const v = (r() < 0.55 ? 104 + r() * 36 : 146 + r() * 40) * tone, s = (0.6 + r() * 1.6) * S;
+      g.fillStyle = `rgba(0,0,0,${0.18 + r() * 0.12})`; g.beginPath(); g.ellipse(x + s * 0.35, y + s * 0.4, s, s * 0.8, 0, 0, 7); g.fill();
+      g.fillStyle = `rgba(${v | 0},${v - 3 | 0},${v - 9 | 0},${0.6 + r() * 0.35})`; g.beginPath(); g.ellipse(x, y, s, s * (0.65 + r() * 0.3), r() * 3, 0, 7); g.fill(); }
+    const id = rg.getImageData(0, 0, N, N), d = id.data; for (let i = 0; i < N * N; i++) { const v = 204 * (0.9 + Math.max(0, wn[i] - 0.45) * 0.6); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; } rg.putImageData(id, 0, 0); }
+  for (let k = 0; k < 500 * S * S; k++) { g.fillStyle = `rgba(40,40,40,${0.15 + r() * 0.3})`; g.beginPath(); g.arc(r() * N, r() * N, (0.6 + r() * 2.2) * S, 0, 7); g.fill(); }   // blowholes
+  for (let k = 0; k < 5; k++) drawCrack(g, r, N, N, r() * N, r() * N, r() * 6.3, 10 + (r() * 10 | 0), 12 * S, (0.6 + r() * 0.6) * S, 0.3 + r() * 0.15);
+  const hh = isLow() ? null : lumOf(c);   // relief from the pits and cracks before the rain streaks go on (streaks are colour only)
   for (let k = 0; k < 14; k++) {   // rain/rust streaks: fade in where the water starts, out where it ends; wrapped
-    const x = r() * N, y0 = r() * N, L = N * (0.3 + r() * 0.6), w = 8 + r() * 22, al = 0.08 + r() * 0.12;
+    const x = r() * N, y0 = r() * N, L = N * (0.3 + r() * 0.6), w = (8 + r() * 22) * S, al = 0.08 + r() * 0.12;
     const gr = g.createLinearGradient(0, y0, 0, y0 + L); gr.addColorStop(0, 'rgba(60,50,40,0)'); gr.addColorStop(0.25, `rgba(60,50,40,${al})`); gr.addColorStop(1, 'rgba(60,50,40,0)');
     wrap9(g, N, N, () => { g.save(); g.beginPath(); g.ellipse(x + w / 2, y0 + L / 2, w / 2, L / 2, 0, 0, 7); g.clip(); g.fillStyle = gr; g.fillRect(x, y0, w, L); g.restore(); });
+    const gr2 = rg.createLinearGradient(0, y0, 0, y0 + L); gr2.addColorStop(0, 'rgba(150,150,150,0)'); gr2.addColorStop(0.25, `rgba(150,150,150,${al * 3})`); gr2.addColorStop(1, 'rgba(150,150,150,0)');   // [gfx] the run-off path is smoother
+    wrap9(rg, N, N, () => { rg.save(); rg.beginPath(); rg.ellipse(x + w / 2, y0 + L / 2, w / 2, L / 2, 0, 0, 7); rg.clip(); rg.fillStyle = gr2; rg.fillRect(x, y0, w, L); rg.restore(); });
   }
   grime(g, N, N, 117, 0.1, 0);
-  const t = tex(c); t.userData.normal = hgt; return t;
+  if (hh) _concN = normalFromHeight(hh, 1.6 * S * 1.5, N, N, roughOf(rc, i => 1.15 - hh[i] * 0.35));   // [gfx] deeper relief; once for every tone
+  return g.getImageData(0, 0, N, N).data;
 }
 export function burlapTexture() {
   const N = 256, r = rng(121);
@@ -486,7 +601,11 @@ export function sidingTexture(seed = 1) {
   for (let j = 0; j < N; j++) { const t = (j % bh) / bh; for (let i = 0; i < N; i++) { const k = j * N + i; hh[k] = t + (lump[k] - 0.5) * 0.05 + (sd[k * 4] / 255 - 0.5) * 0.035; } }
   grime(g, N, N, seed * 7 + 3, 0.06, 0);   // faint, not cloudy
   grain(g, N, N, r, 5);
-  return withNormal(tex(c), hh, 5, N, N);
+  if (isLow()) return tex(c);
+  // [gfx] satin paint: a touch glossier on the board faces, chalky along the dusty bottom lip and in the grain
+  const ro = new Float32Array(N * N); for (let j = 0; j < N; j++) { const t = (j % bh) / bh; for (let i = 0; i < N; i++) { const k = j * N + i; ro[k] = 0.9 + (lump[k] - 0.5) * 0.3 + Math.max(0, t - 0.86) * 1.4 + Math.abs(sd[k * 4] / 255 - 0.5) * 0.25; } }
+  const t = tex(c); t.userData.normal = normalFromHeight(hh, 5, N, N, ro);
+  return rlf(t, { m: 0.03, f: 0.15, r: 1, b: 0 });
 }
 export function shingleTexture(seed = 2) {
   const N = isLow() ? 256 : 512, S = N / 256, r = rng(seed * 13 + 1);
@@ -527,9 +646,12 @@ export function shingleTexture(seed = 2) {
     g.fillStyle = gr; wrap9(g, N, N, () => g.fillRect(x, y0, w, L));
   }
   const hd = hg.getImageData(0, 0, N, N).data, grit = valueNoise(N, [64, 128], seed + 44), hh = new Float32Array(N * N);
-  for (let i = 0; i < N * N; i++) hh[i] = hd[i * 4] / 255 + (grit[i] - 0.5) * 0.12 + (r() - 0.5) * 0.06;   // granule grit
+  const ro = isLow() ? null : new Float32Array(N * N);   // [gfx] granules: rough all over, a little less where they've washed off
+  for (let i = 0; i < N * N; i++) { const gr = (r() - 0.5) * 0.06; hh[i] = hd[i * 4] / 255 + (grit[i] - 0.5) * 0.12 + gr * (isLow() ? 1 : 1.6); if (ro) ro[i] = 1.05 - (grit[i] - 0.5) * 0.35 + gr * 2; }   // granule grit
   grime(g, N, N, seed + 40, 0.18, 0);
-  return withNormal(tex(c), hh, 4, N, N);
+  if (isLow()) return tex(c);
+  const t = tex(c); t.userData.normal = normalFromHeight(hh, 5, N, N, ro);
+  return rlf(t, { m: 0.03, f: 0.2, r: 1, b: 0 });
 }
 export function asphaltTexture() {
   const N = isLow() ? 512 : 1024, r = rng(211), S = N / 512;   // 1024 px per 6 m tile (~17 px per 10 cm), weathered grey (albedo ~0.1-0.15), not tar black
@@ -564,44 +686,66 @@ export function asphaltTexture() {
       }
     } });
   }
-  const hgt = isLow() ? null : normalFromHeight(c, 1.5);   // relief from the stones, the voids and the cracks
+  const hh = isLow() ? null : lumOf(c);   // relief from the stones, the voids and the cracks  [gfx] (the normal is made at the end, with the roughness)
+  const [rc, rg] = roughCanvas(N);   // [gfx] what's glossy: tar seals and oil; what's rough: the open grit
   // tar-sealed crack repairs: glossy black squiggles laid over a few old cracks
   for (let k = 0; k < 3; k++) {   // each one follows a long, gently wandering crack
     g.strokeStyle = `rgba(22,22,24,${0.4 + r() * 0.15})`; g.lineWidth = (3 + r() * 2) * S; g.lineJoin = g.lineCap = 'round'; let x = r() * N, y = r() * N, a = r() * 6.3; const segs = [];
     for (let s = 0; s < 7; s++) { a += (r() - 0.5) * 0.9; const mx = x + Math.cos(a) * 30 * S, my = y + Math.sin(a) * 30 * S; a += (r() - 0.5) * 0.9; const nx = mx + Math.cos(a) * 30 * S, ny = my + Math.sin(a) * 30 * S; segs.push([x, y, mx, my, nx, ny]); x = nx; y = ny; }
     wrap9(g, N, N, () => { g.beginPath(); g.moveTo(segs[0][0], segs[0][1]); for (const s of segs) g.quadraticCurveTo(s[2], s[3], s[4], s[5]); g.stroke(); });
+    rg.strokeStyle = 'rgb(136,136,136)'; rg.lineWidth = g.lineWidth * 1.3; rg.lineJoin = rg.lineCap = 'round';   // [gfx] the tar is glossy
+    wrap9(rg, N, N, () => { rg.beginPath(); rg.moveTo(segs[0][0], segs[0][1]); for (const s of segs) rg.quadraticCurveTo(s[2], s[3], s[4], s[5]); rg.stroke(); });
   }
   // oil drips and stains: a cluster of overlapping blots, darkest in the middle, ragged at the edge
   for (let k = 0; k < 6; k++) {
     const x = r() * N, y = r() * N, s = (10 + r() * 26) * S;
     const B = []; for (let q = 0; q < 6; q++) B.push([x + (r() - 0.5) * s, y + (r() - 0.5) * s * 0.7, s * (0.3 + r() * 0.6), 0.18 + r() * 0.14]);
     wrap9(g, N, N, () => { for (const [ox, oy, rs, al] of B) { const gr = g.createRadialGradient(ox, oy, 0, ox, oy, rs); gr.addColorStop(0, `rgba(12,12,14,${al})`); gr.addColorStop(1, 'rgba(12,12,14,0)'); g.fillStyle = gr; g.fillRect(ox - rs, oy - rs, rs * 2, rs * 2); } });
+    wrap9(rg, N, N, () => { for (const [ox, oy, rs, al] of B) { const gr = rg.createRadialGradient(ox, oy, 0, ox, oy, rs); gr.addColorStop(0, `rgba(140,140,140,${Math.min(1, al * 3.5)})`); gr.addColorStop(1, 'rgba(140,140,140,0)'); rg.fillStyle = gr; rg.fillRect(ox - rs, oy - rs, rs * 2, rs * 2); } });   // [gfx] oil sheen
   }
-  const t = tex(c); t.userData.normal = hgt; return t;
+  // [gfx] the grit: pale tyre-polished stones a little glossier, the dark voids between them rougher; deeper relief
+  const t = tex(c); t.userData.normal = hh && normalFromHeight(hh, 4.2, N, N, roughOf(rc, i => Math.min(1.2, Math.max(0.72, 1.12 - Math.max(0, hh[i] - 0.3) * 1.5))));
+  return rlf(t, { m: 0.14, f: 0.42, r: 1, b: 1 });
 }
 export function sidewalkTexture() {
-  const N = isLow() ? 256 : 512, S = N / 256, r = rng(221);   // tile = one 1.5 m slab
-  const [c, g] = cv(N);
-  paintNoise(g, N, [[126, 124, 118], [146, 144, 138], [158, 156, 150], [168, 166, 158]], valueNoise(N, [3, 8, 32, 128], 223), 10, r);
+  const N = isLow() ? 256 : 1024, S = N / 256, r = rng(221);   // tile = one 1.5 m slab  [gfx] 1024 on desktop (~680 px/m)
+  const [c, g] = cv(N), [rc, rg] = roughCanvas(N);   // [gfx] + a roughness sketch
+  paintNoise(g, N, [[118, 116, 110], [138, 136, 130], [150, 148, 142], [162, 160, 152]], valueNoise(N, [3, 8, 32, 128], 223), 10, r);   // [gfx] a shade darker: real concrete, not paper
+  // [gfx] cement-paste mottling: the trowel and the curing leave soft cloudy patches, a little warmer or cooler
+  { const n = valueNoise(N, [5, 14], 229), id = g.getImageData(0, 0, N, N), d = id.data;
+    for (let i = 0; i < N * N; i++) { const v = (n[i] - 0.5) * 0.16; d[i * 4] *= 1 + v; d[i * 4 + 1] *= 1 + v * 0.95; d[i * 4 + 2] *= 1 + v * 0.8; }
+    g.putImageData(id, 0, 0); }
   // broom finish: fine ridges dragged across the slab, a little wavy
   for (let y = 0; y < N; y += 1.5 * S) {
-    g.strokeStyle = r() < 0.5 ? `rgba(90,88,84,${0.05 + r() * 0.07})` : `rgba(220,218,212,${0.04 + r() * 0.06})`; g.lineWidth = S * 0.7;
+    g.strokeStyle = r() < 0.5 ? `rgba(90,88,84,${0.06 + r() * 0.08})` : `rgba(220,218,212,${0.05 + r() * 0.06})`; g.lineWidth = S * 0.7;
     g.beginPath(); const ph = r() * 6; for (let x = 0; x <= N; x += 16 * S) { const yy = y + Math.sin(x * 0.02 / S + ph) * 1.2 * S; x ? g.lineTo(x, yy) : g.moveTo(x, yy); } g.stroke();
   }
   grain(g, N, N, r, 12, 0.03, 34);   // sand and pores
+  // [gfx] worn patches where years of feet have taken the cream off: the sand and the small stones show (pale and dark
+  // specks), and pinhole pits; the worn patches are rougher
+  { const wn = valueNoise(N, [4, 12], 231);
+    for (let k = 0; k < 2600 * S * S / 4; k++) { const x = r() * N, y = r() * N, w = wn[(y | 0) * N + (x | 0)]; if (w < 0.55 && r() < 0.8) continue;
+      const v = r() < 0.5 ? 92 + r() * 30 : 170 + r() * 40, s = (0.6 + r() * 1.3) * S * 0.5; g.fillStyle = `rgba(${v | 0},${v - 3 | 0},${v - 8 | 0},${0.45 + r() * 0.4})`; g.beginPath(); g.ellipse(x, y, s * 1.2, s, r() * 3, 0, 7); g.fill(); }
+    for (let k = 0; k < 900 * S * S / 4; k++) { const x = r() * N, y = r() * N, s = (0.4 + r() * 0.9) * S * 0.5; g.fillStyle = `rgba(48,46,42,${0.35 + r() * 0.35})`; g.beginPath(); g.arc(x, y, s, 0, 7); g.fill(); }
+    const id = rg.getImageData(0, 0, N, N), d = id.data; for (let i = 0; i < N * N; i++) { const v = 204 * (1 + Math.max(0, wn[i] - 0.5) * 0.5); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; } rg.putImageData(id, 0, 0); }
   // the trowelled margin: a smooth, slightly paler band round the slab with the edging tool's groove inside it
   const m = 9 * S;
   g.fillStyle = 'rgba(160,158,152,0.3)'; for (const [x, y, w, h] of [[0, 0, N, m], [0, N - m, N, m], [0, 0, m, N], [N - m, 0, m, N]]) g.fillRect(x, y, w, h);
-  g.strokeStyle = 'rgba(70,68,64,0.25)'; g.lineWidth = S; g.strokeRect(m, m, N - 2 * m, N - 2 * m);
-  g.strokeStyle = 'rgba(235,232,226,0.18)'; g.strokeRect(m + S, m + S, N - 2 * m - 2 * S, N - 2 * m - 2 * S);
+  rg.fillStyle = 'rgba(160,160,160,0.8)'; for (const [x, y, w, h] of [[0, 0, N, m], [0, N - m, N, m], [0, 0, m, N], [N - m, 0, m, N]]) rg.fillRect(x, y, w, h);   // [gfx] trowelled smooth
+  g.strokeStyle = 'rgba(70,68,64,0.32)'; g.lineWidth = S; g.strokeRect(m, m, N - 2 * m, N - 2 * m);
+  g.strokeStyle = 'rgba(235,232,226,0.2)'; g.strokeRect(m + S, m + S, N - 2 * m - 2 * S, N - 2 * m - 2 * S);
   // the joint itself (half on each edge, so neighbouring slabs share it) with dirt washed into it
-  for (let q = 0; q < 4; q++) { g.strokeStyle = `rgba(40,38,34,${[0.6, 0.18, 0.08, 0.04][q]})`; g.lineWidth = (2 + q * 2) * S; g.strokeRect(0, 0, N, N); }
+  for (let q = 0; q < 4; q++) { g.strokeStyle = `rgba(40,38,34,${[0.66, 0.2, 0.09, 0.04][q]})`; g.lineWidth = (2 + q * 2) * S; g.strokeRect(0, 0, N, N); }
+  rg.strokeStyle = 'rgb(255,255,255)'; rg.lineWidth = 3 * S; rg.strokeRect(0, 0, N, N);   // [gfx] grit in the joint: dull
   // one fine crack from a corner, a couple of gum spots, a faint leaf stain (each slab repeats, so keep it subtle)
-  drawCrack(g, r, N, N, N * 0.02, N * 0.7, -0.6, 9, 12 * S, 0.7 * S, 0.3);
-  for (let k = 0; k < 3; k++) { const x = r() * N, y = r() * N, s = (1.5 + r() * 2) * S; g.fillStyle = `rgba(50,48,46,${0.25 + r() * 0.2})`; g.beginPath(); g.ellipse(x, y, s, s * 0.85, r() * 3, 0, 7); g.fill(); }
+  drawCrack(g, r, N, N, N * 0.02, N * 0.7, -0.6, 9, 12 * S, 0.7 * S, 0.34);
+  for (let k = 0; k < 3; k++) { const x = r() * N, y = r() * N, s = (1.5 + r() * 2) * S; g.fillStyle = `rgba(50,48,46,${0.25 + r() * 0.2})`; g.beginPath(); g.ellipse(x, y, s, s * 0.85, r() * 3, 0, 7); g.fill(); rg.fillStyle = 'rgb(110,110,110)'; rg.beginPath(); rg.ellipse(x, y, s, s * 0.85, 0, 0, 7); rg.fill(); }
   { const x = r() * N, y = r() * N; g.save(); g.translate(x, y); g.rotate(r() * 6); g.fillStyle = 'rgba(96,74,48,0.08)'; g.beginPath(); g.ellipse(0, 0, 14 * S, 6 * S, 0, 0, 7); g.fill(); g.restore(); }
+  const hh = isLow() ? null : lumOf(c);   // [gfx] relief before the grime (grime is colour only)
   grime(g, N, N, 227, 0.1, 0);
-  return withNormal(tex(c), c, 2.2);
+  const t = tex(c); if (hh) t.userData.normal = normalFromHeight(hh, 2.2 * S * 0.75, N, N, roughOf(rc));
+  // [gfx] every slab its own: a random mirror per slab (the crack and the gum move about), a per-slab shade, big soft patches
+  return rlf(t, { m: 0.07, t: 0.06, f: 0.09, r: 1, b: 2 });
 }
 // a lived-in (not derelict) wall finish: 0 = striped paper, 1 = small dot paper, 2 = flat matte paint with roller stipple.
 // One tile = 2.5 m, so 512 px keeps the pattern fine and the repeat hard to spot.
@@ -1367,30 +1511,30 @@ export function detailTexture(kind = 'paint') {
     if (kind === 'metal') {
       for (let k = 0; k < 900; k++) { const y = r() * N; g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '90,90,90'},${0.03 + r() * 0.05})`; g.fillRect(0, y, N, S * (0.5 + r())); }   // brushing / rolling marks
       for (let k = 0; k < 140; k++) ln(r() * N, r() * N, r() * 6.28, (6 + r() * 40) * S, S * (0.6 + r() * 0.8), `rgba(${r() < 0.6 ? '255,255,255' : '60,60,60'},${0.12 + r() * 0.18})`);   // scratches
-      for (let k = 0; k < 16; k++) { const x = r() * N, y = r() * N, rr = (3 + r() * 12) * S; wrap9(g, N, N, () => { const gr = g.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, 'rgba(150,92,52,0.55)'); gr.addColorStop(1, 'rgba(150,92,52,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, rr, rr * (0.5 + r()), r() * 3, 0, 7); g.fill(); }); }   // rust blooms
+      for (let k = 0; k < 16; k++) { const x = r() * N, y = r() * N, rr = (3 + r() * 12) * S, e = 0.5 + r(), ea = r() * 3; wrap9(g, N, N, () => { const gr = g.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, 'rgba(150,92,52,0.55)'); gr.addColorStop(1, 'rgba(150,92,52,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, rr, rr * e, ea, 0, 7); g.fill(); }); }   // rust blooms  [gfx] (dice rolled once: the wrapped copies match, no seam)
       grime(g, N, N, 941, 0.16, 0);
     } else if (kind === 'wood' || kind === 'woodOld') {   // paint over wood: clean (doors, trim) or weathered (fences)
       const old = kind === 'woodOld';
-      for (let k = 0; k < 160; k++) { const x = r() * N, a = old ? 0.04 + r() * 0.07 : 0.015 + r() * 0.03; wrap9(g, N, N, () => { g.strokeStyle = `rgba(80,60,40,${a})`; g.lineWidth = S * (0.6 + r() * 1.2); g.beginPath(); g.moveTo(x, -4); g.bezierCurveTo(x + (r() - 0.5) * 8 * S, N / 3, x + (r() - 0.5) * 8 * S, N * 2 / 3, x, N + 4); g.stroke(); }); }   // grain showing through the paint
+      for (let k = 0; k < 160; k++) { const x = r() * N, a = old ? 0.04 + r() * 0.07 : 0.015 + r() * 0.03, lw = S * (0.6 + r() * 1.2), b1 = (r() - 0.5) * 8 * S, b2 = (r() - 0.5) * 8 * S; wrap9(g, N, N, () => { g.strokeStyle = `rgba(80,60,40,${a})`; g.lineWidth = lw; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + b1, N / 3, x + b2, N * 2 / 3, x, N); g.stroke(); }); }   // grain showing through the paint  [gfx] (seamless: same line in every copy, ends meet)
       for (let k = 0; k < (old ? 12 : 0); k++) { const x = r() * N, y = r() * N, w = (4 + r() * 14) * S, h = (10 + r() * 40) * S; wrap9(g, N, N, () => { g.fillStyle = 'rgba(176,134,92,0.45)'; g.beginPath(); g.ellipse(x, y, w / 2, h / 2, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(90,60,36,0.35)'; g.lineWidth = S; g.stroke(); }); }   // worn through to the wood
       for (let k = 0; k < (old ? 40 : 18); k++) ln(r() * N, r() * N, r() * 6.28, (5 + r() * 20) * S, S, `rgba(70,60,50,${old ? 0.08 + r() * 0.1 : 0.04 + r() * 0.05})`);
       grime(g, N, N, 943, old ? 0.14 : 0.06, 0);
     } else if (kind === 'plaster') {
       grain(g, N, N, r, 9);   // stipple
-      for (let k = 0; k < 30; k++) { const x = r() * N, y = r() * N, R = (20 + r() * 60) * S; wrap9(g, N, N, () => { g.strokeStyle = `rgba(150,150,150,${0.04 + r() * 0.04})`; g.lineWidth = S * (2 + r() * 3); g.beginPath(); g.arc(x, y, R, r() * 6, r() * 6 + 1.5); g.stroke(); }); }   // trowel swirls
+      for (let k = 0; k < 30; k++) { const x = r() * N, y = r() * N, R = (20 + r() * 60) * S, al = 0.04 + r() * 0.04, lw = S * (2 + r() * 3), a0 = r() * 6; wrap9(g, N, N, () => { g.strokeStyle = `rgba(150,150,150,${al})`; g.lineWidth = lw; g.beginPath(); g.arc(x, y, R, a0, a0 + 1.5); g.stroke(); }); }   // trowel swirls  [gfx] (seamless)
       grime(g, N, N, 947, 0.06, 0);
     } else if (kind === 'rough') {
       grain(g, N, N, r, 26, 0.02, 50);
       for (let k = 0; k < 70; k++) ln(r() * N, r() * N, r() * 6.28, (8 + r() * 40) * S, S * (1 + r() * 3), `rgba(255,255,255,${0.06 + r() * 0.1})`);   // scuffs
       grime(g, N, N, 949, 0.2, 0);
     } else if (kind === 'fabric') {
-      const id = g.getImageData(0, 0, N, N), d = id.data, p = Math.max(2, 3 * S | 0);
+      const id = g.getImageData(0, 0, N, N), d = id.data, p = Math.max(2, 4 * S | 0);   // [gfx] a divisor of N: no seam
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const w = ((Math.floor(i / p) + Math.floor(j / p)) & 1) ? 1.04 : 0.92, k = (j * N + i) * 4, f = w * (0.96 + r() * 0.08); d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }   // the weave
       g.putImageData(id, 0, 0);
       grime(g, N, N, 951, 0.2, 0);
     } else if (kind === 'cotton' || kind === 'wool') {   // [fix100] creased cotton (sheets, shirts) / fuzzy wool (blankets, jumpers)
       const wool = kind === 'wool', id = g.getImageData(0, 0, N, N), d = id.data, p = Math.max(2, (wool ? 4 : 2) * S | 0);
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const w = wool ? (((i / p | 0) + ((j / (p * 1.5)) | 0)) & 1 ? 1.03 : 0.93) : ((((i / p | 0) + (j / p | 0)) & 1) ? 1.02 : 0.95), k = (j * N + i) * 4, f = w * (0.95 + r() * (wool ? 0.12 : 0.06)); d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }   // weave / knit
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const w = wool ? (((i / p | 0) + ((j / (p * 2)) | 0)) & 1 ? 1.03 : 0.93) : ((((i / p | 0) + (j / p | 0)) & 1) ? 1.02 : 0.95), k = (j * N + i) * 4, f = w * (0.95 + r() * (wool ? 0.12 : 0.06)); d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }   // weave / knit
       g.putImageData(id, 0, 0);
       if (wool) for (let k = 0; k < 2200; k++) ln(r() * N, r() * N, r() * 6.28, (2 + r() * 6) * S, S * 0.6, `rgba(${r() < 0.5 ? '255,255,255' : '90,90,90'},${0.08 + r() * 0.1})`);   // stray fibres
       for (let k = 0; k < (wool ? 10 : 22); k++) {   // creases: a dark fold line with a lit ridge beside it
@@ -1403,11 +1547,22 @@ export function detailTexture(kind = 'paint') {
       if (kind === 'paint') for (let k = 0; k < 60; k++) { const x = r() * N; g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '120,120,120'},${0.02 + r() * 0.03})`; g.fillRect(x, 0, (2 + r() * 10) * S, N); }   // roller / brush streaks
       const nS = { paint: 50, plastic: 30, glaze: 8 }[kind] ?? 40;
       for (let k = 0; k < nS; k++) ln(r() * N, r() * N, r() * 6.28, (6 + r() * 26) * S, S * (0.8 + r() * 1.5), `rgba(70,70,70,${0.06 + r() * 0.1})`);   // scuffs
-      if (kind !== 'glaze') for (let k = 0; k < (kind === 'paint' ? 14 : 5); k++) { const x = r() * N, y = r() * N, R = (2 + r() * 6) * S; wrap9(g, N, N, () => { g.fillStyle = 'rgba(120,116,110,0.55)'; g.beginPath(); for (let q = 0; q < 7; q++) { const a = q / 7 * 6.28, rr = R * (0.5 + r() * 0.7); q ? g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : g.moveTo(x + rr, y); } g.closePath(); g.fill(); }); }   // chips
+      if (kind !== 'glaze') for (let k = 0; k < (kind === 'paint' ? 14 : 5); k++) { const x = r() * N, y = r() * N, R = (2 + r() * 6) * S, rs = []; for (let q = 0; q < 7; q++) rs.push(R * (0.5 + r() * 0.7)); wrap9(g, N, N, () => { g.fillStyle = 'rgba(120,116,110,0.55)'; g.beginPath(); for (let q = 0; q < 7; q++) { const a = q / 7 * 6.28, rr = rs[q]; q ? g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : g.moveTo(x + rr, y); } g.closePath(); g.fill(); }); }   // chips  [gfx] (seamless)
       grime(g, N, N, 953 + base, kind === 'glaze' ? 0.04 : 0.12, 0);
     }
-    const t = tex(c, { srgb: false, aniso: 4 }); t.colorSpace = THREE.NoColorSpace; return t;
+    const t = tex(c, { srgb: false, aniso: 4 }); t.colorSpace = THREE.NoColorSpace;
+    // [gfx] desktop: the same detail in relief (orange peel, chips, scratches, stipple, the grain under the paint, the
+    // weave), from a softened height so it reads as surface, not sparkle. detailPatch puts it on the material.
+    if (!isLow()) { const h = blur3(lumOf(c), N, N), st = { paint: 3, metal: 3.5, wood: 3, woodOld: 4, plaster: 5, rough: 4, plastic: 2.5, fabric: 4, glaze: 1.5, cotton: 3, wool: 4 }[kind] ?? 3; t.userData.normal = normalFromHeight(h, st * N / 512, N, N); t.userData.normal.anisotropy = 4; }
+    return t;
   });
+}
+// [gfx] a 3x3 box blur of a height field (wrapping), so a normal map from per-pixel grain isn't all glitter
+function blur3(h, W, H) {
+  const o = new Float32Array(W * H);
+  for (let j = 0; j < H; j++) { const ju = ((j + H - 1) % H) * W, j0 = j * W, jd = ((j + 1) % H) * W;
+    for (let i = 0; i < W; i++) { const il = (i + W - 1) % W, ir = (i + 1) % W; o[j0 + i] = (h[ju + il] + h[ju + i] + h[ju + ir] + h[j0 + il] + h[j0 + i] + h[j0 + ir] + h[jd + il] + h[jd + i] + h[jd + ir]) / 9; } }
+  return o;
 }
 // [design3] put a detail map on a plain material: box-projected in object space (1 tile = 1 m / scale), with the
 // fine detail's contrast raised and a procedural mid-scale layer (blotches, faded patches, run-down streaks at
@@ -1415,6 +1570,9 @@ export function detailTexture(kind = 'paint') {
 // (stitched channels every ~9 cm). Shared materials only — no new draw calls; one program per kind/scale.
 export function detailPatch(m, kind, o = {}) {
   m.map = detailTexture(kind);
+  // [gfx] desktop: the detail's relief too (same box projection: the vertex hook below points vNormalMapUv at it)
+  const dN = !isLow() && m.isMeshStandardMaterial && !m.normalMap && m.map.userData.normal;
+  if (dN) { m.normalMap = m.map.userData.normal; const k = { paint: 0.5, metal: 0.6, wood: 0.55, woodOld: 0.9, plaster: 0.7, rough: 0.9, plastic: 0.35, fabric: 0.8, glaze: 0.25, cotton: 0.6, wool: 0.9 }[kind] ?? 0.5; m.normalScale = new THREE.Vector2(k, k); }
   const sc = (o.scale || 1).toFixed(3), pleat = !!o.pleat, mid = (o.mid ?? ({ glaze: 0.4, plastic: 0.6, fabric: 0.7, cotton: 0.6, wool: 0.8, metal: 1.2, woodOld: 1.2, rough: 1.1 }[kind] ?? 1)).toFixed(3);
   const k0 = String(m.customProgramCacheKey()), prev = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
@@ -1425,7 +1583,11 @@ export function detailPatch(m, kind, o = {}) {
           dP = (instanceMatrix * vec4(dP, 1.0)).xyz; dN = mat3(instanceMatrix) * dN;
         #endif
         vec3 aN = abs(dN);
-        vMapUv = (aN.y > aN.x && aN.y > aN.z ? dP.xz : (aN.x > aN.z ? dP.zy : dP.xy)) * ${sc}; }`);
+        vMapUv = (aN.y > aN.x && aN.y > aN.z ? dP.xz : (aN.x > aN.z ? dP.zy : dP.xy)) * ${sc};
+        #ifdef USE_NORMALMAP
+          vNormalMapUv = vMapUv;   // [gfx]
+        #endif
+      }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       float dtH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float dtN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dtH(i), dtH(i + vec2(1, 0)), f.x), mix(dtH(i + vec2(0, 1)), dtH(i + vec2(1, 1)), f.x), f.y); }`)
@@ -1436,9 +1598,12 @@ export function detailPatch(m, kind, o = {}) {
         float st = dtN(vec2(uvM.x * 5.0, uvM.y * 0.35) + 11.0);                         // streaks running down
         d *= 1.0 + ((b - 0.5) * 0.26 - smoothstep(0.62, 0.9, st) * 0.08) * ${mid};
         ${pleat ? 'float pl = abs(fract(uvM.x * 11.0) - 0.5); d *= mix(0.6, 1.0, smoothstep(0.02, 0.1, pl));' : ''}
-        diffuseColor.rgb *= clamp(d, 0.45, 1.2); }`);
+        diffuseColor.rgb *= clamp(d, 0.45, 1.2); ${dN ? 'dtL = d.g;' : ''} }`);
+    if (dN) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat dtL = 1.0;')   // [gfx]
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor * mix(1.15, 0.9, smoothstep(0.6, 1.1, dtL)), 0.04, 1.0);   // [gfx] scuffs and grime duller, clean paint a touch glossier`);
   };
-  m.customProgramCacheKey = () => k0 + '|dt3' + sc + mid + pleat;
+  m.customProgramCacheKey = () => k0 + '|dt3' + sc + mid + pleat + (dN ? 'n' : '');   // [gfx] n: with relief
   m.color.multiplyScalar(1.08); m.needsUpdate = true;
   return m;
 }

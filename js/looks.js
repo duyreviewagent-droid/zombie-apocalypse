@@ -124,10 +124,12 @@ const GLSL = {
     float k = 0.55 + 0.45 * clamp(h.z / 90.0, 0.0, 1.9), keep = smoothstep(225.0, 250.0, h.z) * (1.0 - h.y) * (1.0 - lkF), w = mix(0.92, 0.97, lkF) * (1.0 - keep);   // [fix100]
     return pow(mix(s, lkA * 255.0 * k, w) / 255.0, vec3(2.2)); }`,
   0: `uniform vec3 lkA, lkB, lkC, lkSkin; uniform sampler2D lkMask;${GLSL_HSV}
+  float lkSW = 0.0, lkCW = 0.0;   // [gfx] how much of this texel is skin / dyed cloth (for the finish and the roughness)
   vec3 lkDye(vec3 c, vec2 uv){
     vec3 s = pow(max(c, 0.0), vec3(1.0 / 2.2)) * 255.0; vec4 h = lkHsl(s); vec4 M = texture2D(lkMask, uv);
     float sw = step(s.g, s.r + 0.5) * step(s.b, s.g + 0.5) * smoothstep(0.0, 0.02, h.x) * (1.0 - smoothstep(0.095, 0.125, h.x)) * smoothstep(0.14, 0.24, h.y) * (1.0 - smoothstep(0.7, 0.8, h.y)) * smoothstep(28.0, 48.0, h.z);
     vec3 o = s;
+    lkSW = sw;   // [gfx]
     if (sw > 0.01) o = mix(s, s * lkSkin, sw);
     else if (M.g < 0.5) {
       float tw = smoothstep(0.4, 0.5, h.y) * smoothstep(0.09, 0.11, h.x) * (1.0 - smoothstep(0.19, 0.21, h.x)) * smoothstep(100.0, 115.0, h.w);
@@ -136,6 +138,7 @@ const GLSL = {
       o = mix(o, lkA * 255.0 * clamp(h.z / 120.0, 0.3, 1.6), ww);
       float fw = smoothstep(0.3, 0.7, M.b) * (1.0 - smoothstep(225.0, 250.0, h.z) * (1.0 - h.y));   // [fix100] her shoes, dyed (white soles and trims stay)
       o = mix(o, lkC * 255.0 * clamp(h.z / 95.0, 0.3, 1.5), fw * 0.92);
+      lkCW = max(max(tw, ww), fw);   // [gfx]
     }
     return pow(clamp(o, 0.0, 255.0) / 255.0, vec3(2.2)); }`,
 };
@@ -154,8 +157,10 @@ function dyeMat(src, mode, U) {
         sampledDiffuseColor.rgb = lkDye( sampledDiffuseColor.rgb, vMapUv );
         diffuseColor *= sampledDiffuseColor;
       #endif`);
+    if (mode === 0) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.8), lkCW);');   // [gfx] her clothes are cotton, not latex
+    chFinish(sh, mode === 0 ? { skin: 'lkSW', cloth: '(1.0 - lkSW)' } : { cloth: '1.0' });   // [gfx]
   };
-  m.customProgramCacheKey = () => 'look-dye-' + mode;
+  m.customProgramCacheKey = () => 'look-dye-' + mode + chKey();   // [gfx]
   return m;
 }
 
@@ -349,19 +354,89 @@ function shellMat(hex) {
   const k = 'shell:' + hex; if (MATS.has(k)) return MATS.get(k);
   const m = new THREE.MeshStandardMaterial({ map: strands(), roughness: 0.82, metalness: 0 });
   if (!C.mobile) { m.bumpMap = strands(); m.bumpScale = 0.6; }   // [chars] the strands catch the light, not a painted cap
-  m.color.copy(tintFor(hex)); m.name = 'LookHair'; MATS.set(k, m); return m;
+  m.color.copy(tintFor(hex)); m.name = 'LookHair';
+  m.onBeforeCompile = sh => { chFinish(sh, { hair: '1.0' }); }; m.customProgramCacheKey = () => 'lk-shell' + chKey();   // [gfx] strand highlights, a halo at the edge
+  MATS.set(k, m); return m;
 }
 function donorMat(d, hex, grey = true) {
   const k = 'donor:' + d.mat.uuid + ':' + hex; if (MATS.has(k)) return MATS.get(k);
   const m = d.mat.clone(); m.name = 'Look' + (d.mat.name || '');
   if (grey && d.mat.map) { m.map = greyMap(d.mat.map); m.color.copy(tintFor(hex, lin(200))); }
   else { const [r, g, b] = rgbOf(hex); const mm = d.mat.map ? meanSkin(d.mat.map) : [128, 128, 128]; m.color.setRGB(lin(r) / Math.max(0.02, lin(mm[0])), lin(g) / Math.max(0.02, lin(mm[1])), lin(b) / Math.max(0.02, lin(mm[2]))); }
+  const chO = grey ? { hair: '1.0' } : { cloth: '1.0' };   // [gfx] a donor's hair shines like hair, a donor's hat is felt
+  m.onBeforeCompile = sh => { chFinish(sh, chO); }; m.customProgramCacheKey = () => 'lk-donor-' + (grey ? 'h' : 'c') + chKey();
   MATS.set(k, m); return m;
 }
 function plainMat(hex, rough = 0.7, metal = 0, name = 'Look') {
   const k = 'plain:' + hex + ':' + rough + ':' + metal; if (MATS.has(k)) return MATS.get(k);
-  const m = new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal }); m.name = name; MATS.set(k, m); return m;
+  const m = new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal }); m.name = name;
+  if (name === 'LookHeadwear') { m.onBeforeCompile = sh => { chFinish(sh, { cloth: '1.0' }); }; m.customProgramCacheKey = () => 'lk-hat' + chKey(); }   // [gfx]
+  MATS.set(k, m); return m;
 }
+
+// ---------------------------------------------------------------- [gfx] character light (the GTA finish)
+// Added after three's own lighting, on every body (skin, clothes, hair; the dead too, from zombies.js):
+//  - three's light loop hands over the sun exactly as it fell on this pixel, after its shadow (chSun), so nothing
+//    here lights a face standing in shade or indoors;
+//  - a rim round the silhouette: sky light grazing the edge (cloth fuzz, skin's soft edge, hair's halo) plus the
+//    sun's back-light when it's behind them — what lifts people off the street, day and night;
+//  - hair: Kajiya-Kay strand highlights (a white band and a second, hair-coloured one lower down), the strands taken
+//    to run down the head;
+//  - skin: a faint oily sheen on the edges and a warm glow where the sun comes through from behind (ears, cheeks).
+// Phones: the sky rim only (no sun capture, no strand highlight) — a handful of ALU ops.
+const CH_PARS = `
+  vec3 chSun = vec3(0.0); vec3 chSunD = vec3(0.0, 1.0, 0.0);
+  vec3 chSky(){ vec3 s = ambientLightColor;
+  #if NUM_HEMI_LIGHTS > 0
+    s += hemisphereLights[0].skyColor * 0.8 + hemisphereLights[0].groundColor * 0.2;
+  #endif
+    return s; }
+  float chKK(vec3 T, vec3 N, vec3 H, float sh, float ex){ vec3 t = normalize(T + N * sh); float th = dot(t, H); return pow(sqrt(max(0.0, 1.0 - th * th)), ex); }`;
+function chLightsBegin() {   // three's own light loop, with the first sun's (shadowed) light kept for the finish
+  const src = THREE.ShaderChunk.lights_fragment_begin, at = src.indexOf('NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
+  if (at < 0) return src;
+  const j = src.indexOf('RE_Direct( directLight', at);
+  return src.slice(0, j) + `#if UNROLLED_LOOP_INDEX == 0
+      chSun = directLight.color; chSunD = directLight.direction;
+    #endif
+    ` + src.slice(j);
+}
+// o: GLSL expressions 0..1 for how much of this pixel is skin / cloth / hair; tint: the rim's colour; k: overall
+export function chFinish(sh, o = {}) {
+  const mob = !!C.mobile, S = o.skin || '0.0', Cl = o.cloth || '0.0', H = o.hair || '0.0', K = o.k || '1.0', T = o.tint || 'vec3(1.0)';
+  sh.fragmentShader = sh.fragmentShader.replace('#include <lights_pars_begin>', '#include <lights_pars_begin>\n' + CH_PARS);
+  if (!mob) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', chLightsBegin());
+  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+    float chS = ${S}, chC = ${Cl}, chH = ${H};
+    vec3 chV = normalize(vViewPosition), chN = normalize(normal);
+    float chNV = saturate(dot(chN, chV)), chF = 1.0 - chNV, chF2 = chF * chF, chF3 = chF2 * chF;
+    vec3 chL = chSky() * 0.55;
+    ${mob ? '' : `float chB = saturate(dot(-chV, chSunD)); chL += chSun * (0.1 + 0.9 * chB * chB) * 0.55;`}
+    vec3 chRim = chL * ${T} * ${K};
+    // cloth: fuzz catches the light at grazing angles, a shade lighter than the dye (velvet/cotton, not plastic)
+    outgoingLight += chRim * (diffuseColor.rgb * 0.85 + 0.03) * chF3 * 1.1 * chC;
+    // skin: a soft warm edge, and a faint oily sheen
+    outgoingLight += chRim * (diffuseColor.rgb * vec3(1.06, 0.96, 0.92) * chF2 * 0.5 + vec3(0.035) * chF3 * chF2) * chS;
+    // hair: a halo of light through the loose strands at the edge
+    outgoingLight += chRim * (diffuseColor.rgb * 1.2 + 0.02) * chF3 * 0.9 * chH;
+    ${mob ? '' : `
+    if (chH > 0.001) {
+      vec3 chUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), chT = chUp - chN * dot(chN, chUp);
+      float chTl = length(chT); chT = chTl > 0.001 ? chT / chTl : vec3(1.0, 0.0, 0.0);
+      vec3 chHv = normalize(chSunD + chV);
+      float chW = saturate(dot(chN, chSunD) * 0.65 + 0.35);
+      float chK1 = chKK(chT, chN, chHv, -0.06, 220.0), chK2 = chKK(chT, chN, chHv, 0.14, 48.0);
+      outgoingLight += chSun * chW * (vec3(chK1 * 0.16) + chK2 * 0.35 * min(diffuseColor.rgb * 2.5 + 0.04, vec3(1.0))) * chH;
+    }
+    if (chS > 0.001) {   // the sun coming through thin flesh from behind: a red-orange glow at the edges
+      float chT2 = saturate(dot(-chV, chSunD)) * chF2;
+      outgoingLight += chSun * diffuseColor.rgb * vec3(0.5, 0.15, 0.08) * chT2 * 0.4 * chS;
+    }`}
+  }
+  #include <opaque_fragment>`);
+  return sh;
+}
+export const chKey = () => (C.mobile ? '-chm' : '-ch');
 
 // ---------------------------------------------------------------- skin and eyes  [chars]
 // Skin isn't matte paint: light goes in, scatters and comes back out warmer (reddest where the light falls off — the
@@ -406,13 +481,21 @@ const SKIN_GLSL = `{ float sw;
 function skinUp(m, face) {
   m.roughness = face ? 0.6 : 0.66;
   if (face && !C.mobile && !m.normalMap) { m.normalMap = poreTex(); m.normalScale.set(0.32, 0.32); }
-  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', SKIN_GLSL); };
-  m.customProgramCacheKey = () => 'skin-sss' + (m.normalMap ? 'n' : '');
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', SKIN_GLSL); chFinish(sh, { skin: '1.0' }); };   // [gfx]
+  m.customProgramCacheKey = () => 'skin-sss' + (m.normalMap ? 'n' : '') + chKey();   // [gfx]
   m.userData.skinSSS = true;
 }
 function wetMat(src, rough) {
   const k = 'wet:' + src.uuid; if (MATS.has(k)) return MATS.get(k);
   const m = src.clone(); m.roughness = rough; m.metalness = 0; if ('envMapIntensity' in m) m.envMapIntensity = 1.2;
+  if (rough < 0.2 && !C.mobile) {   // [gfx] the eyes: a hot little catch-light fixed to the view (a window's reflection) on the dark of the eye, and the white a touch moist at the edge
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{ float gL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), gN = saturate(dot(normalize(normal), normalize(vViewPosition)));
+      float gG = pow(max(dot(normalize(normal), normalize(vec3(-0.38, 0.5, 0.78))), 0.0), 700.0) * (1.0 - smoothstep(0.2, 0.5, gL));
+      outgoingLight += vec3(1.5, 1.45, 1.4) * gG;
+      outgoingLight *= mix(1.0, 0.78, pow(1.0 - gN, 2.0)); }
+    #include <opaque_fragment>`); };
+    m.customProgramCacheKey = () => 'lk-eye-g';
+  }
   MATS.set(k, m); return m;
 }
 
