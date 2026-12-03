@@ -1429,6 +1429,8 @@ function everything(A, H) {
   // [mob] crouched in a bush the lens sits inside the leaves: cut by the near plane they made a dark, hard-edged band
   // over the bottom of the screen (phones). While the camera is within ~0.6 m of the bush, its leaves are hidden.
   const BL = { b: null, fy: 0, hid: false, tick: null }, BZ = new THREE.Matrix4().makeScale(0, 0, 0);
+  // [push-i] is a bush's middle inside something solid and tall (a tree trunk, a wall): no hiding spot there
+  const inSolid = (Wd, b) => (Wd.boxes || []).some(o => { if (o.off || o.brk || o.mat === 'leaves' || o.y1 - o.y0 < 1.2 || Math.abs(o.x - b.x) > o.r + 0.4 || Math.abs(o.z - b.z) > o.r + 0.4) return false; const dx = b.x - o.x, dz = b.z - o.z, lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c; return Math.abs(lx) < o.hx + 0.35 && Math.abs(lz) < o.hz + 0.35; });   // [push-i]
   function bushShow(b, hide) {
     if (!b || b.broken || b.T) return;
     for (const pt of [...(b.parts || []), ...(b.phase ? [] : b.bparts || [])]) { const im = pt.L && pt.L.im; if (!im) continue; im.setMatrixAt(pt.i, hide ? BZ : pt.m0); im.instanceMatrix.needsUpdate = true; }
@@ -1445,7 +1447,8 @@ function everything(A, H) {
   }
   A.registerSpot({
     id: 'jungle.bush', map: '*', radius: 1.4, los: false,   // [all-i] every bush on every map hides you the same
-    where: Wd => (Wd.breakables || []).filter(b => b.kind === 'bush').map(b => ({ x: b.x, z: b.z, y: 0.6, yaw: 0, floorY: gY(b.x, b.z), b })),
+    where: Wd => (Wd.breakables || []).filter(b => b.kind === 'bush' && !inSolid(Wd, b)).map(   // [push-i] not the bushes planted inside a giant tree's trunk / a wall (the camera sat in bark)
+      b => ({ x: b.x, z: b.z, y: 0.6, yaw: 0, floorY: gY(b.x, b.z), b })),
     label: 'Hide in the bush', sub: c => c.G.phase === 'outbreak' ? 'if they didn\'t see you dive in, they lose you' : 'crouch down in the leaves',
     canUse: (G, P, c) => { if (c.rec.b.broken) return false; const I = c.spot; if (I.dupe == null) I.dupe = c.map !== 'jungle' && A.find.spots('more.hide').some(o => Math.hypot(o.x - I.x, o.z - I.z) < 1.6); return !I.dupe; },   // [all-i] (more.js already hides you in this one)
     use(c) {

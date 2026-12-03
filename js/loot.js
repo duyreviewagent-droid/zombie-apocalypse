@@ -96,16 +96,32 @@ const T = {
 };
 export const LOOT_KINDS = T;   // [fix100] (stadium.js checks LOOT_KINDS.panel)
 // difficulty supply multiplier (main.js newGame sets LOOT.mul from save.diff): >1 = fuller containers, <1 = scarcer
-export const LOOT = { mul: 1 };
-const pickW = (list, r) => { let tot = 0; for (const x of list) tot += x[1]; let k = r() * tot; for (const x of list) { k -= x[1]; if (k <= 0) return x; } return list[list.length - 1]; };
+// seed: this run's seed (act/secrets.js sets it from G.armor.seed, saved with the run). Each run the town was picked
+// over differently: some runs are short on food and full of ammo, others the other way round (see runBias).
+export const LOOT = { mul: 1, seed: 0 };
+const hashS = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rand01 = key => { let t = (hashS(key) + 0x6D2B79F5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+let BIAS = null;
+function runBias() {
+  if (BIAS && BIAS.seed === LOOT.seed) return BIAS;
+  const sd = LOOT.seed || 0, cat = {}, more = {}, item = {}, kind = {};
+  if (sd) {
+    for (const c of ['food', 'drink', 'med', 'ammo', 'tool', 'throw', 'melee', 'gun', 'armor']) { cat[c] = 0.55 + rand01(sd + ':c:' + c) * 1.0; more[c] = rand01(sd + ':m:' + c) < 0.35 ? 1 : 0; }
+    for (const id in ITEMS) item[id] = 0.7 + rand01(sd + ':i:' + id) * 0.65;
+    for (const k in T) kind[k] = 0.8 + rand01(sd + ':k:' + k) * 0.45;   /* how picked-over each kind of place is this run */
+  }
+  return (BIAS = { seed: sd, cat, more, item, kind });
+}
+const pickW = (list, r, w = x => x[1]) => { let tot = 0; for (const x of list) tot += w(x); let k = r() * tot; for (const x of list) { k -= w(x); if (k <= 0) return x; } return list[list.length - 1]; };
 // what's in this container: [[item, n], ...]
 export function rollLoot(kind, r = Math.random) {
   const t = T[kind] || T.cabinet;
   const mul = LOOT.mul > 0 ? LOOT.mul : 1;
-  if (r() < (t.empty >= 1 ? 1 : Math.min(0.95, t.empty / mul))) return [];
+  const B = runBias(), cw = x => x[1] * (B.cat[ITEMS[x[0]].cat] || 1) * (B.item[x[0]] || 1);
+  if (r() < (t.empty >= 1 ? 1 : Math.min(0.95, t.empty * (B.kind[kind] || 1) / mul))) return [];
   const n = t.rolls[0] + Math.floor(r() * (t.rolls[1] - t.rolls[0] + 1)), out = new Map();
   for (let i = 0; i < n; i++) {
-    const [id, , a, b] = pickW(t.items, r);
+    const [id, , a, b0] = pickW(t.items, r, cw), b = b0 + (b0 > 1 ? B.more[ITEMS[id].cat] || 0 : 0);
     const k = Math.max(1, Math.round((a + Math.floor(r() * (b - a + 1))) * mul));
     if (ITEMS[id].cat === 'melee' || ITEMS[id].cat === 'gun' || ITEMS[id].cat === 'armor' || ITEMS[id].one) out.set(id, 1); else out.set(id, (out.get(id) || 0) + k);
   }

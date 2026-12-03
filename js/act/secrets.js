@@ -15,11 +15,12 @@
 // and E / USE picks it up: your hand goes to it, it goes into the pack (main.js addItem → melee / armor.js), a
 // "SECRET FOUND" toast. Found ones stay found for the run (G.armor.found, saved with the run).
 // The places are found from the map's own containers (by label), so they follow the map if it's moved about.
+// [rand] Each run hides them somewhere else (2-4 places each), and not every one is there every run: see 'the list'.
 // ============================================================================================================
 import * as THREE from 'three';
 import { makeMeleeMesh, MELEE } from '../melee.js';
 import { armorModel, ARMOR_DEF } from '../armor.js';
-import { ITEMS } from '../loot.js';
+import { ITEMS, LOOT } from '../loot.js';
 import { ITEM_ICON } from '../icons.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -93,48 +94,107 @@ function armorProp(ids) {
 }
 
 // ---------------------------------------------------------------- the list
-// at(W, A) → { x, z, floorY, yaw?, y? } or null; put(obj, p) places the model at it
+// Each run (a seed kept in G.armor.seed, so a saved run keeps it) picks, for every entry: whether it's there at all
+// (chance; at least one per map always is), which of its hiding places (spots: tried in a seeded order, the first
+// that fits wins; never two in one place) and, with a pool, which sword / which armour it is.
+// A spot: { cs: W => containers to hide it beside, r, maxR, label?, sub?, stone? } or { attic: true } or { fn(W, A) }.
+const C = (re, kind, r = 0.9, maxR = 2.5, x = {}) => ({ cs: W => byLabel(W, re, kind), r, maxR, ...x });
+const K = (kind, r = 0.9, maxR = 2.5, x = {}) => ({ cs: W => W.containers.filter(c => c.kind === kind && c.house != null), r, maxR, ...x });
 const LIST = [
-  { id: 'secret.maple.katana', map: 'maple', items: ['katana'], attic: true, label: 'Something long by the old picture frames', sub: 'wrapped in oilcloth',
-    at: (W, A) => { const s = atticSpots(W)[0]; if (!s) return null; const p = s.at(-5.62, 0.25); return { x: p.x, z: p.z, floorY: s.floorY, y: 0.25, along: s.uz.clone(), house: s.house }; } },
-  { id: 'secret.maple.longsword', map: 'maple', items: ['longsword'], attic: true, label: 'A long bundle under the eaves', sub: 'against the gable wall',
-    at: (W, A) => { const L = atticSpots(W); if (L.length < 2) return null; const a = L[0].t; let best = L[1], bd = 0; for (const s of L.slice(1)) { const d = Math.hypot(s.t.x - a.x, s.t.z - a.z); if (d > bd) { bd = d; best = s; } } const p = best.at(-5.62, 0.25); return { x: p.x, z: p.z, floorY: best.floorY, y: 0.25, along: best.uz.clone(), house: best.house }; } },
-  { id: 'secret.maple.vest', map: 'maple', items: ['vestStab'], label: 'Police stab vest', sub: 'dumped beside the cruiser', armor: true,
-    at: (W, A) => { const c = byLabel(W, /Police cruiser/i)[0] || W.containers.find(c => c.kind === 'police'); return c ? beside(A, c, 1.1, 3) : null; } },
-  { id: 'secret.maple.moto', map: 'maple', items: ['helmetMoto', 'pads'], label: 'A motorbike helmet and pads', sub: 'on the garage floor', armor: true,
-    at: (W, A) => { const c = W.containers.find(c => c.kind === 'garage' && c.house); return c ? beside(A, c) : null; } },
-  { id: 'secret.desert.sabre', map: 'desert', items: ['sabre'], label: 'A loose flagstone', sub: 'something under it', stone: true,
-    at: (W, A) => { const c = byLabel(W, /Sacristy/i)[0] || byLabel(W, /chapel|Father/i)[0]; return c ? beside(A, c, 0.8) : null; } },
-  { id: 'secret.desert.plate', map: 'desert', items: ['plateCarrier'], label: 'An army plate carrier', sub: 'by the ammo crate', armor: true,
-    at: (W, A) => { const c = byLabel(W, /Army ammo crate/i)[0]; return c ? beside(A, c, 1.0, 3) : null; } },
-  { id: 'secret.desert.moto', map: 'desert', items: ['helmetMoto'], label: 'A motorbike helmet', sub: 'under the workbench', armor: true,
-    at: (W, A) => { const c = byLabel(W, /^Workbench/i, 'garage')[0]; return c ? beside(A, c) : null; } },
-  { id: 'secret.prison.katana', map: 'prison', items: ['katana'], label: 'An evidence bag behind the safe', sub: 'CONFISCATED — do not open', wrap: 'bag',
-    at: (W, A) => { const c = byLabel(W, /warden's safe/i)[0] || byLabel(W, /warden/i)[0]; return c ? beside(A, c, 0.75, 2.5) : null; } },
-  { id: 'secret.prison.riot', map: 'prison', items: ['armorRiot', 'helmetRiot'], label: 'Riot gear', sub: 'armour and a helmet, by the gun locker', armor: true,
-    at: (W, A) => { const c = byLabel(W, /Control gun locker/i)[0] || byLabel(W, /gun locker/i)[0]; return c ? beside(A, c, 0.9, 3) : null; } },
-  { id: 'secret.jungle.longsword', map: 'jungle', items: ['longsword'], label: 'A long bundle in waxed cloth', sub: 'beside the carved chest',
-    at: (W, A) => { const c = byLabel(W, /Carved stone chest/i)[0]; return c ? { x: c.x + 1.75, z: c.z + 0.2, floorY: c.floorY != null ? c.floorY : Math.max(0, c.y - 0.95) } : null; } },   // in the hilltop shrine, beside the altar
-  { id: 'secret.jungle.ranger', map: 'jungle', items: ['vestStab', 'pads'], label: 'A ranger\'s vest and pads', sub: 'by the gun locker', armor: true,
-    at: (W, A) => { const c = byLabel(W, /Ranger/i, 'police')[0] || byLabel(W, /Ranger/i)[0]; return c ? beside(A, c, 0.9, 3) : null; } },
-  { id: 'secret.stadium.sabre', map: 'stadium', items: ['sabre'], label: 'Something wrapped up behind the shelves', sub: 'in the storeroom',
-    at: (W, A) => { const c = byLabel(W, /Parts shelves/i)[0] || byLabel(W, /Groundsman/i)[0]; return c ? beside(A, c, 0.8, 2.5) : null; } },
-  { id: 'secret.stadium.security', map: 'stadium', items: ['vestPadded', 'helmetRiot'], label: 'Stewards\' gear', sub: 'a padded vest and a riot helmet', armor: true,
-    at: (W, A) => { const c = byLabel(W, /Officials/i)[0] || byLabel(W, /Reception/i)[0]; return c ? beside(A, c, 0.9, 3) : null; } },
+  { id: 'secret.maple.katana', map: 'maple', items: ['katana'], attic: true, chance: 0.85, label: 'Something long by the old picture frames', sub: 'wrapped in oilcloth',
+    spots: [{ attic: true }, { attic: true }, K('closet', 0.8, 2.2, { label: 'Something long at the back of a closet' }), K('garage', 0.8, 2.5, { label: 'A long bundle behind the garage shelves' })] },
+  { id: 'secret.maple.longsword', map: 'maple', items: ['longsword'], attic: true, chance: 0.85, label: 'A long bundle under the eaves', sub: 'against the gable wall',
+    spots: [{ attic: true }, { attic: true }, K('shed', 0.8, 2.5, { label: 'A long bundle in the shed', sub: 'wrapped in oilcloth' }), K('closet', 0.8, 2.2, { label: 'A long bundle in a closet', sub: 'wrapped in oilcloth' })] },
+  { id: 'secret.maple.vest', map: 'maple', items: ['vestStab'], label: 'Police stab vest', sub: 'dumped beside the cruiser', armor: true, chance: 0.75,
+    spots: [C(/Police cruiser/i, null, 1.1, 3), C(/Ambulance/i, null, 1.1, 3, { sub: 'dumped by the ambulance' }), C(/Wrecked car/i, 'car', 1.1, 3, { sub: 'dumped by a wrecked car' })] },
+  { id: 'secret.maple.moto', map: 'maple', items: ['helmetMoto', 'pads'], label: 'A motorbike helmet and pads', sub: 'on the garage floor', armor: true, chance: 0.75,
+    pool: [['helmetMoto', 'pads'], ['helmetMoto'], ['pads', 'vestPadded']],
+    spots: [K('garage'), K('shed', 0.9, 2.5, { sub: 'on the shed floor' }), C(/Station kiosk/i, 'garage', 0.9, 3, { sub: 'behind the gas station kiosk' })] },
+  { id: 'secret.desert.sabre', map: 'desert', items: ['sabre'], label: 'A loose flagstone', sub: 'something under it', chance: 0.85, pool: [['sabre'], ['sabre'], ['katana']],
+    spots: [C(/Sacristy/i, null, 0.8, 2.2, { stone: true }), C(/Closet under the stairs/i, null, 0.8, 2.5, { label: 'Something wrapped up under the stairs', sub: 'behind the old brooms' }),
+      C(/Wooden chest/i, 'dresser', 0.8, 2.5, { label: 'A long bundle beside a chest', sub: 'wrapped in oilcloth' }), C(/Somebody's stash/i, null, 0.8, 2.5, { label: 'A long bundle by the stash', sub: 'wrapped in oilcloth' })] },
+  { id: 'secret.desert.plate', map: 'desert', items: ['plateCarrier'], label: 'An army plate carrier', sub: 'by the ammo crate', armor: true, chance: 0.75,
+    spots: [C(/Army ammo crate/i, null, 1.0, 3), C(/Pilot's locker/i, null, 1.0, 3, { sub: 'by the pilot\'s locker' }), C(/Truck bed/i, 'truck', 1.1, 3, { sub: 'dumped by the truck' })] },
+  { id: 'secret.desert.moto', map: 'desert', items: ['helmetMoto'], label: 'A motorbike helmet', sub: 'under the workbench', armor: true, chance: 0.75, pool: [['helmetMoto'], ['helmetMoto', 'pads']],
+    spots: [C(/^Workbench/i, 'garage'), C(/Tool crate/i, null, 0.9, 2.5, { sub: 'behind the tool crate' }), C(/Tool chest|Grove tools/i, 'shed', 0.9, 2.5, { sub: 'by the tool chest' })] },
+  { id: 'secret.prison.katana', map: 'prison', items: ['katana'], label: 'An evidence bag behind the safe', sub: 'CONFISCATED — do not open', wrap: 'bag', chance: 0.85, pool: [['katana'], ['katana'], ['sabre']],
+    spots: [C(/warden's safe/i, null, 0.75, 2.5), C(/Officers' station drawer/i, null, 0.75, 2.5, { label: 'An evidence bag under the officers\' desk' }), C(/Staff lockers/i, 'closet', 0.75, 2.5, { label: 'An evidence bag behind the staff lockers' })] },
+  { id: 'secret.prison.riot', map: 'prison', items: ['armorRiot', 'helmetRiot'], label: 'Riot gear', sub: 'armour and a helmet, by the gun locker', armor: true, chance: 0.75,
+    spots: [C(/Control gun locker/i, null, 0.9, 3), C(/Tower.*gun locker/i, 'police', 0.9, 3, { sub: 'armour and a helmet, by the tower locker' }), C(/Officers' station drawer/i, null, 0.9, 3, { sub: 'armour and a helmet, by the officers\' station' })] },
+  { id: 'secret.jungle.longsword', map: 'jungle', items: ['longsword'], label: 'A long bundle in waxed cloth', sub: 'beside the carved chest', chance: 0.85, pool: [['longsword'], ['longsword'], ['katana']],
+    spots: [{ fn: (W) => { const c = byLabel(W, /Carved stone chest/i)[0]; return c ? { x: c.x + 1.75, z: c.z + 0.2, floorY: c.floorY != null ? c.floorY : Math.max(0, c.y - 0.95) } : null; } },   // in the hilltop shrine, beside the altar
+      C(/Expedition chest|Supply chest/i, 'closet', 0.8, 2.5, { sub: 'behind a supply chest' }), C(/Plane cargo hold/i, 'truck', 0.9, 3, { sub: 'by the wrecked plane' })] },
+  { id: 'secret.jungle.ranger', map: 'jungle', items: ['vestStab', 'pads'], label: 'A ranger\'s vest and pads', sub: 'by the gun locker', armor: true, chance: 0.75,
+    spots: [C(/Ranger/i, 'police', 0.9, 3), C(/Footlocker/i, 'closet', 0.9, 3, { sub: 'beside a footlocker' }), C(/Generator toolbox/i, 'garage', 0.9, 3, { sub: 'by the generator' })] },
+  { id: 'secret.stadium.sabre', map: 'stadium', items: ['sabre'], label: 'Something long, wrapped up', sub: 'behind the storeroom shelves', chance: 0.85, pool: [['sabre'], ['sabre'], ['longsword']],
+    spots: [C(/Parts shelves/i, null, 0.8, 2.5), C(/Groundsman/i, null, 0.8, 2.5, { sub: 'by the groundsman\'s bench' }), C(/Shipping container/i, null, 0.8, 3, { sub: 'by the shipping container' }), C(/Workshop bench/i, null, 0.8, 2.5, { sub: 'under the workshop bench' })] },
+  { id: 'secret.stadium.security', map: 'stadium', items: ['vestPadded', 'helmetRiot'], label: 'Stewards\' gear', sub: 'a padded vest and a riot helmet', armor: true, chance: 0.75,
+    spots: [C(/Officials/i, null, 0.9, 3), C(/Police equipment locker/i, null, 0.9, 3, { sub: 'by the police locker' }), C(/Reception/i, null, 0.9, 3, { sub: 'behind the reception desk' })] },
 ];
 
+// ---------------------------------------------------------------- this run's seed and plan
+const hashS = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rand01 = key => { let t = (hashS(key) + 0x6D2B79F5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+function seedOf(G) {
+  if (!G) return 1;
+  if (!G.armor || typeof G.armor !== 'object') G.armor = {};
+  if (!G.armor.seed) G.armor.seed = 1 + Math.floor(Math.random() * 2147483646);
+  return G.armor.seed;
+}
+let PLAN = { W: null, seed: 0, by: new Map(), taken: new Set(), houses: new Set(), show: null };
+function planOf(def) { return PLAN.by.get(def.id) || null; }
+function planFor(W, A, def) {
+  const seed = seedOf(A.G);
+  if (PLAN.W !== W || PLAN.seed !== seed) PLAN = { W, seed, by: new Map(), taken: new Set(), houses: new Set(), show: null };
+  if (PLAN.by.has(def.id)) return PLAN.by.get(def.id);
+  const R = k => rand01(seed + ':' + def.id + ':' + k);
+  if (!PLAN.show) {   // which of this map's entries are there this run (at least one)
+    PLAN.show = new Set(); const mine = LIST.filter(d => d.map === def.map);
+    for (const d of mine) if (rand01(seed + ':' + d.id + ':show') < (d.chance ?? 1)) PLAN.show.add(d.id);
+    if (!PLAN.show.size && mine.length) PLAN.show.add(mine.reduce((a, d) => rand01(seed + ':' + d.id + ':show') < rand01(seed + ':' + a.id + ':show') ? d : a).id);
+  }
+  let out = null;
+  if (PLAN.show.has(def.id) || found(A.G)[def.id]) {
+    const items = def.pool ? def.pool[Math.floor(R('pool') * def.pool.length)] : def.items;
+    const order = def.spots.map((s, i) => ({ s, k: R('spot' + i) })).sort((a, b) => a.k - b.k).map(o => o.s);
+    for (const s of order) {
+      let p = null, c = null;
+      try {
+        if (s.attic) {
+          const L = atticSpots(W).filter(a => !PLAN.houses.has(a.house));
+          if (L.length) { const a = L[Math.floor(R('attic') * L.length)]; const q = a.at(-5.62, 0.25); p = { x: q.x, z: q.z, floorY: a.floorY, y: 0.25, along: a.uz.clone(), house: a.house }; }
+        } else if (s.fn) p = s.fn(W, A);
+        else {
+          const L = s.cs(W).filter(c2 => !PLAN.taken.has(c2));
+          if (L.length) { c = L[Math.floor(R('c' + L.length) * L.length)]; p = beside(A, c, s.r, s.maxR); }
+        }
+      } catch (e) { console.warn('[secrets] ' + def.id, e); p = null; }
+      if (!p) continue;
+      if (c) PLAN.taken.add(c);
+      if (p.house != null) PLAN.houses.add(p.house); else if (c && c.house != null && s.attic) PLAN.houses.add(c.house);
+      const named = items.map(nameOf).join(' + ');
+      const label = s.label || (def.armor && items.join() !== def.items.join() ? (items.length > 1 ? named : 'A ' + named.toLowerCase()) : def.label);
+      out = { p, items, label, sub: s.sub || (s.label ? 'wrapped in oilcloth' : def.sub), stone: !!(s.stone), rot: R('rot') * Math.PI * 2 };
+      if (def.wrap === 'bag' && !s.sub) out.sub = def.sub;
+      break;
+    }
+  }
+  PLAN.by.set(def.id, out);
+  return out;
+}
+
 // ---------------------------------------------------------------- the model for an entry at its place
-function makeProp(def, p) {
-  const g = new THREE.Group(), id = def.items[0];
+function makeProp(def, pl) {
+  const p = pl.p, g = new THREE.Group(), id = pl.items[0];
   g.position.set(p.x, p.floorY, p.z);
-  if (def.armor) { g.add(armorProp(def.items)); g.rotation.y = Math.random() * Math.PI * 2; }
+  if (def.armor) { g.add(armorProp(pl.items)); g.rotation.y = pl.rot; }
   else {
     const s = swordProp(id, def.wrap || 'cloth');
     if (p.along) { // laid on the boards along the gable wall, the hilt towards you
       g.rotation.y = Math.atan2(-p.along.z, p.along.x); s.rotation.set(0, 0, Math.PI / 2); s.position.set(0.4, 0.035, 0);
-    } else { s.rotation.set(0, 0, Math.PI / 2); s.position.set(0.2, 0.035, 0); g.rotation.y = Math.random() * Math.PI * 2; }
+    } else { s.rotation.set(0, 0, Math.PI / 2); s.position.set(0.2, 0.035, 0); g.rotation.y = pl.rot; }
     g.add(s);
-    if (def.stone) { // the flagstone, lifted a little off the bundle
+    if (pl.stone) { // the flagstone, lifted a little off the bundle
       const st = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.42), mats().stone); st.position.set(0.18, 0.05, 0.08); st.rotation.set(0.06, 0.2, 0.08); st.castShadow = true; st.receiveShadow = true; g.add(st);
     }
   }
@@ -143,19 +203,26 @@ function makeProp(def, p) {
 
 export default function setup(A) {
   // keep the models in step with the run: hidden once found (a saved run too), back after a new run
-  A.tick(() => { const f = found(A.G); for (const m of MESHES) if (m.world === A.world) m.obj.visible = !f[m.id]; return true; });
+  let seenSeed = null;
+  A.tick(() => {
+    const G = A.G, f = found(G);
+    if (G && G.state === 'play') { const sd = seedOf(G); LOOT.seed = sd; if (sd !== seenSeed) { seenSeed = sd; A.refresh(); } }   // a new run (or a loaded one): the secrets move
+    for (const m of MESHES) if (m.world === A.world) m.obj.visible = !f[m.id];
+    return true;
+  });
   for (const def of LIST) {
     A.registerSpot({
       id: def.id, map: def.map, radius: 2.0, ...(def.attic ? { los: false } : {}),   // (an attic is over several rooms: the room check would say no)
       where: (W, A2) => {
         // the models from another map go (a map change rebuilds the world)
         for (let i = MESHES.length - 1; i >= 0; i--) if (MESHES[i].world !== W || MESHES[i].id === def.id) { MESHES[i].obj.removeFromParent(); MESHES.splice(i, 1); }
-        let p = null; try { p = def.at(W, A2); } catch (e) { console.warn('[secrets] ' + def.id, e); }
-        if (!p) return [];
-        const obj = makeProp(def, p); A2.scene.add(obj); MESHES.push({ id: def.id, obj, world: W });
+        const pl = planFor(W, A2, def);
+        if (!pl) return [];
+        const p = pl.p, obj = makeProp(def, pl); A2.scene.add(obj); MESHES.push({ id: def.id, obj, world: W });
+        obj.visible = !found(A2.G)[def.id];
         return [{ x: p.x, z: p.z, y: p.y ?? 0.35, floorY: p.floorY || 0, yaw: 0, obj }];
       },
-      label: () => def.label, sub: () => def.sub,
+      label: () => (planOf(def) || def).label, sub: () => (planOf(def) || def).sub,
       canUse: (G) => !found(G)[def.id],
       use: (c) => {
         const G = c.G; if (found(G)[def.id]) return;
@@ -165,15 +232,16 @@ export default function setup(A) {
         c.later(() => {
           if (found(G)[def.id]) return;
           G.armor ||= {}; G.armor.found ||= {};
-          for (const id of def.items) { const r = c.addItem(id, 1); void r; }
+          const items = (planOf(def) || def).items;
+          for (const id of items) { const r = c.addItem(id, 1); void r; }
           G.armor.found[def.id] = 1;
           if (c.obj) c.obj.visible = false;
           const sword = !def.armor;
           c.sound(sword ? 'r/metal_hit' : 'r/rummage', at, sword ? { n: 5, gain: 0.22, rate: 1.7 } : { n: 29, gain: 0.4, rate: 1.1 });
           c.SND.pickup && c.SND.pickup(sword ? 'weapon' : 'item');
-          const what = def.items.map(nameOf).join(' + ');
-          c.toast(`SECRET FOUND — ${what}`, 'gold', ITEM_ICON[def.items[0]] || 'sword');
-          if (sword) c.later(() => c.think(`${nameOf(def.items[0])}. ${MELEE[def.items[0]] && MELEE[def.items[0]].twoHand ? 'Two hands on this one.' : 'Light in the hand.'} Slot 2.`, 3), 1.2);
+          const what = items.map(nameOf).join(' + ');
+          c.toast(`SECRET FOUND — ${what}`, 'gold', ITEM_ICON[items[0]] || 'sword');
+          if (sword) c.later(() => c.think(`${nameOf(items[0])}. ${MELEE[items[0]] && MELEE[items[0]].twoHand ? 'Two hands on this one.' : 'Light in the hand.'} Slot 2.`, 3), 1.2);
           try { const ACH = window.ZA && window.ZA.ACH; if (ACH && ACH.event) ACH.event('secretFound'); } catch { }   // (an achievement hook, for when achieve.js has one)
         }, 0.6);
       },

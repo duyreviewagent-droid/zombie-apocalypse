@@ -93,6 +93,7 @@ const A = { THREE, registerSpot, registerKind, onBuild, registerPose, find, spac
   get map() { return mapId(); }, get world() { return E && E.world; }, get G() { return E && E.G; }, get P() { return P(); }, get SND() { return E && E.SND; },
   get scene() { return E && E.scene; }, get camera() { return E && E.camera; }, get mp() { return online(); }, get touch() { return !!(E && E.TOUCH); },
   sound: (name, pos, opt) => playFile(name, pos, opt), toast: (...a) => E && E.toast(...a), think: (...a) => E && E.think(...a),
+  refresh: () => { dirty = true; },   /* re-ask every spot where it is (secrets.js: a new run's seed) */
   noise: (p, r) => E && E.noise(p, r), buff: (n, s, eff) => buff(n, s, eff), minigame: (fn, opt) => minigame(fn, opt), tick: fn => TICKS.add(fn),
 };
 

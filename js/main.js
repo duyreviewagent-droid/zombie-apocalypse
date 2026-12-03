@@ -3484,7 +3484,7 @@ function updateCamera(dt) {
   }
   // [push] wedged outdoors (hiding in a bush against a tree's buttress roots, backed into a wall / a trunk): no room behind
   // you at eye height → the camera rises and looks down over you instead of sitting in the bark
-  if (!DC && !fpNow && !G.scoped && S && P.alive && !inside && !onRoof && G.state === 'play') {   // [push]
+  if (!DC && !fpNow && !G.scoped && S && P.alive && !inside && !onRoof && G.state === 'play' && ACT.posed()) {   // [push] [push-i] only while hiding in a bush / posed: backed against an ordinary wall the old over-the-shoulder pull-in applies (no look-down, no auto-swing of G.camYaw)
     const bk = V(), wp = V(), need = Math.min(G.camBase, 2.2), freeAt = d => { wp.copy(pivot).addScaledVector(d, need); const sp = camSphere(pivot, d, wp, need, 0.25, gy0 + 6, false, right); return Math.min(sp.c, sp.s); };   // [push] the lens' sphere, not just its centre
     dirOf(pitch, bk).negate(); const f0 = freeAt(bk);   // [push]
     if (f0 < 1.1) { let best = f0; for (let k = 1; k <= 12; k++) { const tt = -k * 0.11; dirOf(pitch + tt, bk).negate(); const fr = freeAt(bk); if (fr > best + 0.05) { best = fr; tilt = tt; } if (fr >= need - 0.01) break; }   // [push]
