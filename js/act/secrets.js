@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { makeMeleeMesh, MELEE } from '../melee.js';
 import { armorModel, ARMOR_DEF } from '../armor.js';
 import { ITEMS, LOOT } from '../loot.js';
+import * as MP from '../mp.js';
 import { ITEM_ICON } from '../icons.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -132,35 +133,57 @@ const LIST = [
     spots: [C(/Officials/i, null, 0.9, 3), C(/Police equipment locker/i, null, 0.9, 3, { sub: 'by the police locker' }), C(/Reception/i, null, 0.9, 3, { sub: 'behind the reception desk' })] },
 ];
 
+// online: a copy of each per extra player (copy k is there when the game started with k or more players)
+const ALL = [...LIST, ...LIST.flatMap(d => [2, 3, 4].map(k => ({ ...d, id: d.id + '#' + k, copy: k })))];
+
 // ---------------------------------------------------------------- this run's seed and plan
+// online, everybody uses the host's start seed (net.js settings.seed) and its player count (settings.n), so the
+// secrets (and the loot's run bias) are the same for everyone in the game
 const hashS = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const rand01 = key => { let t = (hashS(key) + 0x6D2B79F5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const mpOn = () => { try { return MP.on(); } catch { return false; } };
 function seedOf(G) {
   if (!G) return 1;
   if (!G.armor || typeof G.armor !== 'object') G.armor = {};
+  const st = mpOn() && MP.NETMOD.settings ? MP.NETMOD.settings() : null;
+  if (st && st.seed != null && G.armor.mpSeed !== st.seed) {
+    G.armor.mpSeed = st.seed; G.armor.seed = 1 + ((st.seed >>> 0) % 2147483646);
+    G.armor.np = Math.max(1, Math.min(4, st.n || (MP.players ? MP.players().length : 1) || 1));
+  }
   if (!G.armor.seed) G.armor.seed = 1 + Math.floor(Math.random() * 2147483646);
   return G.armor.seed;
 }
+const npOf = G => (mpOn() && G && G.armor && G.armor.np) || 1;   // players at the start of this online game (1 offline)
+const sharedLoot = () => { try { return MP._opt.opt('loot') !== 'individual'; } catch { return true; } };
 let PLAN = { W: null, seed: 0, by: new Map(), taken: new Set(), houses: new Set(), show: null };
 function planOf(def) { return PLAN.by.get(def.id) || null; }
 function planFor(W, A, def) {
   const seed = seedOf(A.G);
-  if (PLAN.W !== W || PLAN.seed !== seed) PLAN = { W, seed, by: new Map(), taken: new Set(), houses: new Set(), show: null };
+  const np = npOf(A.G);
+  if (PLAN.W !== W || PLAN.seed !== seed || PLAN.np !== np) PLAN = { W, seed, np, by: new Map(), taken: new Set(), houses: new Set(), pts: [], show: null };
   if (PLAN.by.has(def.id)) return PLAN.by.get(def.id);
   const R = k => rand01(seed + ':' + def.id + ':' + k);
   if (!PLAN.show) {   // which of this map's entries are there this run (at least one)
     PLAN.show = new Set(); const mine = LIST.filter(d => d.map === def.map);
     for (const d of mine) if (rand01(seed + ':' + d.id + ':show') < (d.chance ?? 1)) PLAN.show.add(d.id);
+    if (np > 1) for (const d of ALL) if (d.map === def.map && (d.copy || 1) <= np) PLAN.show.add(d.id);   /* online: all of them, and a copy each per extra player */
     if (!PLAN.show.size && mine.length) PLAN.show.add(mine.reduce((a, d) => rand01(seed + ':' + d.id + ':show') < rand01(seed + ':' + a.id + ':show') ? d : a).id);
   }
   let out = null;
   if (PLAN.show.has(def.id) || found(A.G)[def.id]) {
     const items = def.pool ? def.pool[Math.floor(R('pool') * def.pool.length)] : def.items;
     const order = def.spots.map((s, i) => ({ s, k: R('spot' + i) })).sort((a, b) => a.k - b.k).map(o => o.s);
-    for (const s of order) {
+    const far = q => q && PLAN.pts.every(o => Math.hypot(o.x - q.x, o.z - q.z) > 1.4);
+    for (const s of [...order, ...order.map(o => ({ ...o, again: true }))]) {
       let p = null, c = null;
       try {
-        if (s.attic) {
+        if (s.again) {   // (a copy, every place already used: another free patch beside one of them)
+          if (s.attic || s.fn) continue;
+          const L = s.cs(W); if (!L.length) continue; c = L[Math.floor(R('a' + L.length) * L.length)];
+          const fy = c.floorY || 0;
+          for (let j = 0; j < 10 && !p; j++) { const a = R('ang' + j) * 6.283, d = 1.5 + j * 0.12, x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
+            if (A.spaceFree(x, z, s.r * 0.8, fy) && (!A.world.walkable || A.world.walkable(x, z)) && far({ x, z })) p = { x, z, floorY: fy }; }
+        } else if (s.attic) {
           const L = atticSpots(W).filter(a => !PLAN.houses.has(a.house));
           if (L.length) { const a = L[Math.floor(R('attic') * L.length)]; const q = a.at(-5.62, 0.25); p = { x: q.x, z: q.z, floorY: a.floorY, y: 0.25, along: a.uz.clone(), house: a.house }; }
         } else if (s.fn) p = s.fn(W, A);
@@ -169,8 +192,9 @@ function planFor(W, A, def) {
           if (L.length) { c = L[Math.floor(R('c' + L.length) * L.length)]; p = beside(A, c, s.r, s.maxR); }
         }
       } catch (e) { console.warn('[secrets] ' + def.id, e); p = null; }
-      if (!p) continue;
+      if (!p || !far(p)) continue;
       if (c) PLAN.taken.add(c);
+      PLAN.pts.push({ x: p.x, z: p.z });
       if (p.house != null) PLAN.houses.add(p.house); else if (c && c.house != null && s.attic) PLAN.houses.add(c.house);
       const named = items.map(nameOf).join(' + ');
       const label = s.label || (def.armor && items.join() !== def.items.join() ? (items.length > 1 ? named : 'A ' + named.toLowerCase()) : def.label);
@@ -206,11 +230,16 @@ export default function setup(A) {
   let seenSeed = null;
   A.tick(() => {
     const G = A.G, f = found(G);
-    if (G && G.state === 'play') { const sd = seedOf(G); LOOT.seed = sd; if (sd !== seenSeed) { seenSeed = sd; A.refresh(); } }   // a new run (or a loaded one): the secrets move
+    if (G && G.state === 'play') {   // a new run (or a loaded one): the secrets move
+      const sd = seedOf(G), np = npOf(G), key = sd + ':' + np; LOOT.seed = sd; LOOT.np = np > 1 && sharedLoot() ? np : 1;
+      if (key !== seenSeed) { seenSeed = key; A.refresh(); }
+    }
     for (const m of MESHES) if (m.world === A.world) m.obj.visible = !f[m.id];
     return true;
   });
-  for (const def of LIST) {
+  // shared loot online: a friend found one, so it's gone for you too
+  MP.hooks.secret = e => { const G = A.G; if (!G || !e || !e.id || !ALL.some(d => d.id === e.id) || (sharedLoot() === false)) return; G.armor ||= {}; G.armor.found ||= {}; G.armor.found[e.id] = 1; };
+  for (const def of ALL) {
     A.registerSpot({
       id: def.id, map: def.map, radius: 2.0, ...(def.attic ? { los: false } : {}),   // (an attic is over several rooms: the room check would say no)
       where: (W, A2) => {
@@ -235,6 +264,7 @@ export default function setup(A) {
           const items = (planOf(def) || def).items;
           for (const id of items) { const r = c.addItem(id, 1); void r; }
           G.armor.found[def.id] = 1;
+          try { if (mpOn() && sharedLoot()) MP.NETMOD.event('secret', { id: def.id }); } catch { }
           if (c.obj) c.obj.visible = false;
           const sword = !def.armor;
           c.sound(sword ? 'r/metal_hit' : 'r/rummage', at, sword ? { n: 5, gain: 0.22, rate: 1.7 } : { n: 29, gain: 0.4, rate: 1.1 });
@@ -249,4 +279,4 @@ export default function setup(A) {
     });
   }
 }
-export const _SECRETS = LIST;
+export const _SECRETS = ALL;

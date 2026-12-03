@@ -98,7 +98,8 @@ export const LOOT_KINDS = T;   // [fix100] (stadium.js checks LOOT_KINDS.panel)
 // difficulty supply multiplier (main.js newGame sets LOOT.mul from save.diff): >1 = fuller containers, <1 = scarcer
 // seed: this run's seed (act/secrets.js sets it from G.armor.seed, saved with the run). Each run the town was picked
 // over differently: some runs are short on food and full of ammo, others the other way round (see runBias).
-export const LOOT = { mul: 1, seed: 0 };
+// np: players in an online game with SHARED loot (act/secrets.js sets it): 2 players = about twice the stuff, up to 4
+export const LOOT = { mul: 1, seed: 0, np: 1 };
 const hashS = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const rand01 = key => { let t = (hashS(key) + 0x6D2B79F5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 let BIAS = null;
@@ -118,8 +119,10 @@ export function rollLoot(kind, r = Math.random) {
   const t = T[kind] || T.cabinet;
   const mul = LOOT.mul > 0 ? LOOT.mul : 1;
   const B = runBias(), cw = x => x[1] * (B.cat[ITEMS[x[0]].cat] || 1) * (B.item[x[0]] || 1);
+  const np = Math.max(1, Math.min(4, LOOT.np | 0 || 1));
   if (r() < (t.empty >= 1 ? 1 : Math.min(0.95, t.empty * (B.kind[kind] || 1) / mul))) return [];
-  const n = t.rolls[0] + Math.floor(r() * (t.rolls[1] - t.rolls[0] + 1)), out = new Map();
+  let n = 0; for (let j = 0; j < np; j++) n += t.rolls[0] + Math.floor(r() * (t.rolls[1] - t.rolls[0] + 1));
+  const out = new Map();
   for (let i = 0; i < n; i++) {
     const [id, , a, b0] = pickW(t.items, r, cw), b = b0 + (b0 > 1 ? B.more[ITEMS[id].cat] || 0 : 0);
     const k = Math.max(1, Math.round((a + Math.floor(r() * (b - a + 1))) * mul));

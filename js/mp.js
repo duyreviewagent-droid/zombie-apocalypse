@@ -213,6 +213,7 @@ function onEvent(e) {
   switch (e.k) {
     case 'stage': if (isClient() && e.stage > (e.prev ?? 0)) { G.stage = e.prev ?? 0; X.setStage(e.stage, 0.3); } break;
     case 'shot': { const W = WEAPONS[e.w]; if (W && X.SND.gun && e.x != null) X.SND.gun(W.snd, V(e.x, 1.4, e.z)); break; }
+    case 'secret': if (hooks.secret) hooks.secret(e); break;   /* [rand] a friend found a hidden sword / armour (act/secrets.js) */
     case 'saved': CHAT.system(`${e.name || 'A friend'} made it out!`); X.toast(`${e.name || 'A friend'} made it out!`, 'good'); break;
     case 'down': CHAT.system(`${e.name || 'A friend'} is down!`); break;
     case 'pvp': if (!NET.ffOn()) break; lastHit = { by: e.from, t: performance.now() }; X.pvpHurt(e.dmg, remote(e.from), e); break;
