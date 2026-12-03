@@ -303,7 +303,7 @@ export function initTouch(A) {
   function stickEnd() {
     if (ST.id != null) { const dur = performance.now() - ST.t0;   // [mob] (the reset below runs even with no thumb down)
       ST.lastTap = dur < 230 && ST.m < 0.3; ST.lastEnd = performance.now(); }   // [mob]
-    ST.id = null; ST.m = 0; ST.x = ST.y = 0; ST.tm = 0; ST.runT = 0; ST.sprint = false; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100] [mob]
+    ST.id = null; ST.m = 0; ST.x = ST.y = 0; ST.lx = ST.ly = 0; /* [details] */ ST.tm = 0; ST.runT = 0; ST.sprint = false; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100] [mob]
     stickEl.classList.add('idle'); knob.style.transform = '';
   }
   // [mob] start the stick with a touch (the open screen, or a thumb that lands on the "Use" prompt over the left side)
@@ -329,6 +329,7 @@ export function initTouch(A) {
     const L2 = Math.hypot(dx, dy), m = Math.min(1, L2 / RAD), dead = ST.tm > 0 ? 0.08 : 0.12;   // [push]
     const nx = L2 ? dx / L2 : 0, ny = L2 ? -dy / L2 : 0, lin = m < dead ? 0 : (m - dead) / (1 - dead), mm = 0.55 * lin + 0.45 * lin * lin;   // [push]
     ST.x = nx * mm; ST.y = ny * mm; ST.m = Math.min(1, L2 / RAD); ST.tm = mm;   // [push] tick() eases G.stick to it
+    ST.lx = nx * lin; ST.ly = ny * lin;   /* [details] G.stick carries the plain (dead-zoned, uncurved) push: main.js puts its own walk-speed curve, smooth(0.12, 0.6, m), on it — feeding it the eased value curved it twice (a big dead zone, then a jump). The ease-in stays for the car's steering (steerX). */
     if (!mm) G.stick = null;   // [push] let go: stops at once
     G.input = G.input || {}; G.input.steerX = A.driving && A.driving() ? ST.x : 0;   // [fix100] analog steering for drive.js
     const kx = Math.min(L2, RAD) * nx, ky = -Math.min(L2, RAD) * ny; knob.style.transform = `translate(${kx}px, ${ky}px)`;
@@ -445,7 +446,7 @@ export function initTouch(A) {
         if (S && S.id === 'sprint' && !(TU.wait > 0)) { TU.done.add('sprint'); TU.sprint = Math.max(TU.sprint || 0, 0.71); TU.wait = 1.1; const te = $('tut'); te && te.classList.add('ok'); } } }
     // [push] the stick eases in (~150 ms to 95%) instead of snapping — no lurch when the thumb lands off-centre; letting go stops at once
     if (ST.id != null && ST.tm > 0) { const a = 1 - Math.exp(-Math.min(0.1, dt) / 0.05);   // (its own state: jungle.js wraps G.stick while you swim)
-      ST.sx = (ST.sx || 0) + (ST.x - (ST.sx || 0)) * a; ST.sy = (ST.sy || 0) + (ST.y - (ST.sy || 0)) * a; G.stick = { x: ST.sx, y: ST.sy, m: Math.min(1, Math.hypot(ST.sx, ST.sy)) }; }   // [push]
+      ST.sx = (ST.sx || 0) + ((ST.lx ?? ST.x) - (ST.sx || 0)) * a; ST.sy = (ST.sy || 0) + ((ST.ly ?? ST.y) - (ST.sy || 0)) * a;   /* [details] the plain push, curved once (in main.js) */ G.stick = { x: ST.sx, y: ST.sy, m: Math.min(1, Math.hypot(ST.sx, ST.sy)) }; }   // [push]
     else ST.sx = ST.sy = 0;   // [push]
     uiT -= dt; if (uiT > 0) return; uiT = 0.1;
     mash.classList.toggle('show', grabbed);
@@ -627,5 +628,100 @@ export function initTouch(A) {
     + ' body.touch.phone #tut .th { padding-top: 6px !important; } body.touch.phone #tut .tf { padding-top: 0 !important; padding-bottom: 0 !important; } body.touch.phone #tutTitle { font-size: 18px !important; }'   // [mob] and the title / next always show
     + ' body.touch.phone #tut button { min-height: 34px !important; padding: 6px 6px !important; }'   // [mob]
     + ' body.touch.phone #tut .tf .dots { flex: 1 1 auto; min-width: 0; overflow: hidden; } body.touch.phone #tutNext { flex: none; white-space: nowrap; margin-left: 6px; }';   // [mob] 'skip this step' stays inside the box
+  document.head.appendChild(st);
+})();
+;(() => {   // [details] captions and toasts on any touch screen (SE, 13, iPad): each takes the nearest free spot, never over the
+  // weapon slots, a button (LAMP, FIRE, ...), the vitals or the tutorial card; the clock / objective / stick ring only as a last resort
+  if (typeof document === 'undefined') return;
+  const $ = id => document.getElementById(id), B = document.body;
+  const on = () => B.classList.contains('touch') && B.classList.contains('tcOn');
+  const shown = e => { if (!e) return null; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null; const cs = getComputedStyle(e); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05 ? null : r; };
+  const box = r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+  const HARD = '#tc .tb, #slots, #vitals, #tut.show, #zCount, #bossBar, #mpChatBtn, #actBuffs, #tcMash.show';
+  const SOFT = [['clock', 2.5, 'tcCovClk'], ['compass', 1.5, 'tcCovCmp'], ['obj', 1.5, 'tcCovObj'], ['tcStick', 12, ''], ['prompt', 20, '']];   // id, cost per sqrt(px²) covered, class that hides it
+  function obstacles(extra) {
+    const hard = []; for (const e of document.querySelectorAll(HARD)) { const r = shown(e); if (r) hard.push(box(r)); }
+    if (extra) hard.push(extra);
+    { const cx = innerWidth / 2, cy = innerHeight / 2, k = innerHeight < 500 ? 26 : 40; hard.push({ l: cx - k, t: cy - k, r: cx + k, b: cy + k }); }   // the crosshair stays clear
+    const soft = []; for (const [id, w, cls] of SOFT) { const e = $(id); if (!e) continue; const r = e.getBoundingClientRect(); if (r.width > 2 && getComputedStyle(e).display !== 'none' && (cls || shown(e))) soft.push([box(r), w, cls]); }
+    return { hard, soft };
+  }
+  const ovA = (a, q, g) => Math.max(0, Math.min(a.r, q.r + g) - Math.max(a.l, q.l - g)) * Math.max(0, Math.min(a.b, q.b + g) - Math.max(a.t, q.t - g));
+  // sizes: [[w, h], ...] on-screen px; anchor: where it would like to be (left, top); returns { l, t, w, h, cov: [classes] }
+  function search(sizes, ax, ay, O) {
+    const vr = $('vitals') && $('vitals').getBoundingClientRect(), sl = Math.max(6, vr && vr.width ? vr.left - 2 : 6),   /* (the vitals sit inside the safe area) */ W = innerWidth, H = innerHeight, G = 5;
+    let best = null;
+    sizes.forEach(([w, h], si) => {
+      if (w > W - 12 || h > H - 8) return;
+      for (let y = 4; y + h <= H - 4; y += 6) for (let x = sl; x + w <= W - 6; x += 6) {
+        const a = { l: x, t: y, r: x + w, b: y + h };
+        let c = (Math.abs(x + w / 2 - ax) + Math.abs(y - ay)) * 0.5 + si * 25; if (best && c >= best.c) continue;
+        let bad = false; for (const q of O.hard) if (ovA(a, q, G) > 0) { bad = true; break; } if (bad) continue;
+        for (const [q, k] of O.soft) { const o = ovA(a, q, 3); if (o) c += k * Math.sqrt(o); } if (best && c >= best.c) continue;
+        best = { l: x, t: y, w, h, c };
+      }
+    });
+    if (best) best.cov = O.soft.filter(([q, , cls]) => cls && ovA({ l: best.l, t: best.t, r: best.l + best.w, b: best.t + best.h }, q, 0) > 0).map(s => s[2]);
+    return best;
+  }
+  const setI = (el, o) => { for (const [k, v] of Object.entries(o)) el.style.setProperty(k, v, 'important'); };
+  const clrI = (el, ks) => { for (const k of ks) el.style.removeProperty(k); };
+  const cov = { cap: [], toast: [] };
+  const applyCov = () => { const all = new Set([...cov.cap, ...cov.toast]); for (const [, , cls] of SOFT) if (cls) B.classList.toggle(cls, all.has(cls)); };
+  const keyOf = () => { let k = innerWidth + 'x' + innerHeight; for (const e of document.querySelectorAll('#tc .tb, #slots, #vitals, #tut.show')) { const r = shown(e); if (r) k += ';' + (r.left | 0) + ',' + (r.top | 0); } return k; };   // (not the counter / boss bar: lanes() stacks those under the caption)
+  const okOf = (r, O) => !O.hard.some(q => ovA(box(r), q, 3) > 0) && !O.soft.some(([q, , cls]) => cls && ovA(box(r), q, 0) > 0);
+  let capKey = '', capRect = null, capMine = null, toastKey = '';
+  const CK = ['top', 'bottom', 'left', 'right', 'width', 'max-width', 'min-width', 'transform'];
+  // back to where the stylesheet / access.js lanes() put it (lanes() caches what it wrote in el._mob<prop>)
+  const capRestore = c => { for (const k of CK) { const v = c['_mob' + k]; if (v != null) c.style.setProperty(k, v, 'important'); else c.style.removeProperty(k); } capMine = null; };
+  const capApply = (c, m) => setI(c, { left: m.l + 'px', top: m.t + 'px', width: m.w + 'px', 'max-width': m.w + 'px', 'min-width': '0px', transform: 'none', bottom: 'auto', right: 'auto' });
+  function placeCaption(force) {
+    const c = $('caption'); if (!c) return;
+    const live = on() && c.classList.contains('show') && c.textContent.trim();
+    if (!live) { if (capKey) { capKey = ''; capRect = null; cov.cap = []; applyCov(); } return; }   /* (it fades out where it is) */
+    const O = obstacles(null), key = keyOf() + '|' + c.textContent;
+    if (key === capKey && !force) {   // nothing changed — unless lanes() wrote over our spot: put it back
+      if (capMine && capRect) { const r = c.getBoundingClientRect(); if (Math.abs(r.left - capRect.l) > 2 || Math.abs(r.top - capRect.t) > 2) capApply(c, capMine); }
+      return; }
+    capKey = key; capRestore(c);
+    const zm = parseFloat(getComputedStyle(c).zoom) || 1, d = c.getBoundingClientRect();   // the default spot: kept when it's free
+    if (okOf(d, O)) { capRect = box(d); cov.cap = []; applyCov(); return; }
+    const W = innerWidth, sizes = [];
+    for (const w of [Math.min(560, W * 0.6), W * 0.46, 340, 290, 250, 220, 190, 160]) { const ww = Math.round(Math.min(w, W - 16)); if (ww < 140 || sizes.some(s => s[0] === ww)) continue;
+      setI(c, { width: (ww / zm) + 'px', 'max-width': (ww / zm) + 'px', 'min-width': '0px', left: '0px', transform: 'none' }); const r = c.getBoundingClientRect(); sizes.push([Math.ceil(r.width), Math.ceil(r.height)]); }
+    const p = search(sizes, W / 2, d.top, O);
+    if (!p) { capRestore(c); capRect = box(c.getBoundingClientRect()); cov.cap = []; applyCov(); return; }
+    capMine = { l: +(p.l / zm).toFixed(1), t: +(p.t / zm).toFixed(1), w: +(p.w / zm).toFixed(1) }; capApply(c, capMine);
+    capRect = { l: p.l, t: p.t, r: p.l + p.w, b: p.t + p.h }; cov.cap = p.cov; applyCov();
+  }
+  function placeToasts(fresh) {
+    const tb = $('toasts'); if (!tb) return;
+    const kids = [...tb.children].filter(k => !k.classList.contains('out') && getComputedStyle(k).display !== 'none');
+    if (!on() || !kids.length) { if (toastKey) { toastKey = ''; cov.toast = []; applyCov(); } return; }
+    const O = obstacles(capRect), key = keyOf() + '|' + kids.length + '|' + kids[kids.length - 1].textContent + '|' + (capRect ? (capRect.l | 0) + ',' + (capRect.t | 0) : '');
+    if (key === toastKey && !fresh) return; toastKey = key;
+    const zm = parseFloat(getComputedStyle(tb).zoom) || 1, d = tb.getBoundingClientRect();
+    if (d.height && okOf(d, O)) { cov.toast = []; applyCov(); return; }   // main.js / the stylesheet put it somewhere free: leave it
+    const mw0 = kids.map(k => k.style.getPropertyValue('max-width')), sizes = [], W = innerWidth;
+    for (const w of [W * 0.36, 220, 180, 150, 125]) { const ww = Math.round(Math.min(w, W - 16)); if (sizes.some(s => s[0] >= ww - 4 && s[2] === ww)) continue;
+      for (const k of kids) k.style.setProperty('max-width', (ww / zm).toFixed(1) + 'px', 'important');
+      const r = tb.getBoundingClientRect(); sizes.push([Math.ceil(r.width), Math.ceil(r.height), ww]); }
+    const p = search(sizes.map(s => [s[0], s[1]]), d.left + d.width / 2, d.top, O);
+    if (!p) { kids.forEach((k, i) => mw0[i] ? k.style.setProperty('max-width', mw0[i], 'important') : k.style.removeProperty('max-width')); return; }
+    const ww = sizes.find(s => s[0] === p.w && s[1] === p.h)[2]; for (const k of kids) k.style.setProperty('max-width', (ww / zm).toFixed(1) + 'px', 'important');
+    setI(tb, { left: (p.l / zm).toFixed(1) + 'px', top: (p.t / zm).toFixed(1) + 'px', right: 'auto', bottom: 'auto' });
+    cov.toast = p.cov; applyCov();
+  }
+  window.ZA_CAPDBG = () => ({ capMine, capRect, capKey: capKey.slice(0, 40), cov });   // test hook
+  const run = (fc, ft) => { try { placeCaption(fc); placeToasts(ft); } catch (e) { /* layout only: never break the game */ } };
+  const start = () => {
+    const c = $('caption'), tb = $('toasts'); if (!c || !tb) return setTimeout(start, 500);
+    new MutationObserver(() => run(false, false)).observe(c, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => run(false, true)).observe(tb, { childList: true });
+    setInterval(() => run(false, false), 200); addEventListener('resize', () => setTimeout(() => run(true, true), 120));
+  };
+  start();
+  const st = document.createElement('style');
+  st.textContent = 'body.tcCovClk #clock, body.tcCovCmp #compass, body.tcCovObj #obj { opacity: 0 !important; transition: opacity .2s; }';   /* [details] what a caption / toast had to cover steps back while it's up */
   document.head.appendChild(st);
 })();

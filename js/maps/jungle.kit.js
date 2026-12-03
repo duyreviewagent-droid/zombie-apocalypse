@@ -832,3 +832,191 @@ export function wetFloor(K, gm) {
   gm.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|gfx-jwet';
   gm.needsUpdate = true;
 }
+
+// ---------------------------------------------------------------- [details] village backyards (Rio Verde's huts)
+// the things people leave out behind a jungle hut: a chicken pen and its coop, a hammock between posts, rain barrels,
+// stacked firewood, a laundry line, dugout canoes pulled up on the bank, a fishing net drying on a rack, banana
+// trees, a lean-to of rusty corrugated tin. Textures are drawn once; geometry is built once and instanced/merged.
+function tinTex(seed) {   // [details] corrugated tin, rust bleeding from the nail lines and the lower edge
+  const r = rng(seed);
+  return canvas(256, 256, (g, w, h) => {
+    for (let x = 0; x < w; x++) { const s = 0.5 + 0.5 * Math.sin(x / w * Math.PI * 2 * 16); g.fillStyle = rgba([150, 152, 148], 0.72 + s * 0.42); g.fillRect(x, 0, 1, h); }
+    blot(g, w, h, 26, 'rgba(120,64,28,0.55)', 10, 46, r); blot(g, w, h, 14, 'rgba(70,40,20,0.5)', 6, 22, r);
+    for (let k = 0; k < 70; k++) { const x = r() * w, y = r() * h * 0.4, L = 20 + r() * 120; const gr = g.createLinearGradient(x, y, x, y + L); gr.addColorStop(0, 'rgba(110,58,24,0.55)'); gr.addColorStop(1, 'rgba(110,58,24,0)'); g.fillStyle = gr; g.fillRect(x, y, 1 + r() * 3, L); }
+    const gr = g.createLinearGradient(0, h * 0.75, 0, h); gr.addColorStop(0, 'rgba(96,52,22,0)'); gr.addColorStop(1, 'rgba(96,52,22,0.75)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (const y of [10, h / 2, h - 10]) for (let x = 8; x < w; x += 32) { g.fillStyle = 'rgba(40,30,20,0.9)'; g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill(); }
+  });
+}
+function netTex() {   // [details] a knotted fishing net (alpha: the cord only) with cork floats along the top
+  return canvas(256, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(70,74,58,1)'; g.lineWidth = 2;
+    for (let k = -w; k < w * 2; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + h, h); g.stroke(); g.beginPath(); g.moveTo(k, 0); g.lineTo(k - h, h); g.stroke(); }
+    g.fillStyle = 'rgba(58,60,46,1)'; for (let x = 0; x < w; x += 8) for (let y = 0; y < h; y += 8) if (((x + y) / 8) % 2 === 0) g.fillRect(x - 1.5, y - 1.5, 3, 3);
+    g.fillStyle = '#c89a52'; for (let x = 16; x < w; x += 42) { g.beginPath(); g.ellipse(x, 8, 10, 6, 0, 0, 7); g.fill(); }
+    g.strokeStyle = '#8a8270'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 8); g.lineTo(w, 8); g.stroke();
+  });
+}
+function wireTex() {   // [details] hexagonal chicken wire (alpha)
+  return canvas(128, 128, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(150,150,140,1)'; g.lineWidth = 1.4;
+    const s = 8; for (let y = 0; y <= h; y += s * 1.5) for (let x = 0; x <= w; x += s * 1.732) for (const ox of [0, s * 0.866]) { const cx = x + (Math.round(y / (s * 1.5)) % 2 ? ox : 0), cy = y; g.beginPath(); for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 6; g.lineTo(cx + Math.cos(a) * s, cy + Math.sin(a) * s); } g.stroke(); }
+  });
+}
+function featherTex(base, seed) {   // [details] overlapping feather scallops, darker tips
+  const r = rng(seed);
+  return canvas(128, 128, (g, w, h) => {
+    g.fillStyle = rgba(base, 0.85); g.fillRect(0, 0, w, h);
+    for (let y = -6; y < h + 6; y += 7) for (let x = (y / 7 % 2) * 5; x < w + 6; x += 10) { const v = 0.85 + r() * 0.35; g.fillStyle = rgba(base, v); g.beginPath(); g.ellipse(x, y, 6, 7, 0, 0, Math.PI); g.fill(); g.strokeStyle = rgba(base, 0.55, 0.6); g.lineWidth = 1; g.beginPath(); g.arc(x, y, 6, 0.2, Math.PI - 0.2); g.stroke(); }
+  });
+}
+function bananaLeafTex(seed) {   // [details] a long paddle leaf: pale midrib, fine side veins, wind-torn slits, dry brown edges
+  const r = rng(seed);
+  return canvas(128, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const half = y => w * 0.46 * Math.pow(Math.sin(Math.min(1, (y / h) * 1.05 + 0.02) * Math.PI), 0.45);
+    for (let y = 0; y < h; y += 2) { const hw = half(y), v = 0.85 + 0.15 * Math.sin(y * 0.3); const torn = r() < 0.05; if (torn) { y += 2 + r() * 4; continue; }
+      g.fillStyle = rgba([78, 128, 44], v); g.fillRect(w / 2 - hw, y, hw * 2, 2);
+      g.fillStyle = 'rgba(120,96,48,0.8)'; g.fillRect(w / 2 - hw, y, 3, 2); g.fillRect(w / 2 + hw - 3, y, 3, 2); }
+    g.globalCompositeOperation = 'source-atop';
+    for (let y = 0; y < h; y += 5) { g.strokeStyle = 'rgba(40,80,26,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(w / 2, y); g.lineTo(0, y + 18); g.moveTo(w / 2, y); g.lineTo(w, y + 18); g.stroke(); }
+    blot(g, w, h, 8, 'rgba(150,130,60,0.35)', 10, 30, r);
+    g.fillStyle = 'rgba(200,214,150,0.95)'; g.fillRect(w / 2 - 2.5, 0, 5, h);
+    g.globalCompositeOperation = 'source-over';
+  });
+}
+function laundryTex() {   // [details] four garments in a 2×2 atlas (alpha = their outline): a red shirt, jeans, a striped towel, a sarong
+  const r = rng(73);
+  return canvas(256, 256, (g) => {
+    g.clearRect(0, 0, 256, 256);
+    const weave = (x, y, w, h, c) => { for (let k = 0; k < 200; k++) { g.fillStyle = rgba(c, 0.8 + r() * 0.3, 0.35); g.fillRect(x + r() * w, y + r() * h, 1 + r() * 3, 1); } };
+    // shirt (top-left)
+    g.fillStyle = '#9a3a2c'; g.beginPath(); g.moveTo(30, 8); g.lineTo(98, 8); g.lineTo(124, 34); g.lineTo(108, 50); g.lineTo(98, 40); g.lineTo(98, 122); g.lineTo(30, 122); g.lineTo(30, 40); g.lineTo(20, 50); g.lineTo(4, 34); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(30,20,20,0.35)'; g.lineWidth = 2; for (let x = 36; x < 98; x += 10) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x, 120); g.stroke(); } for (let y = 16; y < 120; y += 10) { g.beginPath(); g.moveTo(30, y); g.lineTo(98, y); g.stroke(); }
+    g.fillStyle = '#e8e0d0'; g.fillRect(60, 8, 8, 80);
+    // jeans (top-right)
+    g.fillStyle = '#3c5476'; g.beginPath(); g.moveTo(148, 6); g.lineTo(236, 6); g.lineTo(240, 124); g.lineTo(204, 124); g.lineTo(192, 46); g.lineTo(180, 124); g.lineTo(144, 124); g.closePath(); g.fill(); weave(144, 6, 96, 118, [90, 110, 140]);
+    g.fillStyle = '#2c3e58'; g.fillRect(148, 6, 88, 8);
+    // towel (bottom-left)
+    for (let y = 134; y < 250; y += 4) { g.fillStyle = ((y - 134) / 4 | 0) % 7 < 2 ? '#2f6a8a' : '#e6dcc4'; g.fillRect(8, y, 112, 4); } weave(8, 134, 112, 116, [200, 190, 170]);
+    // sarong (bottom-right): orange-yellow print
+    g.fillStyle = '#c88a2a'; g.fillRect(136, 132, 112, 118); for (let k = 0; k < 30; k++) { g.fillStyle = r() < 0.5 ? 'rgba(120,40,20,0.7)' : 'rgba(240,210,120,0.7)'; g.beginPath(); g.arc(136 + r() * 112, 132 + r() * 118, 3 + r() * 6, 0, 7); g.fill(); }
+  });
+}
+function hammockTex() {   // [details] a woven cotton hammock: bright warp stripes, faded by sun, frayed weft
+  const r = rng(77), cols = [[170, 60, 40], [220, 170, 60], [60, 110, 90], [230, 220, 190], [50, 70, 120]];
+  return canvas(128, 256, (g, w, h) => {
+    let x = 0; while (x < w) { const c = cols[(r() * cols.length) | 0], bw = 4 + r() * 14; g.fillStyle = rgba(c, 0.8); g.fillRect(x, 0, bw, h); x += bw; }
+    for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(255,255,255,${0.04 + r() * 0.06})`; g.fillRect(0, y, w, 1); }
+    blot(g, w, h, 10, 'rgba(60,50,30,0.18)', 10, 40, r);
+  });
+}
+function dugoutTex() {   // [details] an adzed hardwood dugout: grain along the length, tool marks, a faded blue band under the rim
+  const r = rng(79);
+  return canvas(512, 128, (g, w, h) => {
+    g.fillStyle = '#5a4430'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 260; k++) { const y = r() * h; g.strokeStyle = rgba([r() < 0.5 ? 40 : 96, r() < 0.5 ? 30 : 74, 22], 1, 0.35); g.lineWidth = 1 + r() * 2; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + (r() - 0.5) * 8, w * 0.6, y + (r() - 0.5) * 8, w, y); g.stroke(); }
+    for (let k = 0; k < 120; k++) { g.fillStyle = 'rgba(30,22,14,0.25)'; g.beginPath(); g.ellipse(r() * w, r() * h, 6 + r() * 8, 2, 0, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(58,96,120,0.75)'; g.fillRect(0, 4, w, 12); g.fillStyle = 'rgba(200,190,160,0.5)'; g.fillRect(0, 16, w, 3);
+    blot(g, w, h, 20, 'rgba(110,100,70,0.3)', 10, 30, r);
+  });
+}
+
+// a dugout canoe hull (length L along x, open top, pointed raised ends); uv u along, v round. DoubleSide material.
+function canoeGeo(L = 5.2, B = 0.42, D = 0.36) {
+  const nu = 24, nv = 8, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= nu; i++) {
+    const u = i / nu, x = (u - 0.5) * L, s = Math.pow(Math.sin(Math.PI * Math.min(0.999, Math.max(0.001, u))), 0.55), rise = Math.pow(Math.abs(u - 0.5) * 2, 4) * 0.16;
+    for (let j = 0; j <= nv; j++) { const a = Math.PI * j / nv; pos.push(x, rise + D * (1 - s * Math.sin(a)) - D, B * s * Math.cos(a)); uv.push(u, 0.15 + j / nv * 0.85); }
+  }
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const seats = [-0.9, 0.9].map(x => new THREE.BoxGeometry(0.22, 0.04, B * 1.6).translate(x, -0.06, 0));
+  return merge([g, ...seats]);
+}
+// a hammock: a sagging trough of cloth, gathered at both ends (length L along x, local y up, ends at y 0)
+function hammockGeo(L = 3.0, W = 0.8, sag = 0.75) {
+  const g = new THREE.PlaneGeometry(L, W, 16, 6), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), t = x / (L / 2), k = 0.12 + 0.88 * Math.sqrt(Math.max(0, 1 - t * t)), z = y * k;
+    p.setXYZ(i, x, -sag * (1 - t * t) + (z * z) / (W * W) * 0.9 * k, z); }
+  g.computeVertexNormals(); return g;
+}
+// a sheet of corrugated tin w × d, the ridges running along d
+function tinSheet(w, d) {
+  const g = new THREE.PlaneGeometry(w, d, Math.round(w * 12), 1).rotateX(-Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, Math.sin(p.getX(i) / w * Math.PI * 2 * Math.round(w * 6)) * 0.018);
+  g.computeVertexNormals(); return g;
+}
+// a static hen: body, breast, tail fan, neck + head, wings; then the comb/wattle and the beak + legs (own materials)
+function henGeos(seed) {
+  const r = rng(seed), peck = r() < 0.4, hy = peck ? 0.12 : 0.38, hz = peck ? 0.2 : 0.14;
+  const body = new THREE.SphereGeometry(0.15, 10, 8).scale(0.9, 0.85, 1.3).translate(0, 0.24, 0);
+  const tail = new THREE.ConeGeometry(0.09, 0.2, 7).scale(0.6, 1, 1.3).rotateX(-0.7).translate(0, 0.36, -0.17);
+  const neck = new THREE.CylinderGeometry(0.05, 0.08, 0.16, 7).rotateX(peck ? 1.1 : 0.35).translate(0, (hy + 0.28) / 2, (hz + 0.12) / 2);
+  const head = new THREE.SphereGeometry(0.055, 8, 6).scale(0.9, 1, 1.1).translate(0, hy, hz);
+  const wings = [-1, 1].map(s => new THREE.SphereGeometry(0.1, 8, 6).scale(0.35, 0.7, 1.2).translate(s * 0.12, 0.25, -0.02));
+  const comb = merge([new THREE.BoxGeometry(0.014, 0.045, 0.07).translate(0, hy + 0.06, hz), new THREE.SphereGeometry(0.02, 6, 4).scale(0.6, 1.2, 0.8).translate(0, hy - 0.05, hz + 0.045)]);
+  const beak = new THREE.ConeGeometry(0.018, 0.05, 5).rotateX(Math.PI / 2).translate(0, hy - 0.005, hz + 0.07);
+  const legs = [-1, 1].flatMap(s => [new THREE.CylinderGeometry(0.008, 0.008, 0.14, 4).translate(s * 0.045, 0.07, 0), new THREE.BoxGeometry(0.05, 0.006, 0.07).translate(s * 0.045, 0.003, 0.02)]);
+  return { feather: merge([body, tail, neck, head, ...wings]), comb, yellow: merge([beak, ...legs]) };
+}
+// a banana plant: a leaning pseudo-stem, long torn paddle leaves arching out, a hanging bunch and the dark bud
+function bananaGeos(seed) {
+  const r = rng(seed), H = 2.6 + r() * 1.0, lean = V((r() - 0.5) * 0.5, 0, (r() - 0.5) * 0.5), top = V(lean.x, H, lean.z);
+  const stem = taperTube([V(0, 0, 0), V(lean.x * 0.4, H * 0.5, lean.z * 0.4), top], 0.16, 0.1, 8, 1.5);
+  const lv = []; for (let i = 0; i < 9; i++) { const c = arcCard(1.8 + r() * 0.8, 0.62, 0.45 + r() * 0.45, 7); c.rotateX(-0.25 - r() * 0.6); c.rotateY(i / 9 * Math.PI * 2 + r() * 0.5); c.translate(top.x, top.y - 0.1, top.z); lv.push(c); }
+  const fr = [], bx = top.x + 0.25, by = H - 0.5, bz = top.z;
+  for (let k = 0; k < 5; k++) for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; fr.push(new THREE.CylinderGeometry(0.025, 0.018, 0.17, 5).rotateZ(0.5).rotateY(a).translate(bx + Math.cos(a) * 0.08, by - k * 0.1, bz + Math.sin(a) * 0.08)); }
+  fr.push(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 5).translate(bx, by - 0.15, bz));
+  const bud = new THREE.SphereGeometry(0.08, 8, 6).scale(1, 1.8, 1).translate(bx, by - 0.75, bz);
+  return { stem: merge([stem, ...fr]), leaves: merge(lv), bud, h: H };
+}
+// split firewood stacked between end posts (L long, H high, logs 0.45 m deep): bark sides + the pale split ends
+function woodStackGeos(L = 2.0, H = 1.0, seed = 83) {
+  const r = rng(seed), side = [], ends = [];
+  for (let y = 0.07; y < H; y += 0.13) for (let x = -L / 2 + 0.08; x < L / 2 - 0.05; x += 0.15 + r() * 0.02) {
+    const rad = 0.06 + r() * 0.02, yy = y + (r() - 0.5) * 0.02, sk = (r() - 0.5) * 0.06, len = 0.42 + r() * 0.08, rot = r() * 6;
+    const c = new THREE.CylinderGeometry(rad, rad, len, 5, 1, true).rotateY(rot).rotateX(Math.PI / 2).translate(x + sk, yy, (r() - 0.5) * 0.04); side.push(c);
+    for (const s of [-1, 1]) ends.push(new THREE.CircleGeometry(rad, 5).rotateZ(rot).rotateY(s > 0 ? 0 : Math.PI).translate(x + sk, yy, s * len / 2));
+  }
+  return { side: merge(side), ends: merge(ends) };
+}
+let VK = null;
+export function villageKit(K) {
+  if (VK && VK.K === K) return VK;
+  const std = o => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
+  const leafy = (map, color = 0xffffff) => { const m = std({ map, color, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6 }); const L = K.MAT.leaves; if (L && L.onBeforeCompile) { m.onBeforeCompile = L.onBeforeCompile; m.userData.pk = (L.userData.pk || 'fol') + 'jban'; m.customProgramCacheKey = () => m.userData.pk; m.alphaToCoverage = true; } return m; };
+  const M = {
+    vTin: std({ map: tinTex(87), roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide }),
+    vNet: std({ map: netTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 }),
+    vWire: std({ map: wireTex(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.5 }),
+    vHenBrown: std({ map: featherTex([140, 82, 40], 89), roughness: 0.95 }),
+    vHenWhite: std({ map: featherTex([220, 212, 196], 91), roughness: 0.95 }),
+    vHenBlack: std({ map: featherTex([44, 40, 36], 93), roughness: 0.8 }),
+    vComb: std({ color: 0x8a1a12, roughness: 0.7 }),
+    vYellow: std({ color: 0xb88a2a, roughness: 0.7 }),
+    vBanana: leafy(bananaLeafTex(95)),
+    vBananaStem: std({ map: K.TX.barkTexture('pine'), color: 0x8a9a5a, roughness: 0.9 }),
+    vBud: std({ color: 0x4a1622, roughness: 0.6 }),
+    vLaundry: std({ map: laundryTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 }),
+    vHammock: std({ map: hammockTex(), side: THREE.DoubleSide, roughness: 1 }),
+    vDugout: std({ map: dugoutTex(), side: THREE.DoubleSide, roughness: 0.85 }),
+    vWater: std({ color: 0x14180e, roughness: 0.05, metalness: 0.2 }),
+  };
+  M.vTin.map.repeat.set(1, 1);
+  const hens = [henGeos(1), henGeos(2), henGeos(3)];
+  const laundry = (() => {   // one garment per atlas cell: hung by the top edge, a slight belly in the wind
+    const out = []; let x = -2.4;
+    for (const [c, w, h] of [[0, 0.7, 0.75], [1, 0.55, 0.95], [2, 0.6, 0.85], [3, 0.95, 0.8], [0, 0.7, 0.75], [2, 0.6, 0.85]]) {
+      const g = new THREE.PlaneGeometry(w, h, 3, 3).translate(x + w / 2, -h / 2, 0), p = g.attributes.position, uv = g.attributes.uv, u0 = (c % 2) * 0.5, v0 = c < 2 ? 0.5 : 0;
+      for (let i = 0; i < p.count; i++) { const lx = (p.getX(i) - x) / w, ly = -p.getY(i) / h; p.setZ(i, Math.sin(lx * Math.PI) * 0.06 * ly); uv.setXY(i, u0 + uv.getX(i) * 0.5, v0 + uv.getY(i) * 0.5); }
+      g.computeVertexNormals(); out.push(g); x += w + 0.12;
+    }
+    return merge(out);
+  })();
+  const G = { canoe: canoeGeo(), hammock: hammockGeo(), tin: tinSheet(3.4, 2.6), tinSmall: tinSheet(1.8, 1.4), hens, banana: [bananaGeos(5), bananaGeos(11)], wood: woodStackGeos(), woodSmall: woodStackGeos(1.2, 0.7, 97), laundry,
+    net: (() => { const g = new THREE.PlaneGeometry(2.6, 1.6, 10, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, Math.sin(x * 2.3) * 0.06 + Math.cos(y * 3 + x) * 0.04); p.setY(i, y - 0.12 * Math.cos(x / 1.3 * Math.PI / 2)); } g.computeVertexNormals(); return g; })(),
+    wire: new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), disc: new THREE.CircleGeometry(0.27, 14).rotateX(-Math.PI / 2) };
+  M.vWire.map.repeat.set(1, 1);
+  VK = { K, M, G };
+  return VK;
+}

@@ -9,7 +9,7 @@
 // Coordinates: metres, y up, ground y = 0 on the valley floor (K.terrain carves the river, raises the mountain and
 // the ridges, slopes the beach into the sea).
 import { jungleKit, jungleDecor, rng, smooth, clamp, lerp, fbm } from './jungle.kit.js';
-import { wetFloor } from './jungle.kit.js';   // [gfx] the soaked forest floor
+import { wetFloor, villageKit } from './jungle.kit.js';   /* [details] villageKit: the backyards */   // [gfx] the soaked forest floor
 import { wetGround } from './decor.js';     // [gfx] mud pools in the clearings
 import { tier } from '../tex.js';   // [realism] phones / tablets: the cheaper path (no extra rock lumps, one mist layer)
 
@@ -453,10 +453,18 @@ export function buildMap(K) {
     K.solid(-7, -130, 8, 5.6, 0, 0.5, 'water', -2);
     for (let i = 0; i < 16; i++) { const a = R() * 6.28; K.rock(-7 + Math.cos(a) * 10.6, -130 + Math.sin(a) * 8.2, rr(0.5, 1.4), { mat: 'jCaveWet' }); }
     // an old rubber dinghy pulled up on the shore, the team's sample crates
-    K.xadd(new THREE.TorusGeometry(0.7, 0.24, 8, 18).rotateX(Math.PI / 2).scale(1.6, 1, 1), K.std({ color: 0x9a3a1a, roughness: 0.6 }), mat4(-15.5, 0.24, -121.5, 0.6));
+    // [details] (was a flat salmon-red torus: under the green cave light it printed as a pink blob) a grey inflatable:
+    // a closed stadium-shaped tube pointed at the bow, a plank floor, a wooden transom with the outboard bracket
+    { const pts = []; for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); pts.push(new THREE.Vector3(c > 0 ? c * 1.2 + Math.pow(c, 6) * 0.25 : c * 0.95, 0, s * (c > 0 ? 0.62 - Math.pow(c, 4) * 0.25 : 0.62))); }
+      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 40, 0.21, 10, true), dm = K.std({ color: 0x45483f, roughness: 0.55, metalness: 0.05 });
+      K.xadd(tube, dm, mat4(-15.5, 0.21, -121.5, 0.6));
+      const Qd = P(-15.5, -121.5, 0.6); K.box(-15.5, 0.04, -121.5, 0.95, 0.08, 0.42, 0.6, 'darkWood');
+      { const [a, b] = Qd(-0.98, 0); K.box(a, 0.05, b, 0.04, 0.48, 0.42, 0.6, 'darkWood'); }
+      { const [a, b] = Qd(0.15, 0); K.box(a, 0.3, b, 0.12, 0.34, 0.5, 0.6, 'darkWood'); }   /* the thwart seat */
+      for (const s2 of [-1, 1]) { const [a, b] = Qd(0.1, s2 * 0.62); K.wbeam([a - 0.5, 0.43, b], [a + 0.6, 0.43, b], 0.012, 0.012, M.jRope, false); } }
     K.solid(-15.5, -121.5, 1.5, 0.95, 0.6, 0.5, 'rubber', 0, { vault: true });
     K.container('atticCase', -12, -120.2, 0.4, 'Sample crate', 0);
-    K.block(-12, 0, -120.2, 0.45, 0.42, 0.3, 0.1, 'darkWood', 'wood');
+    D.abox(JA, { pz: 'crate', nz: 'crate', px: 'crate', nx: 'crate', top: 'crate' }, -12, 0, -120.2, 0.45, 0.42, 0.3, 0.1); K.solid(-12, -120.2, 0.45, 0.3, 0.1, 0.42, 'wood');   // [details] a stencilled sample crate (was a plain box)
   }
   // the bat hall: bats roosting and circling (instanced, flapped by scaling)
   {
@@ -975,6 +983,99 @@ export function buildMap(K) {
     // its cockpit glass, crazed and dirty
     K.xadd(new THREE.SphereGeometry(1.0, 12, 8, -0.9, 1.8, 0.5, 0.9).rotateZ(-Math.PI / 2), K.MAT.glass || M.jMetalDark, mat4(...Q(4.1, 0).flatMap((v, i) => i ? [v] : [v, 1.35]), yaw), false);
     for (let i = 0; i < 6; i++) K.inst(G.vineCard, M.jVine, mat4(...Q(rr(-4, 4), rr(-0.8, 0.8)).flatMap((v, k) => k ? [v] : [v, 2.1]), R() * 6, 1, rr(1, 2), 1), false);
+  }
+
+  // ================================================================ [details] the village backyards (Rio Verde)
+  // what the hut-dwellers leave out the back: a hen pen with its coop and hens, a tin lean-to over the firewood, rain
+  // barrels at the hut corners, a laundry line, a hammock, banana trees, dugouts pulled up on the west bank and a net
+  // drying on its rack. Built from villageKit's shared geometry/materials (instanced or merged); all solid bits collide.
+  {
+    const V = villageKit(K), VM = V.M, VG = V.G, lowV = tier() > 0, Rv = rng(4409), rv = (a, b) => a + Rv() * (b - a);
+    const post = (x, z, h, r = 0.5, solidIt = true) => { const y = T(x, z); K.inst(G.pole, M.jPole, mat4(x, y - 0.1, z, 0, r, h + 0.1, r)); if (solidIt) K.solid(x, z, 0.08, 0.08, 0, y + h, 'wood', y - 0.2); };
+    const hen = (x, z, yaw, kind = Rv()) => { const g = VG.hens[(Rv() * 3) | 0], y = T(x, z), m = mat4(x, y, z, yaw); K.inst(g.feather, kind < 0.45 ? VM.vHenBrown : kind < 0.8 ? VM.vHenWhite : VM.vHenBlack, m); K.inst(g.comb, VM.vComb, m, false); K.inst(g.yellow, VM.vYellow, m, false); };
+    const barrel = (x, z, rust = false) => { const y = T(x, z); K.inst(G.drum, rust ? M.jDrumRust : M.jDrumBlue, mat4(x, y, z, Rv() * 6)); K.inst(VG.disc, VM.vWater, mat4(x, y + 0.8, z), false); K.solid(x, z, 0.3, 0.3, 0, y + 0.88, 'metal', y, { vault: true }); };
+    const woodpile = (x, z, yaw, small = false) => { const g = small ? VG.woodSmall : VG.wood, y = T(x, z), m = mat4(x, y, z, yaw), L = small ? 1.2 : 2.0, H = small ? 0.7 : 1.0; K.inst(g.side, M.jPalmBark, m); K.inst(g.ends, M.jEndGrain, m, false);
+      const Q = P(x, z, yaw); for (const s of [-1, 1]) { const [a, b] = Q(s * (L / 2 + 0.04), 0); K.inst(G.pole, M.jPole, mat4(a, y, b, 0, 0.45, H + 0.15, 0.45), false); } K.solid(x, z, L / 2 + 0.06, 0.25, yaw, y + H, 'wood', y, { vault: H < 0.8 }); };
+    const banana = (x, z) => { const b = VG.banana[(Rv() * 2) | 0], y = T(x, z), ry = Rv() * 6.28, s = rv(0.85, 1.15), m = mat4(x, y, z, ry, s, s, s); K.inst(b.stem, VM.vBananaStem, m); K.inst(b.leaves, VM.vBanana, m, false); K.inst(b.bud, VM.vBud, m, false); K.solid(x, z, 0.16, 0.16, 0, y + b.h * s, 'wood', y - 0.2); };
+    // a lean-to: two tall posts at the front, two short at the back, a sheet of tin sloping back over them
+    const leanTo = (x, z, yaw, w = 3.2, d = 2.4) => {
+      const Q = P(x, z, yaw), y = T(x, z);
+      for (const [lx, lz, h] of [[-w / 2 + 0.15, d / 2 - 0.15, 2.4], [w / 2 - 0.15, d / 2 - 0.15, 2.4], [-w / 2 + 0.15, -d / 2 + 0.15, 1.8], [w / 2 - 0.15, -d / 2 + 0.15, 1.8]]) { const [a, b] = Q(lx, lz); post(a, b, h); }
+      for (const lz of [d / 2 - 0.15, -d / 2 + 0.15]) { const [a0, b0] = Q(-w / 2, lz), [a1, b1] = Q(w / 2, lz), h = lz > 0 ? 2.4 : 1.8; K.wbeam([a0, y + h, b0], [a1, y + h, b1], 0.08, 0.1, M.jPole); }
+      K.xadd(VG.tin, VM.vTin, mat4(x, y + 2.13, z, yaw, w / 3.4 * 1.06, 1, (d + 0.4) / 2.6, -0.27, 0));
+      return Q;
+    };
+    // ---- behind the first stilt hut: the hen pen (chicken wire on posts), its coop on legs, hens scratching about
+    {
+      const cx = -95, cz = -53, hw = 2.1, hd = 1.6, y = T(cx, cz), wh = 1.1;
+      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1]]) post(cx + x * hw, cz + z * hd, wh + 0.1, 0.4);
+      const side = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), g = new THREE.PlaneGeometry(L, wh).translate(0, wh / 2, 0), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L, uv.getY(i) * wh); K.xadd(g, VM.vWire, mat4((ax + bx) / 2, y, (az + bz) / 2, Math.atan2(bz - az, ax - bx) + Math.PI), false); K.solid((ax + bx) / 2, (az + bz) / 2, Math.abs(bx - ax) / 2 + 0.05, Math.abs(bz - az) / 2 + 0.05, 0, y + wh, 'metal', y); K.wbeam([ax, y + wh, az], [bx, y + wh, bz], 0.03, 0.03, M.jPole, false); };
+      side(cx - hw, cz - hd, cx + hw, cz - hd); side(cx - hw, cz + hd, cx + hw, cz + hd); side(cx - hw, cz - hd, cx - hw, cz + hd); side(cx + hw, cz - hd, cx + hw, cz + hd);
+      // the coop: a plank box on four legs, a little ramp, a tin roof
+      const kx = cx - 1.2, kz = cz - 0.75;
+      for (const [lx, lz] of [[-0.5, -0.4], [0.5, -0.4], [-0.5, 0.4], [0.5, 0.4]]) K.inst(G.pole, M.jPole, mat4(kx + lx, y, kz + lz, 0, 0.35, 0.45, 0.35), false);
+      K.box(kx, y + 0.42, kz, 0.6, y + 1.1, 0.48, 0, f => f === 'top' ? null : f === 'bot' ? 'plank' : 'plank');
+      K.box(kx + 0.15, y + 0.55, kz + 0.485, 0.12, y + 0.8, 0.005, 0, 'black');   // the pop-hole
+      K.xadd(VG.tinSmall, VM.vTin, mat4(kx, y + 1.18, kz, 0, 0.48, 1, 0.82, 0.22, 0));
+      K.wbeam([kx + 0.15, y + 0.5, kz + 0.5], [kx + 0.15, y + 0.02, kz + 1.25], 0.22, 0.03, K.MAT.plank || M.jPole, false);
+      K.solid(kx, kz, 0.62, 0.5, 0, y + 1.2, 'wood', y);
+      K.paint(cx, cz, 2.2, 'dirt', 0.7);
+      const nH = lowV ? 3 : 5; for (let i = 0; i < nH; i++) hen(cx + rv(-0.6, 1.6), cz + rv(-0.2, 1.2), Rv() * 6.28);
+      hen(-90.8, -50.4, 0.6); hen(-91.6, -49.6, 2.4); if (!lowV) hen(-98.2, -49.2, -1.0);
+      // a water trough of half a drum and a scatter of feed by the gate
+      K.inst(G.drum, M.jDrumRust, mat4(cx + 1.3, y, cz - 1.0, 0, 0.9, 0.25, 0.9), false); K.inst(VG.disc, VM.vWater, mat4(cx + 1.3, y + 0.2, cz - 1.0, 0, 0.85, 1, 0.85), false);
+    }
+    // ---- the tin lean-to between the huts: a long woodpile under it, a chopping stump with the axe left in it
+    {
+      const x = -95.5, z = -39, Q = leanTo(x, z, Math.PI / 2);
+      { const [a, b] = Q(0, -0.6); woodpile(a, b, Math.PI / 2); }
+      const sx = -93.2, sz = -40.8, sy = T(sx, sz);
+      K.inst(G.log, M.jPalmBark, mat4(sx, sy + 0.25, sz, 0, 0.5, 0.75, 0.75, 0, Math.PI / 2)); K.inst(G.logEnds, M.jEndGrain, mat4(sx, sy + 0.25, sz, 0, 0.5, 0.75, 0.75, 0, Math.PI / 2), false);
+      K.wbeam([sx + 0.05, sy + 0.5, sz], [sx + 0.45, sy + 0.95, sz + 0.2], 0.035, 0.035, M.jPole, false); K.box(sx + 0.02, sy + 0.44, sz - 0.01, 0.1, sy + 0.58, 0.012, 0.45, 'metal');
+      K.solid(sx, sz, 0.38, 0.38, 0, sy + 0.5, 'wood', sy, { vault: true });
+      for (let i = 0; i < 5; i++) { const a = rv(0, 6.28), d = rv(0.6, 1.2); K.inst(G.log, M.jPalmBark, mat4(sx + Math.cos(a) * d, sy + 0.05, sz + Math.sin(a) * d, Rv() * 6, 0.35, 0.1, 0.1), false); }
+      banana(-99, -44.5); banana(-98.6, -34.5);
+    }
+    // ---- rain barrels at the hut corners (under the eaves' drip line), firewood by the supply hut
+    barrel(-90.7, -49.3); barrel(-88.4, -25.6, true); barrel(-87.8, -24.9);
+    woodpile(-87.6, -22.6, 0.1, true);
+    // ---- the laundry line beside the second hut: two posts, a sagging line, the wash pegged out
+    {
+      const x = -90, z0 = -22, z1 = -15.6, y = T(x, (z0 + z1) / 2), H = 1.95;
+      post(x, z0, H + 0.1, 0.5); post(x, z1, H + 0.1, 0.5);
+      K.wbeam([x, y + H, z0], [x, y + H - 0.12, (z0 + z1) / 2], 0.012, 0.012, M.jRope, false); K.wbeam([x, y + H - 0.12, (z0 + z1) / 2], [x, y + H, z1], 0.012, 0.012, M.jRope, false);
+      K.xadd(VG.laundry, VM.vLaundry, mat4(x, y + H - 0.08, (z0 + z1) / 2, Math.PI / 2), false);
+      K.inst(G.drum, K.MAT.wicker ? M.jDrumBlue : M.jDrumBlue, mat4(x + 0.9, y, z0 + 0.8, 0, 0.9, 0.42, 0.65), false); K.solid(x + 0.9, z0 + 0.8, 0.27, 0.27, 0, y + 0.37, 'plastic', y, { vault: true });   // the wash tub
+      banana(-97.8, -21.5); banana(-92.5, -9.6);
+    }
+    // ---- a hammock slung between two posts at the camp's north edge
+    {
+      const xa = -66.6, xb = -62.2, z = -13, y = T((xa + xb) / 2, z), H = 1.55;
+      post(xa, z, 2.0, 0.6); post(xb, z, 2.0, 0.6);
+      K.xadd(VG.hammock, VM.vHammock, mat4((xa + xb) / 2, y + H - 0.05, z, 0, (xb - xa - 1.0) / 3.0, 1, 1));
+      for (const [px, ex] of [[xa, xa + 0.5], [xb, xb - 0.5]]) for (const dz of [-0.06, 0, 0.06]) K.wbeam([px, y + H + 0.1, z], [ex, y + H - 0.05, z + dz], 0.008, 0.008, M.jRope, false);
+      K.solid((xa + xb) / 2, z, (xb - xa) / 2 - 0.5, 0.35, 0, y + 0.95, 'fabric', y + 0.6, { vault: true });
+      banana(-55.5, -12.5); banana(-52.8, -10.2); if (!lowV) banana(-58.5, -9.8);
+      woodpile(-54.6, -15.2, -0.3, true);
+    }
+    // ---- the west bank by the north bridge: two dugouts pulled up (one upturned), a paddle, the net on its rack
+    {
+      const cs = [[-10.9, -25.6, Math.PI / 2 + 0.08, false], [-11.6, -29.4, Math.PI / 2 - 0.12, true]];
+      for (const [x, z, yaw, flip] of cs) { const y = Math.max(T(x, z), -0.3);
+        K.xadd(VG.canoe, VM.vDugout, flip ? mat4(x, y + 0.1, z, yaw, 1, 1, 1, 0, Math.PI) : mat4(x, y + 0.36, z, yaw, 1, 1, 1, 0, 0.04));
+        K.solid(x, z, 0.45, 2.55, yaw - Math.PI / 2, y + 0.5, 'wood', y - 0.3, { vault: true }); }
+      { const x = -10.2, z = -27.4, y = Math.max(T(x, z), -0.3); K.wbeam([x, y + 0.08, z - 0.7], [x + 0.1, y + 0.05, z + 0.6], 0.035, 0.035, M.jPole, false); K.box(x + 0.12, y + 0.03, z + 0.85, 0.08, y + 0.06, 0.28, 0.08, 'darkWood'); }
+      // the net rack: an A-frame each end, a pole across, the net hung over it
+      const nx = -12.6, nz = -34, ny = T(nx, nz), NH = 1.9;
+      for (const dz of [-1.35, 1.35]) { for (const dx of [-0.45, 0.45]) K.wbeam([nx + dx, ny, nz + dz], [nx, ny + NH + 0.1, nz + dz], 0.06, 0.06, M.jPole); K.solid(nx, nz + dz, 0.45, 0.08, 0, ny + NH, 'wood', ny); }
+      K.wbeam([nx, ny + NH, nz - 1.5], [nx, ny + NH, nz + 1.5], 0.07, 0.07, M.jPole);
+      if (!lowV) for (const s of [-1, 1]) K.xadd(VG.net, VM.vNet, mat4(nx + s * 0.22, ny + NH - 0.8, nz, Math.PI / 2, 1, 1, 1, s * 0.15, 0), false);
+      else K.xadd(VG.net, VM.vNet, mat4(nx + 0.2, ny + NH - 0.8, nz, Math.PI / 2, 1, 1, 1, 0.12, 0), false);
+      K.solid(nx, nz, 0.3, 1.3, 0, ny + 1.6, 'fabric', ny + 0.15);
+      barrel(-13.6, -31.4, true);
+    }
+    // ---- the ranger's yard: firewood, a rain barrel, banana trees, a couple of hens
+    { woodpile(-90.2, 67.2, 0); barrel(-80.8, 63.8); banana(-95.5, 70.5); banana(-77.2, 71.2); hen(-87.8, 70.2, 1.2); hen(-87.0, 69.3, -2.2); if (!lowV) { banana(-97.5, 52.5); hen(-86.2, 70.6, 0.3); } }
   }
 
   // ================================================================ where the dead come from

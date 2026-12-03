@@ -352,6 +352,11 @@ export function prisonMats(K) {
   add('sSafe', std({ map: stencil(['HALLORAN', 'SAFE & VAULT CO.'], '#1a1a1a', '#d8b860', 256, 128, 54), roughness: 0.4, metalness: 0.5 }), 1);
   add('pFelt', std({ color: 0x2a4a3a, roughness: 1 }), 1);
   add('pCopper', std({ color: 0x7a7c78, roughness: 0.6, metalness: 0.5 }), 1);
+  // [details] venetian blinds: off-white aluminium slats with a see-through gap between each (alpha-tested, so a
+  // half-drawn blind still lets you glimpse the room), a soft shading across each slat's curve
+  add('pBlind', std({ map: cv(64, 128, (g, w, h) => { g.clearRect(0, 0, w, h); for (let y = 0; y < h; y += 8) { const gr = g.createLinearGradient(0, y, 0, y + 6); gr.addColorStop(0, '#f4f2ea'); gr.addColorStop(0.6, '#dcd8cc'); gr.addColorStop(1, '#a8a498'); g.fillStyle = gr; g.fillRect(0, y, w, 6); } }), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.1 }), 0.5);
+  add('pConeO', std({ color: 0xff5a14, roughness: 0.55 }), 1);   // [details] traffic-cone orange
+  add('pRefl', std({ color: 0xf0f0f0, emissive: 0x303030, roughness: 0.25, metalness: 0.2 }), 1);   // [details] a cone's reflective collar
   // [mob] the tower cab's console, lamp housings and parapet: painted steel that takes the daylight (the bare dark
   // metal read as pitch-black slabs under the cab roof, where there's only sky light and no reflections)
   add('pConsole', std({ color: 0x5a6266, roughness: 0.62, metalness: 0.15 }), 1);   // [mob]
@@ -674,3 +679,48 @@ export function decal(K, x, y, z, w, d, yaw, mat) { K.xadd(geos().plane, K.MAT[m
 // (every fifth one is on the bad circuit: it flickers once the power starts failing — prison.js drives 'pLightF')
 let stripN = 0;
 export function strip(K, x, y, z, yaw, len = 1.2) { const m = stripN++ % 5 === 2 ? 'pLightF' : 'pLight'; K.box(x, y - 0.06, z, len / 2, y, 0.09, yaw, f => f === 'bot' ? m : 'white'); }
+
+// ---------------------------------------------------------------- [details] yard and window dressing
+// a canvas laundry cart (steel frame on casters, a sagging canvas basket, the load heaped in it), axis-aligned
+export function laundryCart(K, x, z, rot = false) {
+  const G = geos(), M = K.MAT, hx = rot ? 0.7 : 0.5, hz = rot ? 0.5 : 0.7, X0 = x - hx, X1 = x + hx, Z0 = z - hz, Z1 = z + hz;
+  const bx = (x0, y0, z0, x1, y1, z1, m) => K.box((x0 + x1) / 2, y0, (z0 + z1) / 2, Math.abs(x1 - x0) / 2, y1, Math.abs(z1 - z0) / 2, 0, m);
+  K.solid(x, z, hx, hz, 0, 0.95, 'cloth', 0, { vault: true });
+  for (const [px, pz] of [[X0, Z0], [X1, Z0], [X0, Z1], [X1, Z1]]) { bx(px - 0.015, 0.1, pz - 0.015, px + 0.015, 0.95, pz + 0.015, 'pSteel'); K.inst(G.ball, M.black, K.mat4(px, 0.05, pz, 0, 0.05, 0.05, 0.05), false); }
+  bx(X0, 0.92, Z0 - 0.015, X1, 0.95, Z0 + 0.015, 'pSteel'); bx(X0, 0.92, Z1 - 0.015, X1, 0.95, Z1 + 0.015, 'pSteel'); bx(X0 - 0.015, 0.92, Z0, X0 + 0.015, 0.95, Z1, 'pSteel'); bx(X1 - 0.015, 0.92, Z0, X1 + 0.015, 0.95, Z1, 'pSteel');
+  bx(X0 + 0.02, 0.22, Z0 + 0.02, X1 - 0.02, 0.26, Z1 - 0.02, 'pCanvas');
+  bx(X0 + 0.02, 0.22, Z0 + 0.02, X1 - 0.02, 0.92, Z0 + 0.035, 'pCanvas'); bx(X0 + 0.02, 0.22, Z1 - 0.035, X1 - 0.02, 0.92, Z1 - 0.02, 'pCanvas');
+  bx(X0 + 0.02, 0.22, Z0 + 0.02, X0 + 0.035, 0.92, Z1 - 0.02, 'pCanvas'); bx(X1 - 0.035, 0.22, Z0 + 0.02, X1 - 0.02, 0.92, Z1 - 0.02, 'pCanvas');
+  for (const [px, pz, m] of [[-0.2, -0.35, 'pOrange'], [0.15, -0.1, 'white'], [-0.15, 0.25, 'pOrange'], [0.18, 0.33, 'pWool']]) { const a = rot ? pz : px, b = rot ? px : pz; K.xadd(G.pillow, M[m], K.mat4(x + a, 0.78, z + b, px * 3, 0.28, 0.16, 0.3)); }
+}
+// a yard bench: perforated-steel seat and back slats on two welded steel frames bolted to concrete pads (back toward local -z)
+export function yardBench(K, x, z, yaw, len = 1.8) {
+  const P = frame(x, z, yaw), b = (lx, lz, hx, y0, y1, hz, m) => { const [px, pz] = P(lx, lz); K.box(px, y0, pz, hx, y1, hz, yaw, m); };
+  for (const e of [-1, 1]) { const lx = e * (len / 2 - 0.15);
+    b(lx, 0, 0.12, 0, 0.04, 0.32, 'concrete');                     // the pad
+    b(lx, 0.04, 0.03, 0.04, 0.44, 0.025, 'pBars'); b(lx, 0.04, -0.18, 0.04, 0.44, 0.025, 'pBars');   // front leg, back leg
+    b(lx, 0.4, -0.02, 0.4, 0.44, 0.24, 'pBars');                  // seat bearer
+    b(lx, 0.44, -0.24, 0.025, 0.9, 0.025, 'pBars'); }             // back post
+  for (let i = 0; i < 4; i++) b(0, -0.17 + i * 0.105, len / 2, 0.44, 0.47, 0.045, 'pIron');   // seat slats
+  for (let i = 0; i < 3; i++) b(0, -0.245, len / 2, 0.55 + i * 0.12, 0.62 + i * 0.12, 0.015, 'pIron');   // back slats
+  K.solid(x, z, len / 2, 0.3, yaw, 0.48, 'metal', 0, { vault: true });
+}
+// a traffic cone: a weighted black base, an orange cone with a reflective collar (instanced; vaultable)
+export function cone(K, x, z, s = 1, tip = 0) {
+  const G = geos(), M = K.MAT;
+  K.box(x, 0, z, 0.19 * s, 0.035 * s, 0.19 * s, tip, 'black');
+  K.inst(G.cone, M.pConeO, K.mat4(x, 0.035 * s, z, 0, 0.14 * s, 0.68 * s, 0.14 * s), false);
+  K.inst(G.cone, M.pRefl, K.mat4(x, 0.3 * s, z, 0, 0.085 * s, 0.12 * s, 0.085 * s), false);
+  K.solid(x, z, 0.16 * s, 0.16 * s, 0, 0.7 * s, 'rubber', 0, { vault: true });
+}
+// venetian blinds hung inside a window (a box `wa` metres wide whose glass runs along `yaw`; (x, z) is the window's
+// centre on the room side of the glass): a headrail, the slat pack drawn down `drop` of the way, the bottom rail, a cord
+export function blinds(K, x, z, yaw, wa, sill, top, drop) {
+  const hw = wa / 2 - 0.04, y1 = top - 0.07, yb = Math.max(sill + 0.05, top - (top - sill) * drop);
+  K.box(x, top - 0.07, z, hw + 0.03, top, 0.035, yaw, 'white');                        // headrail
+  if (yb < y1 - 0.05) K.box(x, yb, z, hw, y1, 0.004, yaw, 'pBlind');                   // the slats
+  else K.box(x, y1 - 0.1, z, hw, y1, 0.03, yaw, 'pBlind');                              // drawn right up: the stacked pack
+  K.box(x, Math.min(yb, y1 - 0.12) - 0.025, z, hw + 0.01, Math.min(yb, y1 - 0.12), 0.018, yaw, 'white');   // bottom rail
+  const c = Math.cos(yaw), s = Math.sin(yaw), ox = (hw - 0.06) * c, oz = -(hw - 0.06) * s;
+  K.box(x + ox, Math.min(yb, y1 - 0.12) - 0.35, z + oz, 0.004, top - 0.07, 0.004, yaw, 'white');   // the pull cord
+}

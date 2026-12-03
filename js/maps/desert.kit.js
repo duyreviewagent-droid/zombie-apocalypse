@@ -681,3 +681,212 @@ export function sandGround(K, gm) {
   gm.needsUpdate = true;
   if (!low && K.W && K.W.anims) K.W.anims.push((dt) => { uT.value += Math.min(dt || 0.016, 0.1); });
 }
+
+// ================================================================ [details] CAMELS + desert details (caravan camp)
+// Dromedaries built from shaped, merged primitives with a vertex-colour pass (dark callused knees, darker hump hair,
+// near-black eyes, a red rope halter), one fur material per coat colour; the neck+head, jaw and tail are separate
+// meshes so the map can bob, chew and swish them for a few rotations a frame. Plus the camp's props: rusted car
+// hulks, satellite dishes, prickly pear / barrel cactus / ocotillo, tumbleweeds, hay bales, a galvanised stock tank.
+function furTex(seed) {   // [details] coarse camel wool: short strands at a slant, tufts, dust (neutral; tinted per coat)
+  const r = rng(seed);
+  return canvas(256, 256, (g, w, h) => {
+    g.fillStyle = 'rgb(214,196,168)'; g.fillRect(0, 0, w, h);
+    blotch(g, w, h, 30, 'rgba(255,240,215,0.22)', 10, 40, r); blotch(g, w, h, 30, 'rgba(120,90,60,0.16)', 8, 34, r);
+    g.lineCap = 'round';
+    for (let i = 0; i < 5200; i++) { const x = r() * w, y = r() * h, a = 1.25 + (r() - 0.5) * 0.7, l = 2 + r() * 6; const k = r(); g.strokeStyle = k < 0.45 ? `rgba(110,82,56,${0.18 + r() * 0.25})` : `rgba(250,236,210,${0.15 + r() * 0.25})`; g.lineWidth = 0.6 + r() * 0.9; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    speckle(g, w, h, 1500, ['rgba(90,66,44,0.3)', 'rgba(255,245,225,0.3)'], r, 1.2);
+  }, [3, 2]);
+}
+function kilimTex(seed, a, b, c) {   // [details] a woven kilim: bands of stepped diamonds, stripes, a little fading
+  const r = rng(seed);
+  return canvas(256, 256, (g, w, h) => {
+    g.fillStyle = a; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 64) {
+      g.fillStyle = c; g.fillRect(0, y, w, 6); g.fillRect(0, y + 58, w, 6); g.fillStyle = b; g.fillRect(0, y + 8, w, 3); g.fillRect(0, y + 53, w, 3);
+      for (let x = 0; x < w; x += 32) { for (let s = 0; s < 4; s++) { g.fillStyle = s % 2 ? c : b; const k = 16 - s * 4; g.fillRect(x + 16 - k, y + 32 - (4 - s) * 4, k * 2, (4 - s) * 8); } g.fillStyle = a; g.fillRect(x + 14, y + 30, 4, 4); }
+    }
+    for (let y = 0; y < h; y += 2) { g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(0, y, w, 1); }
+    blotch(g, w, h, 14, 'rgba(255,240,210,0.16)', 20, 60, r); speckle(g, w, h, 2500, ['rgba(0,0,0,0.18)', 'rgba(255,255,255,0.12)'], r, 1.2);
+  });
+}
+function hayTex() {
+  const r = rng(611);
+  return canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#c8a860'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) { const x = r() * w, y = r() * h, l = 6 + r() * 20, a = (r() - 0.5) * 0.5; g.strokeStyle = r() < 0.5 ? `rgba(120,92,40,${0.3 + r() * 0.3})` : `rgba(240,220,150,${0.3 + r() * 0.4})`; g.lineWidth = 0.8 + r(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    for (const u of [0.28, 0.72]) { g.fillStyle = 'rgba(70,50,30,0.75)'; g.fillRect(u * w - 2, 0, 4, h); }   // the twine
+  });
+}
+function hulkTex(paint, seed) {   // [details] a car left in the sun 30 years: chalky paint flaking off orange-brown rust, pits, runs
+  const r = rng(seed);
+  return canvas(512, 512, (g, w, h) => {
+    g.fillStyle = '#7a4424'; g.fillRect(0, 0, w, h);
+    blotch(g, w, h, 60, 'rgba(150,80,36,0.35)', 10, 60, r); blotch(g, w, h, 40, 'rgba(50,28,16,0.35)', 6, 40, r);
+    for (let i = 0; i < 26; i++) { const x = r() * w, y = r() * h, rx = 20 + r() * 70, ry = 14 + r() * 50; g.fillStyle = rgb(paint, 0.85 + r() * 0.3); g.beginPath(); for (let a = 0; a < 6.3; a += 0.3) { const k = 0.6 + r() * 0.5; g.lineTo(x + Math.cos(a) * rx * k, y + Math.sin(a) * ry * k); } g.closePath(); g.fill(); }
+    speckle(g, w, h, 9000, ['rgba(60,30,14,0.5)', 'rgba(190,110,50,0.4)', 'rgba(230,220,200,0.25)'], r, 1.8);
+    for (let i = 0; i < 50; i++) { const x = r() * w, gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(110,50,20,0.4)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, r() * h * 0.5, 1.5 + r() * 3, h * (0.1 + r() * 0.3)); }
+  });
+}
+function padTex() {   // [details] prickly pear pad: waxy blue-green, areoles with spine tufts in a diamond grid
+  const r = rng(612);
+  return canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#5e8a4a'; g.fillRect(0, 0, w, h); blotch(g, w, h, 24, 'rgba(160,190,140,0.25)', 10, 50, r); blotch(g, w, h, 14, 'rgba(150,130,80,0.2)', 10, 40, r);
+    for (let y = 8; y < h; y += 22) for (let x = ((y / 22) | 0) % 2 ? 19 : 8; x < w; x += 22) { g.fillStyle = 'rgba(120,96,60,0.9)'; g.beginPath(); g.arc(x, y, 2.2, 0, 7); g.fill(); g.strokeStyle = 'rgba(244,236,210,0.8)'; g.lineWidth = 0.6; for (let q = 0; q < 3; q++) { const a = r() * 6.28; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.stroke(); } }
+  });
+}
+let XTRA = null;
+export function desertExtras(K) {   // [details] materials (K.MAT d_*) + geometry, built once
+  if (XTRA && XTRA.K === K) return XTRA;
+  const TX = K.TX, low = !TX || !TX.normalFromHeight || (TX.isLow && TX.isLow());
+  const std = o => new THREE.MeshStandardMaterial({ roughness: 0.9, ...o });
+  const rel = (t, k = 1, str = 2) => { const o = { map: t }; if (!low) { const n = TX.normalFromHeight(t.image, str); n.repeat.copy(t.repeat); n.wrapS = n.wrapT = THREE.RepeatWrapping; o.normalMap = n; o.normalScale = new THREE.Vector2(k, k); } return o; };
+  const fur = furTex(701), M = {};
+  M.camel0 = std({ ...rel(fur, 0.7, 1.4), color: 0xe4c49a, vertexColors: true, roughness: 0.97 });   // sandy
+  M.camel1 = std({ ...rel(fur, 0.7, 1.4), color: 0xf4e6cc, vertexColors: true, roughness: 0.97 });   // pale cream
+  M.camel2 = std({ ...rel(fur, 0.7, 1.4), color: 0xb47e52, vertexColors: true, roughness: 0.97 });   // rufous brown
+  M.kilim0 = std({ map: kilimTex(721, '#9a2a1e', '#e8d8b0', '#24304a'), side: THREE.DoubleSide, roughness: 1 });
+  M.kilim1 = std({ map: kilimTex(722, '#2a3a5a', '#d8a040', '#8a2a1e'), side: THREE.DoubleSide, roughness: 1 });
+  M.kilim2 = std({ map: kilimTex(723, '#c08a3a', '#5a1e14', '#efe2c0'), roughness: 1 });
+  M.hay = std({ ...rel(hayTex(), 0.8, 1.6), roughness: 1 });
+  M.hulk0 = std({ ...rel(hulkTex([120, 150, 160], 731), 0.9, 2), roughness: 0.85, metalness: 0.35 });
+  M.hulk1 = std({ ...rel(hulkTex([200, 190, 150], 732), 0.9, 2), roughness: 0.85, metalness: 0.35 });
+  M.pad = std({ map: padTex(), roughness: 0.75 });
+  M.dish = std({ color: 0xd8d6cc, roughness: 0.45, metalness: 0.4, side: THREE.DoubleSide });
+  M.galv = std({ color: 0xa8acaa, roughness: 0.5, metalness: 0.75 });
+  M.tWater = std({ color: 0x46564a, roughness: 0.06, metalness: 0.3 });
+  M.tumble = std({ color: 0x9a8058, roughness: 1 });
+  M.rope = std({ color: 0x8a6a44, roughness: 1 });
+  for (const [k, m] of Object.entries(M)) { K.MAT['d_' + k] = m; K.TILE['d_' + k] = 2; }
+  const G = extraGeo();
+  XTRA = { K, M, G, C: camelGeo() };
+  return XTRA;
+}
+const plain = g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; };
+const mergeP = parts => { const m = mergeGeometries(parts.map(plain)); m.computeBoundingSphere(); return m; };
+function extraGeo() {
+  const PI = Math.PI, r = rng(741), O = new THREE.Object3D();
+  const at = (g, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { O.position.set(x, y, z); O.rotation.set(rx, ry, rz); O.scale.set(sx, sy, sz); O.updateMatrix(); return g.applyMatrix4(O.matrix); };
+  const G = {};
+  // a rusted sedan shell, sunk on its rims: body, a tapered cabin, bumpers, rims (one material); the empty window holes + arches (dark)
+  {
+    const body = new THREE.BoxGeometry(1.76, 0.6, 4.3, 3, 2, 6); { const p = body.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); const e = Math.max(0, (Math.abs(z) - 1.7) / 0.45); p.setX(i, p.getX(i) * (1 - 0.08 * e * e)); if (y > 0) p.setY(i, y - 0.06 * e * e); } }
+    body.translate(0, 0.54, 0);
+    const cab = new THREE.BoxGeometry(1.5, 0.5, 2.1); { const p = cab.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * 0.8); p.setZ(i, p.getZ(i) * 0.72); } }
+    cab.translate(0, 1.09, -0.2);
+    const parts = [body, cab];
+    for (const sz of [-1, 1]) parts.push(new THREE.BoxGeometry(1.7, 0.16, 0.12).translate(0, 0.42, sz * 2.18));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(at(new THREE.CylinderGeometry(0.27, 0.27, 0.16, 14), sx * 0.8, 0.22, sz * 1.35, 0, 0, PI / 2));
+    G.hulkBody = mergeP(parts);
+    const dk = [];
+    for (const sx of [-1, 1]) dk.push(at(new THREE.BoxGeometry(0.02, 0.32, 1.55), sx * 0.683, 1.1, -0.2, 0, 0, sx * 0.29));
+    dk.push(at(new THREE.BoxGeometry(1.12, 0.42, 0.02), 0, 1.1, 0.7, -0.5), at(new THREE.BoxGeometry(1.12, 0.38, 0.02), 0, 1.1, -1.1, 0.5));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) dk.push(at(new THREE.CylinderGeometry(0.4, 0.4, 0.03, 12, 1, false, 0, PI), sx * 0.875, 0.26, sz * 1.35, PI / 2, 0, PI / 2));
+    G.hulkDark = mergeP(dk);
+  }
+  // a satellite dish (faces +z): a shallow paraboloid, the feed arm and its LNB, the mount
+  {
+    const pts = []; for (let i = 0; i <= 8; i++) { const rr = i / 8 * 0.5; pts.push(new THREE.Vector2(rr, rr * rr * 0.5)); }
+    const dish = new THREE.LatheGeometry(pts, 20).rotateX(PI / 2);
+    const arm = at(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 5), 0, -0.2, 0.25, 0.9);
+    const lnb = new THREE.BoxGeometry(0.06, 0.06, 0.12).translate(0, 0, 0.5);
+    const mount = new THREE.BoxGeometry(0.12, 0.16, 0.1).translate(0, 0, -0.04);
+    G.dish = mergeP([dish, arm, lnb, mount]);
+  }
+  // prickly pear: a branching clump of flat oval pads
+  {
+    const parts = [], pad = () => new THREE.SphereGeometry(1, 12, 8).scale(0.17, 0.21, 0.035);
+    const grow = (x, y, z, ry, tilt, lvl) => {
+      const g = pad(); O.position.set(x, y, z); O.rotation.set(0, ry, tilt, 'YXZ'); O.scale.set(1, 1, 1); O.updateMatrix(); parts.push(g.applyMatrix4(O.matrix));
+      if (lvl >= 3) return; const top = new THREE.Vector3(0, 0.19, 0).applyEuler(new THREE.Euler(0, ry, tilt, 'YXZ'));
+      for (const s of (lvl ? [-1, 1] : [-1, 0, 1])) if (r() < 0.85) grow(x + top.x * 1.0, y + top.y, z + top.z, ry + s * 0.6 + (r() - 0.5) * 0.6, tilt * 0.5 + s * 0.45, lvl + 1);
+    };
+    grow(0, 0.18, 0, 0, 0, 0); grow(0.18, 0.16, 0.1, 1.4, 0.2, 1);
+    G.prickly = mergeP(parts);
+  }
+  // barrel cactus: a squat ribbed ball
+  { const g = new THREE.SphereGeometry(0.25, 24, 12); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), k = 1 + 0.08 * Math.cos(a * 18); p.setX(i, x * k); p.setZ(i, z * k); if (p.getY(i) > 0.2) p.setY(i, 0.2 + (p.getY(i) - 0.2) * 0.5); } g.scale(1, 1.3, 1).translate(0, 0.24, 0); g.computeVertexNormals(); G.barrelC = g; }
+  // ocotillo: a fan of thin whip-like canes
+  { const parts = []; for (let i = 0; i < 11; i++) { const a = i / 11 * PI * 2 + r(), lean = 0.12 + r() * 0.3, L = 2.0 + r() * 1.4; parts.push(at(new THREE.CylinderGeometry(0.012, 0.028, L, 5, 4).translate(0, L / 2, 0), 0, 0, 0, lean, a, 0)); } G.ocotillo = mergeP(parts); }
+  // a tumbleweed: a ball of thin crooked twigs (two shells)
+  { const parts = []; for (let i = 0; i < 70; i++) { const u = r() * 2 - 1, a = r() * PI * 2, s = Math.sqrt(1 - u * u), rad = i < 45 ? 0.36 : 0.22; parts.push(at(new THREE.BoxGeometry(0.014, 0.014, 0.3 + r() * 0.2), s * Math.cos(a) * rad, u * rad, s * Math.sin(a) * rad, r() * PI, r() * PI, r() * PI)); } G.tumble = mergeP(parts); }
+  G.bale = new THREE.BoxGeometry(0.9, 0.42, 0.46).translate(0, 0.21, 0);
+  // a galvanised stock tank (open top, unit radius/height: scale per use) and its water disc
+  { const wall = new THREE.CylinderGeometry(1, 1, 1, 28, 1, true).translate(0, 0.5, 0), bot = new THREE.CircleGeometry(1, 28).rotateX(-PI / 2).translate(0, 0.02, 0), rim = new THREE.TorusGeometry(1, 0.03, 6, 28).rotateX(PI / 2).translate(0, 1, 0);
+    const inner = new THREE.CylinderGeometry(0.985, 0.985, 0.98, 28, 1, true).scale(-1, 1, 1).translate(0, 0.5, 0);   // inside face
+    G.stock = mergeP([wall, inner, bot, rim]); G.stockWater = new THREE.CircleGeometry(0.98, 28).rotateX(-PI / 2); }
+  return G;
+}
+
+// ---- the camel
+const CAM = { cy: 1.38, rx: 0.4, ry: 0.42, rz: 0.92, drop: 0.75 };
+function camDeform(x, y, z) {   // torso-local → shaped (hump, deep chest, tucked flank, withers higher than croup)
+  const h = Math.exp(-(((z + 0.02) / 0.36) ** 2)) * Math.max(0, y / CAM.ry) ** 2;
+  y += 0.42 * h; x *= 1 - 0.36 * h;
+  if (y < 0 && z > 0.2) y -= 0.14 * Math.min(1, (z - 0.2) / 0.5) * (-y / CAM.ry);
+  if (y < 0 && z < -0.3) y += 0.12 * Math.min(1, (-z - 0.3) / 0.5) * (-y / CAM.ry);
+  return [x, y + z * 0.07, z];
+}
+// a point on the torso surface: th 0 = top, ±PI/2 = the sides; z along the body; out: push it outward (blankets)
+export function camSurf(th, z, out = 1) {
+  const s = Math.sqrt(Math.max(0, 1 - (z / CAM.rz) ** 2)); const [x, y] = camDeform(CAM.rx * Math.sin(th) * s, CAM.ry * Math.cos(th) * s, z);
+  return [x * out, CAM.cy + y * out, z];
+}
+let CAMG = null;
+export function camelGeo() {
+  if (CAMG) return CAMG;
+  const PI = Math.PI, V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
+  const prep = (g, col) => { g.computeVertexNormals(); g = plain(g); const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const v = typeof col === 'function' ? col(p.getX(i), p.getY(i), p.getZ(i)) : col; c[i * 3] = v[0]; c[i * 3 + 1] = v[1]; c[i * 3 + 2] = v[2]; } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g; };
+  const ell = (rx, ry, rz, x, y, z, ws = 14, hs = 10) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz).translate(x, y, z);
+  const seg = (a, b, r0, r1, n = 10) => { const d = V().subVectors(b, a), L = d.length(); const g = new THREE.CylinderGeometry(r1, r0, L, n, 2); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())); g.translate(a.x, a.y, a.z); return g; };
+  const W1 = [1, 1, 1], KNEE = [0.5, 0.44, 0.38], DARK = [0.07, 0.055, 0.05], HALT = [0.62, 0.16, 0.1], PADC = [0.42, 0.36, 0.3];
+  const merge = parts => { const m = mergeGeometries(parts); m.computeBoundingSphere(); return m; };
+  const torso = dy => { const g = new THREE.SphereGeometry(1, 30, 20).scale(CAM.rx, CAM.ry, CAM.rz); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const [x, y, z] = camDeform(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, x, y + CAM.cy - dy, z); } return prep(g, (x, y) => { const yy = y + dy; return yy > 1.95 ? [0.86, 0.8, 0.74] : yy < 1.05 ? [1.06, 1.04, 1.0] : W1; }); };
+  const foot = (x, y, z) => [prep(ell(0.105, 0.045, 0.13, x, y, z + 0.03, 10, 6), PADC)];
+  // standing body: torso, shoulders and thighs blended in, the long knobbly legs, the chest pad
+  const stand = [torso(0)];
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.2;
+    stand.push(prep(ell(0.13, 0.32, 0.2, x, 1.12, 0.58), W1), prep(ell(0.14, 0.36, 0.25, sx * 0.21, 1.14, -0.6), W1));
+    const E = V(x, 0.98, 0.6), Kn = V(x, 0.56, 0.62), F = V(x, 0.13, 0.6);
+    stand.push(prep(seg(Kn, E, 0.06, 0.1), W1), prep(ell(0.072, 0.085, 0.08, x, 0.56, 0.625, 10, 8), (px, py, pz) => pz > 0.64 ? KNEE : W1), prep(seg(F, Kn, 0.042, 0.05), W1), prep(ell(0.055, 0.06, 0.06, x, 0.14, 0.6, 8, 6), W1), ...foot(x, 0.045, 0.6));
+    const S = V(sx * 0.21, 0.9, -0.5), Hk = V(x, 0.56, -0.74), F2 = V(x, 0.13, -0.63);
+    stand.push(prep(seg(Hk, S, 0.06, 0.12), W1), prep(ell(0.062, 0.08, 0.075, x, 0.56, -0.745, 10, 8), W1), prep(seg(F2, Hk, 0.042, 0.05), W1), prep(ell(0.055, 0.06, 0.06, x, 0.14, -0.63, 8, 6), W1), ...foot(x, 0.045, -0.63));
+  }
+  stand.push(prep(ell(0.13, 0.06, 0.16, 0, 0.86, 0.42, 10, 6), KNEE));
+  // couched ("kush"): the same torso lowered onto the folded legs, knees forward, hocks back, chest pad on the sand
+  const D = CAM.drop, kush = [torso(D)];
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.21;
+    kush.push(prep(ell(0.13, 0.3, 0.2, x, 1.12 - D, 0.58), W1), prep(ell(0.16, 0.3, 0.3, sx * 0.25, 0.42, -0.5), W1));
+    const Kn = V(x, 0.09, 0.86), E = V(x, 0.4, 0.62);
+    kush.push(prep(seg(Kn, E, 0.07, 0.1), W1), prep(ell(0.075, 0.07, 0.085, x, 0.09, 0.87, 10, 8), KNEE), prep(seg(V(x, 0.07, 0.45), Kn, 0.045, 0.05), W1), ...foot(x, 0.04, 0.38));
+    const St = V(sx * 0.33, 0.2, -0.2), Hk = V(sx * 0.3, 0.09, -0.95);
+    kush.push(prep(seg(Hk, St, 0.065, 0.11), W1), prep(ell(0.065, 0.07, 0.08, sx * 0.3, 0.09, -0.96, 10, 8), KNEE), prep(seg(V(sx * 0.3, 0.06, -0.55), Hk, 0.045, 0.05), W1));
+  }
+  kush.push(prep(ell(0.14, 0.06, 0.17, 0, 0.11, 0.42, 10, 6), KNEE));
+  // the neck (pivot at its base, NP): a tapering, side-flattened tube down from the withers and up in an S to the head
+  const NP = V(0, 1.6, 0.72), HP = V(0, 1.98, 1.72);
+  const curve = new THREE.CatmullRomCurve3([V(0, 1.6, 0.66), V(0, 1.4, 1.05), V(0, 1.44, 1.38), V(0, 1.7, 1.62), V(0, 1.98, 1.72)]);
+  const tube = new THREE.TubeGeometry(curve, 22, 1, 12, false); { const p = tube.attributes.position, n = 13, c = V(); for (let i = 0; i < p.count; i++) { const t = Math.floor(i / n) / 22; curve.getPointAt(t, c); const rr = 0.26 - 0.15 * Math.pow(t, 0.8); p.setXYZ(i, c.x + (p.getX(i) - c.x) * rr * 0.75, c.y + (p.getY(i) - c.y) * rr * 1.1, c.z + (p.getZ(i) - c.z) * rr); } }
+  tube.translate(-NP.x, -NP.y, -NP.z);
+  const neck = merge([prep(tube, (x, y) => y < -0.25 ? [1.04, 1.02, 0.98] : W1), prep(ell(0.13, 0.14, 0.15, 0, -0.02, -0.02), W1)]);
+  // the head (pivot HP, +z forward, the map pitches it): cranium, long muzzle, split upper lip, eyes under heavy brows, small ears, a rope halter
+  const head = [];
+  { const cr = ell(0.11, 0.12, 0.15, 0, 0.02, 0.03, 16, 12), mz = new THREE.SphereGeometry(1, 16, 12).scale(0.085, 0.095, 0.21); { const p = mz.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), k = 1 - 0.28 * Math.max(0, z / 0.21); p.setX(i, p.getX(i) * k); } } mz.translate(0, -0.02, 0.24);
+    head.push(prep(cr, W1), prep(mz, (x, y, z) => z > 0.38 ? [0.8, 0.72, 0.66] : W1));
+    for (const sx of [-1, 1]) {
+      head.push(prep(ell(0.045, 0.05, 0.06, sx * 0.03, -0.06, 0.39, 10, 8), [0.82, 0.74, 0.68]), prep(ell(0.028, 0.028, 0.028, sx * 0.097, 0.05, 0.1, 10, 8), DARK), prep(ell(0.045, 0.025, 0.055, sx * 0.085, 0.085, 0.1, 10, 6), W1));
+      head.push(prep(ell(0.01, 0.02, 0.012, sx * 0.04, 0.0, 0.435, 6, 4), DARK));
+      const ear = new THREE.ConeGeometry(0.035, 0.09, 8).translate(0, 0.045, 0).rotateZ(-sx * 0.6).rotateX(-0.3).translate(sx * 0.07, 0.12, -0.05); head.push(prep(ear, W1));
+    }
+    head.push(prep(new THREE.TorusGeometry(0.1, 0.012, 6, 18).scale(1, 1.05, 1).translate(0, -0.025, 0.25), HALT), prep(new THREE.TorusGeometry(0.125, 0.012, 6, 18).rotateX(-0.35).translate(0, 0.0, -0.02), HALT));
+    head.push(prep(new THREE.CylinderGeometry(0.01, 0.01, 0.27, 5).rotateX(PI / 2 - 0.15).translate(0.105, -0.02, 0.12), HALT), prep(new THREE.CylinderGeometry(0.01, 0.01, 0.27, 5).rotateX(PI / 2 - 0.15).translate(-0.105, -0.02, 0.12), HALT));
+  }
+  const headG = merge(head);
+  // the lower jaw (pivot under the cheek): chews side to side
+  const jaw = merge([prep(ell(0.065, 0.04, 0.19, 0, -0.02, 0.18, 12, 8), W1), prep(ell(0.05, 0.03, 0.05, 0, -0.012, 0.35, 10, 6), [0.82, 0.74, 0.68])]);
+  // the tail (pivot at the root)
+  const tail = merge([prep(seg(V(0, 0, 0), V(0, -0.52, -0.09), 0.035, 0.022, 6), W1), prep(new THREE.ConeGeometry(0.05, 0.2, 7).rotateX(PI).translate(0, -0.6, -0.1), [0.45, 0.36, 0.3])]);
+  CAMG = { stand: merge(stand), kush: merge(kush), neck, head: headG, jaw, tail, NP, HP, JP: V(0, -0.075, 0.04), TP: V(0, 1.5, -0.95), drop: D };
+  return CAMG;
+}

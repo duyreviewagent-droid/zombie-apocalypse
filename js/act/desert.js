@@ -1334,6 +1334,51 @@ export default function setup(A) {
     reset(I) { I.state.done = false; if (I.state.strand) for (const it of I.state.strand) showInst(it); },
   });
 
+  // ================================================================================================ [details] THE CAMELS (the caravan camp north of the village)
+  // Pet one (it turns its head to you and rumbles), or hold out a handful of hay (it lowers its head to your hand and
+  // chews). The camels are built and animated by maps/desert.js (W.camels: neck/head/jaw groups, pet/feed timers).
+  const camelSay = (c, cm, rate = 0.55) => { const s = c.sound('act/snore', VV(cm.muzzle.x, cm.muzzle.y, cm.muzzle.z), { gain: 0.45, rate, ref: 3 }); c.later(() => s && s.stop && s.stop(0.25), 1.1); };
+  A.registerSpot({
+    id: 'desert.camelPet', map: 'desert', radius: 1.9,
+    where: W => (W.camels || []).map(cm => ({ x: cm.shoulder.x, z: cm.shoulder.z, y: cm.shoulder.y - cm.y0, yaw: 0, floorY: cm.y0, obj: hull(W.actDesert, 'box', cm.shoulder.x, cm.shoulder.y - 0.35, cm.shoulder.z, 0.8, 0.9, 1.5, cm.yaw), rec: { cm } })),
+    label: c => 'Pet ' + c.rec.cm.name, sub: c => outbreak(c.G) ? 'it\'s trembling' : 'coarse, warm wool',
+    canUse: (G, P, c) => !c.state.busy,
+    use(c) {
+      const st = c.state, cm = c.rec.cm, S = c.S; st.busy = true; cm.pet = 4.5;
+      c.face(cm.shoulder.x, cm.shoulder.z);
+      // the hand goes to the camel's flank on the player's side, then strokes along it
+      const dx = S.pos.x - cm.shoulder.x, dz = S.pos.z - cm.shoulder.z, d = Math.hypot(dx, dz) || 1, k = Math.min(0.42, d - 0.25);
+      const p = { x: cm.shoulder.x + dx / d * k, y: cm.shoulder.y - (cm.kush ? 0.05 : 0.15), z: cm.shoulder.z + dz / d * k };
+      c.hands(1, p, { inT: 0.4, hold: 1.6, out: 0.4, curl: 0.15 });
+      c.later(() => c.sound('act/j_stroke', VV(p.x, p.y, p.z), { n: 3, gain: 0.18, rate: 0.7, ref: 1.5 }), 0.6);
+      c.later(() => c.sound('act/j_stroke', VV(p.x, p.y, p.z), { n: 3, gain: 0.15, rate: 0.75, ref: 1.5 }), 1.3);
+      c.later(() => camelSay(c, cm), 0.9);
+      c.later(() => { st.busy = false; c.think(outbreak(c.G) ? pick(['It\'s shaking. Camels can smell the dead.', 'Easy, girl. Easy. They won\'t get in here.']) : pick(['Warm and dusty, like a doormat in the sun.', 'It rumbled at me. I think that\'s a thank-you.', 'Its eyelashes are longer than mine.']), 2.6); c.buff('calm', 40, { label: 'Calm', icon: '🐪', stamina: 1 }); }, 2.2);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+  A.registerSpot({
+    id: 'desert.camelFeed', map: 'desert', radius: 1.7, bias: -0.02,
+    where: W => (W.camels || []).map(cm => ({ x: cm.muzzle.x, z: cm.muzzle.z, y: cm.muzzle.y - cm.y0, yaw: 0, floorY: cm.y0, obj: hull(W.actDesert, 'box', cm.muzzle.x, cm.muzzle.y - 0.2, cm.muzzle.z, 0.35, 0.4, 0.6, cm.yaw), rec: { cm } })),
+    label: c => 'Feed ' + c.rec.cm.name, sub: 'a handful of hay',
+    canUse: (G, P, c) => c.state.busy ? false : c.rec.cm.feed > 0 ? 'Still chewing the last lot.' : true,
+    use(c) {
+      const st = c.state, cm = c.rec.cm, S = c.S; st.busy = true; cm.feed = 6;
+      c.face(cm.muzzle.x, cm.muzzle.z);
+      // hold the hay out at chest height between you and the muzzle; it bends down to it
+      const dx = cm.muzzle.x - S.pos.x, dz = cm.muzzle.z - S.pos.z, d = Math.hypot(dx, dz) || 1, k = Math.min(0.55, d * 0.5);
+      const p = { x: S.pos.x + dx / d * k, y: cm.y0 + 1.15, z: S.pos.z + dz / d * k };
+      c.hands(1, p, { inT: 0.45, hold: 2.2, out: 0.4, curl: 0.7 });
+      c.sound('r/rummage', VV(p.x, p.y, p.z), { n: 29, gain: 0.2, rate: 1.3, ref: 1.5 });
+      c.later(() => c.sound('r/crunch', VV(p.x, p.y, p.z), { n: 7, gain: 0.22, rate: 0.7, ref: 1.5 }), 1.2);
+      c.later(() => c.sound('r/crunch', VV(p.x, p.y, p.z), { n: 7, gain: 0.2, rate: 0.75, ref: 1.5 }), 1.9);
+      c.later(() => camelSay(c, cm, 0.5), 2.6);
+      c.later(() => { st.busy = false; c.think(pick(['Lips like a rubber glove. It got all of it.', 'It chews sideways. Like a cow doing a dance.', 'Now it wants more. Everybody wants more.']), 2.6); }, 3.0);
+      c.noise(c.at, 3);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+
   // ================================================================================================ styles (the haggle and jukebox panels)
   if (typeof document !== 'undefined' && !document.getElementById('zaDesertCss')) {
     const st = document.createElement('style'); st.id = 'zaDesertCss';

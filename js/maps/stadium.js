@@ -874,12 +874,93 @@ export function buildMap(K) {
   { const H = K.room(-40, -86, 8, 5, 0, { h: 3.0, mat: 'brick', inMat: 'paint2', floor: 'floorTile', roof: 'flat', home: false, name: 'TICKET OFFICE', doors: [{ side: 'n', at: 2.5, w: 1.0 }], windows: [{ side: 's', at: -2.5, w: 1.4, sill: 0.95, top: 2.0 }, { side: 's', at: -0.5, w: 1.4, sill: 0.95, top: 2.0 }, { side: 's', at: 1.5, w: 1.4, sill: 0.95, top: 2.0 }] });
     K.block(-41, 0, -84.2, 2.8, 1.0, 0.35, 0, f => f === 'top' ? 'counter' : 'cabinet', 'wood'); K.container('register', -41.5, -84.6, 1.0, 'Ticket desk', 0); K.container('cabinet', -37.2, -88, 1.0, 'Office cupboard', 0);
     sign(['TICKET OFFICE'], -40, 3.4, -83.45, 0, 3.4, 0.55, '#0e2a4a'); }
+  // [details] the rest of the match-night plaza: two more food trucks, ticket booths with their turnstile banks, the
+  // club's pop-up merch stand, litter and wheelie bins, feather flags, more crowd barriers (all solid; merged draws)
+  { const lo = tier() > 1;
+    const truck = (x, z, name, sub, body, trim, bg, fg) => {   // along x, serving hatch on the +z side, cab at +x
+      const bm = std({ color: body, roughness: 0.38, metalness: 0.25 }), tm = std({ color: trim, roughness: 0.4, metalness: 0.2 });
+      K.solid(x - 0.3, z, 2.3, 1.15, 0, 2.95, 'metal');
+      K.WX(G.box, bm, x - 0.3, 1.725, z, 0, 4.6, 2.45, 2.3); K.WX(G.box, tm, x - 0.3, 0.75, z, 0, 4.62, 0.5, 2.32); K.WX(G.box, MAT.white, x - 0.3, 1.06, z, 0, 4.62, 0.06, 2.32);
+      K.WX(G.box, bm, x + 2.75, 1.4, z, 0, 1.5, 1.8, 2.2); K.WX(G.box, tm, x + 2.75, 0.62, z, 0, 1.52, 0.25, 2.22);
+      K.WX(G.box, MAT.shopGlass, x + 3.51, 1.85, z, 0, 0.02, 0.75, 2.0); for (const s2 of [-1, 1]) K.WX(G.box, MAT.shopGlass, x + 2.85, 1.85, z + s2 * 1.105, 0, 1.0, 0.65, 0.02);
+      K.WX(G.box, MAT.black, x + 3.55, 0.6, z, 0, 0.12, 0.26, 2.24); K.WX(G.box, MAT.darkMetal, x + 3.52, 1.05, z, 0, 0.03, 0.36, 1.0);
+      for (const zz of [-0.8, 0.8]) K.WX(G.box, MAT.chrome, x + 3.52, 1.05, z + zz, 0, 0.04, 0.16, 0.28);
+      for (const zz of [-1.18, 1.18]) K.WX(G.box, MAT.black, x + 3.3, 2.0, z + zz, 0, 0.05, 0.22, 0.12);   // mirrors
+      K.solid(x + 2.75, z, 0.8, 1.1, 0, 2.3, 'metal');
+      for (const [wx, zz] of [[x - 1.6, -1.0], [x - 1.6, 1.0], [x + 2.8, -1.0], [x + 2.8, 1.0]]) { K.WX(G.wheel, MAT.rubber, wx, 0.42, z + zz, Math.PI / 2, 0.85, 0.85, 0.85); K.WX(G.cyl, MAT.chrome, wx, 0.42, z + zz + Math.sign(zz) * 0.13, 0, 0.46, 0.03, 0.46, Math.PI / 2, 0); K.WX(G.box, MAT.black, wx, 0.86, z + Math.sign(zz) * 1.16, 0, 1.0, 0.1, 0.02); }
+      const zi = z + 1.16;   // the hatch: the kitchen inside, a fold-down counter, the awning, the menu
+      K.WX(G.box, MAT.black, x - 0.5, 1.95, zi - 0.01, 0, 2.6, 0.95, 0.02); K.WX(G.box, MAT.sdStainless, x - 0.5, 1.9, zi - 0.02, 0, 2.5, 0.82, 0.01);
+      K.WX(G.box, MAT.chrome, x - 1.2, 1.55, zi, 0, 0.7, 0.08, 0.05); K.WX(G.box, MAT.chrome, x + 0.2, 2.15, zi, 0, 0.9, 0.3, 0.06);
+      K.WX(G.box, MAT.sdStainless, x - 0.5, 1.42, z + 1.38, 0, 2.6, 0.05, 0.42);
+      for (const [dx, m] of [[-1.5, MAT.redPaint], [-1.4, MAT.yellowPaint], [0.6, MAT.white]]) K.WX(G.cyl, m, x + dx, 1.54, z + 1.4, 0, 0.07, 0.2, 0.07);
+      K.xadd(G.plane, MAT.awning, K.mat4(x - 0.5, 2.62, z + 1.6, 0, 2.9, 0.9, 1, -1.1, 0), false);
+      sign([name, sub], x - 0.3, 3.2, z + 1.165, 0, 4.4, 0.6, bg, fg);
+      sign([name], x - 0.3, 2.2, z - 1.165, Math.PI, 3.6, 0.5, bg, fg);
+      K.WX(G.box, MAT.darkMetal, x - 1.4, 3.08, z, 0, 0.6, 0.25, 0.6);   // the roof extract fan
+      for (const dz of [-0.35, 0.35]) K.WX(G.cyl, dz < 0 ? MAT.redPaint : MAT.white, x - 2.85, 0.75, z + dz, 0, 0.32, 0.7, 0.32);   // gas bottles on the back
+      K.solid(x - 2.85, z, 0.25, 0.6, 0, 1.1, 'metal', 0, { vault: true });
+      K.container('kitchen', x - 0.5, z + 0.6, 1.2, name, 0);
+    };
+    truck(-56, -87, 'TACO LOCO', 'TACOS · BURRITOS · NACHOS', 0x2a8a3a, 0xf0c020, '#1e6a2a', '#ffe060');
+    truck(21, -93, 'HARBOR BREW', 'COFFEE · HOT CHOCOLATE · DONUTS', 0x2a2a30, 0xc89048, '#2a1e14', '#f0d8a8');
+    // ticket booths, each with a two-way turnstile bank and a railing out to an end post
+    for (const sx of [-1, 1]) { const bx0 = sx * 32.6, z = -88;
+      K.block(bx0, 0, z, 0.9, 2.5, 0.9, 0, f => f === 'bot' ? null : f === 'top' ? 'darkMetal' : 'sdClad', 'metal');
+      K.WX(G.box, MAT.shopGlass, bx0, 1.55, z - 0.915, 0, 1.4, 0.9, 0.02); K.WX(G.box, MAT.sdStainless, bx0, 1.08, z - 1.05, 0, 1.5, 0.04, 0.3);   /* the window faces the plaza */
+      K.WX(G.box, MAT.black, bx0, 1.38, z - 0.93, 0, 0.3, 0.04, 0.02); K.WX(G.box, MAT.black, bx0, 1.25, z + 0.915, 0, 0.9, 2.1, 0.02);   /* the staff door at the back */ K.WX(G.box, MAT.darkMetal, bx0, 2.575, z, 0, 2.1, 0.15, 2.1);
+      sign(['TICKETS', 'CASH · CARD'], bx0, 2.3, z - 0.93, Math.PI, 1.6, 0.34, HOME.col, '#ffffff');
+      for (let k = 0; k < 2; k++) { const tx = bx0 - sx * (1.25 + k * 1.0); K.inst(G.turnstile, MAT.sdStainless, K.mat4(tx, 0, z, sx > 0 ? Math.PI : 0)); }
+      const ex = bx0 - sx * 2.95; K.WX(G.cyl, MAT.sdStainless, ex, 0.55, z, 0, 0.1, 1.1, 0.1);
+      for (const zz of [-0.45, 0.45]) K.WX(G.cyl, MAT.sdStainless, (bx0 - sx * 0.9 + ex) / 2, 1.05, z + zz, 0, 0.05, Math.abs(ex - bx0 + sx * 0.9), 0.05, 0, Math.PI / 2);
+      K.solid((bx0 - sx * 0.9 + ex) / 2, z, Math.abs(ex - bx0 + sx * 0.9) / 2, 0.5, 0, 1.1, 'metal', 0, { vault: true }); }
+    // the club's pop-up merch stand: a gazebo in the home colours, a trestle of scarves, a rail of shirts
+    { const x = 47, z = -78;
+      for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) { K.WX(G.cyl, MAT.alu, x + lx, 1.25, z + lz, 0, 0.06, 2.5, 0.06); K.solid(x + lx, z + lz, 0.05, 0.05, 0, 2.5, 'metal'); }
+      const cm = std({ color: HOME.col, roughness: 0.8, side: THREE.DoubleSide });
+      K.WX(G.box, cm, x, 2.55, z, 0, 3.1, 0.1, 3.1); K.WX(new THREE.ConeGeometry(0.5, 1, 4), cm, x, 2.85, z, Math.PI / 4, 4.3, 0.5, 4.3);   /* the peaked roof */
+      sign(['OFFICIAL CLUB SHOP', 'SCARVES $15 · SHIRTS $45'], x, 2.32, z - 1.56, Math.PI, 3.0, 0.4, HOME.col, '#ffffff');
+      K.block(x, 0, z - 0.9, 1.3, 0.8, 0.4, 0, f => f === 'top' ? 'white' : 'sdClad', 'metal');
+      for (let k = 0; k < 6; k++) K.WX(G.box, k % 2 ? MAT.sdSeatB : MAT.sdSeatC, x - 1.05 + k * 0.42, 0.83, z - 0.9, 0, 0.3, 0.05, 0.6);
+      K.WX(G.cyl, MAT.chrome, x, 1.75, z + 1.0, 0, 0.025, 2.6, 0.025, 0, Math.PI / 2);
+      for (const lx of [-1.3, 1.3]) K.WX(G.cyl, MAT.chrome, x + lx, 0.875, z + 1.0, 0, 0.03, 1.75, 0.03);
+      for (let k = 0; k < 8; k++) K.WX(G.box, k % 3 === 2 ? MAT.sdSeatB : MAT.sdSeatC, x - 1.05 + k * 0.3, 1.33, z + 1.0, 0.1, 0.04, 0.75, 0.5);
+      K.solid(x, z + 1.0, 1.35, 0.3, 0, 1.8, 'cloth');
+      K.container('shelf', x, z - 0.5, 0.9, 'Club shop stall', Math.PI); }
+    // bins: green litter bins on the paving, wheelie bins behind the food trucks
+    for (const [bx, bz] of [[-52.5, -84.5], [-22, -86], [17.5, -90.5], [24.8, -90.5], [-31, -89.5], [31, -89.5], [43.5, -77], [-6, -78], [6, -78]]) {
+      K.WX(G.cyl, MAT.greenPaint, bx, 0.45, bz, 0, 0.5, 0.9, 0.5); K.WX(G.cyl, MAT.black, bx, 0.93, bz, 0, 0.54, 0.07, 0.54); K.WX(G.cyl, MAT.darkMetal, bx, 0.03, bz, 0, 0.56, 0.06, 0.56);
+      K.solid(bx, bz, 0.27, 0.27, 0, 0.95, 'metal', 0, { vault: true }); }
+    for (const [bx, bz, m] of [[-59.2, -89.2, MAT.greenPaint], [-58.4, -89.2, MAT.darkMetal], [17.2, -94.8, MAT.bluePaint || MAT.darkMetal]]) {
+      K.WX(G.box, m, bx, 0.58, bz, 0, 0.58, 1.0, 0.72); K.WX(G.box, MAT.black, bx, 1.1, bz + 0.03, 0, 0.62, 0.05, 0.8); for (const dx of [-0.22, 0.22]) K.WX(G.wheel, MAT.rubber, bx + dx, 0.1, bz - 0.33, 0, 0.2, 0.2, 0.2);
+      K.solid(bx, bz, 0.3, 0.38, 0, 1.12, 'plastic', 0, { vault: true }); }
+    // feather flags in the club colours by the trucks and the stand (phones: fewer)
+    if (!lo) for (const [fx, fz, k] of [[-52, -84.2, 0], [-60.5, -84.4, 1], [17.4, -90.5, 1], [44.8, -80.2, 0], [49.2, -80.2, 1]]) {
+      K.WX(G.cyl, MAT.alu, fx, 1.7, fz, 0, 0.035, 3.4, 0.035); K.WX(G.box, k ? MAT.sdSeatB : MAT.sdSeatC, fx + 0.33, 2.15, fz, 0, 0.62, 2.3, 0.015);
+      K.WX(G.cyl, MAT.alu, fx + 0.33, 3.33, fz, 0, 0.02, 0.66, 0.02, 0, Math.PI / 2); K.WX(G.cyl, MAT.black, fx, 0.04, fz, 0, 0.4, 0.08, 0.4);
+      K.solid(fx, fz, 0.1, 0.1, 0, 3.4, 'metal'); }
+    // more barrier sections: a run lining each truck's queue
+    for (const [bx, bz] of [[-58.2, -83.2], [-53.8, -83.2], [18.8, -89.2], [23.2, -89.2]]) { K.block(bx, 0, bz, 0.04, 1.1, 1.25, 0, f => f === 'px' || f === 'nx' ? 'sdBarrier' : f === 'top' ? 'metal' : null, 'metal', true); for (const q of [-1, 1]) K.WX(G.box, MAT.metal, bx, 0.03, bz + q * 1.1, 0, 0.6, 0.05, 0.08); }
+  }
   // team coaches in the plaza (the home coach is unlocked)
   const coach = (x, z, yaw, col, label, kind = 'car') => {
     const m = std({ color: col, roughness: 0.35, metalness: 0.4 });
     K.xadd(G.bus, m, K.mat4(x, 0, z, yaw)); K.xadd(G.busWin, MAT.screen, K.mat4(x, 2.35, z - Math.cos(yaw) * 0.3, yaw));
     for (const s of [-1, 1]) for (const a of [-4, 3.5, 4.8]) K.xadd(G.wheel, MAT.rubber, K.mat4(x + Math.cos(yaw) * s * 1.2 + Math.sin(yaw) * a, 0.5, z - Math.sin(yaw) * s * 1.2 + Math.cos(yaw) * a, yaw));
+    for (const s of [-1, 1]) for (const a of [-4, 3.5, 4.8]) K.xadd(G.cyl, MAT.metal, K.mat4(x + Math.cos(yaw) * s * 1.36 + Math.sin(yaw) * a, 0.5, z - Math.sin(yaw) * s * 1.36 + Math.cos(yaw) * a, yaw, 0.48, 0.03, 0.48, 0, Math.PI / 2));   // [details] hub caps
     K.solid(x, z, 1.3, 6.0, yaw, 3.3, 'metal');
+    { // [details] the coach's face and flanks: a raked windscreen, the LED destination board, a grille, bumper and lamps, a
+      // glazed entry door, wheel arches, the livery stripe and the club's name down both sides, wing mirrors on stalks
+      const c = Math.cos(yaw), s = Math.sin(yaw), Q = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+      const bxl = (lx, y, lz, sx, sy, sz, mt) => { const [px, pz] = Q(lx, lz); K.WX(G.box, mt, px, y, pz, yaw, sx, sy, sz); };
+      bxl(0, 2.35, -6.02, 2.3, 1.45, 0.03, MAT.shopGlass); bxl(0, 3.12, -6.03, 2.0, 0.22, 0.02, MAT.black);
+      { const [px, pz] = Q(0, -6.05); sign([label.replace(/ (team )?coach$/i, '').toUpperCase()], px, 3.02, pz, yaw + Math.PI, 1.9, 0.18, '#101010', '#ffa020'); }
+      bxl(0, 0.62, -6.07, 2.56, 0.36, 0.12, MAT.black); bxl(0, 1.1, -6.03, 1.2, 0.3, 0.03, MAT.darkMetal);
+      for (const sd of [-1, 1]) { bxl(sd * 0.95, 1.1, -6.04, 0.4, 0.16, 0.03, MAT.chrome); bxl(sd * 1.45, 2.7, -5.7, 0.35, 0.05, 0.05, MAT.black); bxl(sd * 1.6, 2.4, -5.7, 0.05, 0.45, 0.15, MAT.black); }
+      bxl(1.285, 1.85, -4.9, 0.03, 2.0, 0.9, MAT.screen); bxl(1.29, 1.85, -4.9, 0.02, 2.06, 0.04, MAT.black);
+      for (const sd of [-1, 1]) { bxl(sd * 1.28, 1.0, 0, 0.02, 0.22, 11.6, MAT.white); bxl(sd * 1.28, 0.75, 0, 0.02, 0.1, 11.6, MAT.black);
+        for (const a of [-4, 4.15]) bxl(sd * 1.28, 0.92, a, 0.025, 0.12, a > 0 ? 2.6 : 1.3, MAT.black);
+        const [px, pz] = Q(sd * 1.29, 0.8); sign([label.replace(/ (team )?coach$/i, '').toUpperCase()], px, 1.55, pz, yaw + sd * Math.PI / 2, 5.2, 0.4, '#101010', '#ffffff'); }
+    }
     K.container(kind, x + Math.cos(yaw) * 1.4, z - Math.sin(yaw) * 1.4, 1.2, label, yaw);
   };
   coach(40, -86, Math.PI / 2, 0x8a1c2a, 'Harbor City team coach'); coach(62, -86, Math.PI / 2, 0xd8a818, 'Ironbridge team coach');

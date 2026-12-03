@@ -11,7 +11,8 @@
 //   · all round: dunes, and red mesas on the horizon.
 // Coordinates: x east, z south (−z is north). Ground 0 except the wadi, the rocky hill (NW) and the dunes outside.
 import { install, rng, mat4, labelTex, desertDecor } from './desert.kit.js';
-import { sandGround } from './desert.kit.js';   // [gfx] wind ripples + heat shimmer on the sand
+import { sandGround } from './desert.kit.js';
+import { desertExtras, camSurf } from './desert.kit.js';   // [details] camels, hulks, dishes, cactus variety, tumbleweeds   // [gfx] wind ripples + heat shimmer on the sand
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const wadiZ = x => 52 + 5 * Math.sin(x / 23);
@@ -655,6 +656,179 @@ export function buildMap(K) {
   }
   for (let i = 0; i < 26; i++) { const a = R() * 6.28, rr = R() * 14; boulder(-90 + Math.cos(a) * rr, -90 + Math.sin(a) * rr, 1 + R() * 2.8); }
   for (const [x, z, s] of [[-96, -40, 3], [-100, -12, 2.2], [-98, 40, 2.6], [30, -96, 2.8], [-40, -100, 3.4], [60, -100, 2.4], [104, 60, 2.6], [-20, 104, 2.2]]) boulder(x, z, s);
+
+  // ================================================================ [details] the caravan camp north of the village: a camel pen, a trader's camp,
+  // the hitching post and troughs, a clothesline of blankets, rusted car hulks, satellite dishes, cactus variety, tumbleweeds
+  {
+    const X = desertExtras(K), XM = X.M, XG = X.G, CG = X.C, rc = rng(4711), lowP = !!(K.TX && K.TX.isLow && K.TX.isLow());
+    const solidNear = (x, z, r) => (W.boxes || []).some(b => { if ((b.y1 ?? 3) < 0.1) return false; const c = Math.cos(b.yaw || 0), s = Math.sin(b.yaw || 0), dx = x - b.x, dz = z - b.z, lx = dx * c - dz * s, lz = dx * s + dz * c; return Math.abs(lx) < b.hx + r && Math.abs(lz) < b.hz + r; });
+    const lineYaw = (x0, z0, x1, z1) => Math.atan2(-(z1 - z0), x1 - x0);
+    const post = (x, z, h, r = 0.13, mat = 'beam') => { const y = hY(x, z); xadd(G.ucyl, mat, mat4(x, y - 0.1, z, rc() * 6, r, h + 0.1, r, (rc() - 0.5) * 0.05, (rc() - 0.5) * 0.05)); K.solid(x, z, r * 0.6, r * 0.6, 0, y + h, 'wood', y); };
+    // a rough corral fence: crooked posts, two sagging rails, one collider per run (hop it, or use the gate gap)
+    const fence = (x0, z0, x1, z1) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 2.3)), pts = [];
+      for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; pts.push([x, z]); xadd(G.ucyl, 'beam', mat4(x, -0.1, z, rc() * 6, 0.13, 1.5, 0.13, (rc() - 0.5) * 0.06, (rc() - 0.5) * 0.06)); }
+      for (let i = 0; i < n; i++) for (const ry of [0.62, 1.18]) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], sag = 0.03 + rc() * 0.04; K.wbeam([ax, ry, az], [(ax + bx) / 2, ry - sag, (az + bz) / 2], 0.06, 0.08, M.beam); K.wbeam([(ax + bx) / 2, ry - sag, (az + bz) / 2], [bx, ry, bz], 0.06, 0.08, M.beam); }
+      K.solid((x0 + x1) / 2, (z0 + z1) / 2, L / 2 + 0.07, 0.09, lineYaw(x0, z0, x1, z1), 1.3, 'wood', 0, { vault: true });
+    };
+    // ---- the camels: a merged body (standing or couched), the neck+head, jaw and tail as their own little meshes
+    const camels = W.camels = [];
+    const camel = (x, z, yaw, o = {}) => {
+      const y0 = hY(x, z), kush = !!o.kush, D = kush ? CG.drop : 0, mat = XM['camel' + (o.coat ?? 0)], P = Lf(x, z, yaw);
+      const g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = yaw; K.level.add(g);
+      const mk = (geo, m, par) => { const me = new THREE.Mesh(geo, m); me.castShadow = true; me.receiveShadow = true; par.add(me); return me; };
+      const body = mk(kush ? CG.kush : CG.stand, mat, g);
+      const neck = new THREE.Group(); neck.position.set(0, CG.NP.y - D, CG.NP.z); g.add(neck); mk(CG.neck, mat, neck);
+      const head = new THREE.Group(); head.position.set(0, CG.HP.y - CG.NP.y, CG.HP.z - CG.NP.z); neck.add(head); mk(CG.head, mat, head);
+      const jaw = new THREE.Group(); jaw.position.copy(CG.JP); head.add(jaw); mk(CG.jaw, mat, jaw);
+      const tail = new THREE.Group(); tail.position.set(0, CG.TP.y - D, CG.TP.z); g.add(tail); mk(CG.tail, mat, tail);
+      if (o.pack) {   // the trader's riding camel: a kilim blanket over the hump, a wooden saddle frame, saddle bags, a rolled rug
+        const bl = new THREE.PlaneGeometry(1, 1, 18, 8), p = bl.attributes.position;
+        for (let i = 0; i < p.count; i++) { const th = p.getX(i) * 3.9, zz = -0.42 + (p.getY(i) + 0.5) * 0.95, tc = Math.sign(th) * Math.min(Math.abs(th), 1.3); let [sx, sy, sz] = camSurf(tc, zz, 1.07); if (Math.abs(th) > 1.3) sy -= (Math.abs(th) - 1.3) * 0.72; p.setXYZ(i, sx, sy, sz); }
+        bl.computeVertexNormals(); mk(bl, XM.kilim0, g);
+        for (const sx of [-1, 1]) { const [bx] = camSurf(sx * PI / 2, -0.12, 1.07); mk(new THREE.SphereGeometry(1, 12, 10).scale(0.08, 0.21, 0.27).translate(bx + sx * 0.07, 1.22, -0.12), XM.kilim1, g); mk(new THREE.SphereGeometry(1, 10, 8).scale(0.07, 0.15, 0.2).translate(bx + sx * 0.06, 1.25, 0.42), XM.kilim1, g); }
+        mk(new THREE.CylinderGeometry(0.11, 0.11, 0.95, 14).rotateZ(PI / 2).translate(0, camSurf(0, -0.5, 1.07)[1] + 0.09, -0.5), XM.kilim2, g);
+        for (const zz of [0.34, -0.3]) mk(new THREE.TorusGeometry(0.43, 0.035, 6, 14, PI).translate(0, camSurf(0, zz, 1)[1] - 0.4, zz), M.beam, g);
+      }
+      K.solid(...P(0, 0), 0.45, 1.3, yaw, kush ? 1.5 : 2.25, 'cloth', 0);
+      if (!kush) K.solid(...P(0, 1.55), 0.2, 0.4, yaw, 2.25, 'cloth', 1.25);
+      else K.solid(...P(0, 1.45), 0.2, 0.35, yaw, 1.6, 'cloth', 0);
+      const W3 = (lx, ly, lz) => { const [wx, wz] = P(lx, lz); return { x: wx, y: y0 + ly, z: wz }; };
+      const rec = { x, z, y0, yaw, kush, g, body, neck, head, jaw, tail, ph: rc() * 40, graze: !!o.graze, pet: 0, feed: 0, look: 0, eat: 0, nx0: kush ? -0.2 : 0, hx0: kush ? 0.45 : 0.38,
+        name: o.name || 'camel', shoulder: W3(0, kush ? 0.95 : 1.55, 0.25), muzzle: kush ? W3(0, 1.4, 1.75) : W3(0, 1.93, 1.9), at: W3 };
+      camels.push(rec); return rec;
+    };
+    // ---- the pen
+    const PX = 8, PZ = -74, phx = 7, phz = 4.5;
+    fence(PX - phx, PZ - phz, PX + phx, PZ - phz); fence(PX - phx, PZ - phz, PX - phx, PZ + phz); fence(PX + phx, PZ - phz, PX + phx, PZ + phz);
+    fence(PX - phx, PZ + phz, PX - 1.4, PZ + phz); fence(PX + 1.4, PZ + phz, PX + phx, PZ + phz);   // the gate gap faces the village
+    xadd(G.ubox, 'greyWood', mat4(PX - 2.6, 0, PZ + phz + 1.2, 0.9, 2.2, 0.06, 1.3, 0, 0), true);   /* the plank gate, lifted off its pins, lying open on the sand */
+    K.paint(PX, PZ, 8, 'dirt', 0.45); K.paint(PX - 2, PZ + 1, 4, 'mud', 0.2);
+    // the stock tank, the hay
+    { const tx = PX - 4.8, tz = PZ + 2.5; xadd(XG.stock, XM.galv, mat4(tx, 0, tz, 0, 0.75, 0.62, 0.75)); xadd(XG.stockWater, XM.tWater, mat4(tx, 0.5, tz), false); K.solid(tx, tz, 0.74, 0.74, 0, 0.64, 'metal', 0, { vault: true }); K.paint(tx, tz, 1.6, 'mud', 0.35); }
+    { const hx = PX - 5.2, hz = PZ - 3.2; for (const [ox, oy, oz, ry] of [[0, 0, 0, 0.1], [0.05, 0, 0.5, 0.05], [0, 0.42, 0.25, -0.1]]) inst(XG.bale, XM.hay, mat4(hx + ox, oy, hz + oz, ry)); K.solid(hx, hz + 0.25, 0.5, 0.52, 0, 0.84, 'cloth', 0, { vault: true });
+      xadd(G.hemi, XM.hay, mat4(hx + 1.3, 0, hz + 0.4, 0.3, 0.8, 0.28, 0.6)); }
+    camel(PX - 2.5, PZ - 1.5, 0.4, { coat: 1, graze: true, name: 'the pale camel' });
+    camel(PX + 2.5, PZ + 2.0, -2.2, { coat: 2, graze: true, name: 'the brown camel' });
+    camel(PX + 3.5, PZ - 2.8, 1.2, { coat: 0, kush: true, name: 'the resting camel' });
+    // ---- the trader's camp: a sagging canvas awning on poles, rugs, cushions, tea, his goods
+    const TX0 = 22.5, TZ0 = -73.5;
+    {
+      const P = Lf(TX0, TZ0, 0), aw = new THREE.PlaneGeometry(3.6, 3.0, 12, 10).rotateX(-PI / 2), p = aw.attributes.position;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), u = x / 1.8, v = z / 1.5; p.setY(i, 2.25 - z * 0.12 - 0.16 * (1 - u * u) * (1 - v * v) - 0.05 * (1 - u * u) * Math.abs(Math.sin(v * 6))); }
+      aw.computeVertexNormals(); xadd(aw, 'awn2', mat4(TX0, 0, TZ0), true);
+      xadd(new THREE.PlaneGeometry(3.6, 0.3), 'awn2', mat4(TX0, 1.92, TZ0 + 1.5), false);   // the valance along the front
+      for (const [lx, lz] of [[-1.75, -1.45], [1.75, -1.45], [-1.75, 1.45], [1.75, 1.45]]) { const [x, z] = P(lx, lz); post(x, z, 2.25 - lz * 0.12 + 0.05, 0.09); }
+      for (const [lx, lz, gx, gz] of [[-1.75, -1.45, -2.9, -2.6], [1.75, -1.45, 2.9, -2.6]]) { const [ax, az] = P(lx, lz), [bx, bz] = P(gx, gz); K.wbeam([ax, 2.35, az], [bx, 0.02, bz], 0.012, 0.012, XM.rope); inst(G.post, 'beam', mat4(bx, -0.1, bz, 0, 0.5, 0.3, 0.5)); }   // guy ropes to pegs
+      xadd(G.rug, 'rug1', mat4(TX0, 0.02, TZ0 - 0.2, 0.05, 3.0, 1, 2.2), false); xadd(G.rug, 'rug0', mat4(TX0 + 1.9, 0.025, TZ0 + 1.9, 0.4, 1.6, 1, 1.0), false);
+      for (const [lx, lz, f] of [[-1.2, -1.0, 'fabricA'], [-0.3, -1.1, 'fabricB'], [0.6, -1.0, 'fabricA']]) inst(G.cushion, f, mat4(TX0 + lx, 0.02, TZ0 + lz, rc() * 0.4));
+      xadd(G.ucyl, 'brass', mat4(TX0 - 0.4, 0.02, TZ0 - 0.1, 0, 0.6, 0.03, 0.6)); inst(G.teapot, 'brass', mat4(TX0 - 0.4, 0.05, TZ0 - 0.1, 1.2, 1.3, 1.3, 1.3));
+      // his goods: sacks of grain, baskets of dates, a stack of folded blankets, crates, saddle bags on a pole
+      for (let k = 0; k < 4; k++) inst(G.sack, 'burlap', mat4(TX0 + 1.0 + (k % 2) * 0.5, 0, TZ0 - 1.0 + Math.floor(k / 2) * 0.5, rc() * 6));
+      K.solid(TX0 + 1.25, TZ0 - 0.75, 0.5, 0.5, 0, 0.55, 'cloth', 0, { vault: true });
+      for (const [lx, lz] of [[-1.4, 0.9], [-0.9, 1.0]]) { inst(G.basket, 'greyWood', mat4(TX0 + lx, 0, TZ0 + lz)); inst(G.dates, 'fruit3', mat4(TX0 + lx, 0.16, TZ0 + lz, rc() * 6, 1.1, 0.5, 1.1)); }
+      for (let k = 0; k < 4; k++) xadd(G.ubox, XM['kilim' + (k % 3)], mat4(TX0 + 1.3, k * 0.09, TZ0 + 0.7, 0.1 * k, 0.9, 0.09, 0.6));
+      K.solid(TX0 + 1.3, TZ0 + 0.7, 0.5, 0.35, 0, 0.36, 'cloth', 0, { vault: true });
+      inst(G.crate, 'greyWood', mat4(TX0 - 1.4, 0, TZ0 - 1.15, 0.1)); inst(G.crate, 'greyWood', mat4(TX0 - 1.4, 0.42, TZ0 - 1.15, -0.1)); K.solid(TX0 - 1.4, TZ0 - 1.15, 0.32, 0.23, 0, 0.84, 'wood', 0, { vault: true });
+      lampAt(TX0, 2.05, TZ0 + 0.3, { pow: 0.26, dist: 7, pool: 2.0 }); inst(G.lantern, 'lanternOn', mat4(TX0, 2.12, TZ0 + 0.3), false);
+      // the satellite dish on its pole: the trader watches the football at night off a car battery
+      { const sx = TX0 + 2.7, sz = TZ0 - 1.9; xadd(G.post, 'darkMetal', mat4(sx, 0, sz, 0, 1.0, 2.5, 1.0)); xadd(XG.dish, XM.dish, mat4(sx, 2.55, sz + 0.06, 0.3, 1.25, 1.25, 1.25, -0.55)); K.solid(sx, sz, 0.08, 0.08, 0, 2.5, 'metal'); K.wbeam([sx, 2.3, sz], [TX0 + 1.75, 2.2, TZ0 - 1.45], 0.01, 0.01, M.black);
+        inst(G.ubox, 'black', mat4(sx - 0.2, 0, sz + 0.25, 0.3, 0.3, 0.2, 0.18)); }
+      // a ring of fire stones with ash and a blackened kettle
+      { const fx = TX0 - 0.5, fz = TZ0 + 3.2; for (let k = 0; k < 9; k++) { const a = k / 9 * PI * 2; inst(G.stone, 'boulder', mat4(fx + Math.cos(a) * 0.48, -0.03, fz + Math.sin(a) * 0.48, rc() * 6, 0.4, 0.5, 0.4)); } K.paint(fx, fz, 0.6, 'mud', 0.6); xadd(G.rug, 'soot', mat4(fx, 0.025, fz, 0, 0.9, 1, 0.9), false); inst(G.pot, 'darkMetal', mat4(fx + 0.1, 0.02, fz, 0, 0.9, 0.9, 0.9)); }
+    }
+    // ---- the hitching post, the trader's packed camel hobbled to it, a plank trough under its nose
+    const RING = new THREE.TorusGeometry(0.05, 0.008, 5, 12);
+    const hitch = (x, z, yaw, len = 1.8) => {
+      const P = Lf(x, z, yaw);
+      for (const s of [-1, 1]) { const [px, pz] = P(s * len / 2, 0); xadd(G.ucyl, 'beam', mat4(px, -0.1, pz, rc() * 6, 0.16, 1.25, 0.16)); }
+      { const [ax, az] = P(-len / 2 - 0.08, 0), [bx, bz] = P(len / 2 + 0.08, 0); K.wbeam([ax, 1.02, az], [bx, 1.02, bz], 0.09, 0.09, M.beam); }
+      for (const s of [-0.35, 0.35]) { const [rx, rz] = P(s, 0.05); xadd(RING, M.darkMetal, mat4(rx, 0.94, rz, yaw), false); }
+      K.solid(x, z, len / 2 + 0.1, 0.1, yaw, 1.08, 'wood', 0, { vault: true });
+      return P;
+    };
+    const trough = (x, z, yaw, hl = 0.8) => {
+      const P = Lf(x, z, yaw);
+      for (const s of [-1, 1]) { const [sx, sz] = P(s * 0.27, 0); K.box(sx, 0, sz, 0.04, 0.5, hl, yaw, 'd_greyWood'); }
+      for (const s of [-1, 1]) { const [ex, ez] = P(0, s * (hl - 0.04)); K.box(ex, 0, ez, 0.23, 0.5, 0.04, yaw, 'd_greyWood'); }
+      K.box(x, 0.06, z, 0.24, 0.1, hl - 0.05, yaw, 'd_greyWood');
+      xadd(new THREE.PlaneGeometry(0.46, hl * 2 - 0.1).rotateX(-PI / 2), XM.tWater, mat4(x, 0.4, z, yaw), false);
+      for (const s of [-1, 1]) { const [lx, lz] = P(0, s * (hl - 0.15)); xadd(G.ubox, 'beam', mat4(lx, 0, lz, yaw, 0.7, 0.08, 0.1)); }
+      K.solid(x, z, 0.32, hl, yaw, 0.52, 'wood', 0, { vault: true }); K.paint(x, z, 1.2, 'mud', 0.3);
+    };
+    hitch(18, -70.5, 0);
+    trough(20.6, -72.1, 0);
+    const pack = camel(18, -72.1, PI / 2, { coat: 0, pack: true, name: 'the trader\'s camel' });
+    { const fp = pack.at(-0.2, 0.15, 0.6); K.wbeam([fp.x, 0.15, fp.z], [17.6, 0.98, -70.5], 0.018, 0.018, XM.rope); }   // the hobble rope to the rail
+    // the clothesline: blankets and a robe drying between two poles
+    { const ax = 26.6, az = -69.6, bx = 31.4, bz = -71.0; post(ax, az, 2.0, 0.1); post(bx, bz, 2.0, 0.1); K.wbeam([ax, 1.92, az], [(ax + bx) / 2, 1.8, (az + bz) / 2], 0.01, 0.01, XM.rope); K.wbeam([(ax + bx) / 2, 1.8, (az + bz) / 2], [bx, 1.92, bz], 0.01, 0.01, XM.rope);
+      const yw = lineYaw(ax, az, bx, bz);
+      [[0.2, XM.kilim1, 0.9, 1.1], [0.47, 'fabricC', 0.55, 1.0], [0.75, XM.kilim0, 0.95, 1.2]].forEach(([t, m, w, h]) => { const cx = ax + (bx - ax) * t, cz = az + (bz - az) * t, top = 1.92 - 0.12 * (1 - Math.abs(t - 0.5) * 2); const cl = new THREE.PlaneGeometry(w, h, 4, 4), p = cl.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, 0.03 * Math.sin(p.getX(i) * 9 + p.getY(i) * 3)); cl.computeVertexNormals(); xadd(cl, typeof m === 'string' ? M[m] : m, mat4(cx, top - h / 2, cz, yw), true); });
+    }
+    // ---- rusted car hulks: sunk on their rims, sand drifted against one side, a tyre lying by them
+    const hulk = (x, z, yaw, k) => {
+      const y = hY(x, z), P = Lf(x, z, yaw);
+      xadd(XG.hulkBody, XM['hulk' + k], mat4(x, y - 0.06, z, yaw, 1, 1, 1, 0, 0.03)); xadd(XG.hulkDark, M.black, mat4(x, y - 0.06, z, yaw, 1, 1, 1, 0, 0.03), false);
+      { const [sx, sz] = P(1.0, 0.3); xadd(G.hemi, 'sand', mat4(sx, y - 0.05, sz, yaw, 0.9, 0.45, 2.2)); }
+      { const [tx, tz] = P(-1.9, -1.2); inst(G.tire, 'rubber', mat4(tx, y, tz, rc() * 6, 1.25, 1.25, 1.25, 0.15)); }
+      K.solid(x, z, 0.9, 2.18, yaw, y + 0.82, 'metal', y, { vault: true }); K.solid(...P(0, -0.2), 0.74, 1.05, yaw, y + 1.34, 'metal', y + 0.8);
+      K.paint(x, z, 2.6, 'dirt', 0.3);
+    };
+    hulk(35.5, -76.5, 0.5, 0); hulk(-16, -73, 2.3, 1); hulk(-66, -82, 1.1, 0);
+    // a dead dish on the ground by the first hulk
+    xadd(XG.dish, XM.dish, mat4(38.4, 0.38, -78.6, 2.2, 1.2, 1.2, 1.2, 0.9, 0.3));
+    // ---- hitching posts and troughs in the village where there's room (never in a lane that's already used)
+    for (const [x, z, yaw] of [[-20.5, -3.6, 0], [27, -1.6, 0], [56, -4.2, 0], [-44, -5.0, 0]]) {
+      if (solidNear(x, z, 1.4) || solidNear(x + 2.6, z, 1.0)) continue;
+      hitch(x, z, yaw); trough(x + 2.6, z, PI / 2, 0.7);
+    }
+    // ---- cactus variety and tumbleweeds on the open ground (prickly pear, barrel cactus, ocotillo)
+    const open = (x, z) => { const inVillage = x > -82 && x < 62 && z > -64 && z < 38, onStrip = Math.abs(x - STRIP) < 9, onRoad = Math.abs(x - HWY) < 6, inGrove = x > -98 && x < -10 && z > 64;
+      const atPlane = Math.abs(x - 103) < 7 && Math.abs(z - 70) < 7, atPump = Math.abs(x - 4) < 5 && Math.abs(z - 74) < 4.5, atCamp = x > -2 && x < 40 && z > -82 && z < -66;
+      return !(inVillage || onStrip || onRoad || inGrove || atPlane || atPump || atCamp || Math.abs(z - wadiZ(x)) < 12) && !solidNear(x, z, 0.9); };
+    const plant = (k, x, z, s) => { const y = hY(x, z);
+      if (k === 0) { inst(XG.prickly, XM.pad, mat4(x, y, z, rc() * 6, s, s, s)); K.solid(x, z, 0.4 * s, 0.4 * s, 0, y + 0.85 * s, 'wood', y, { vault: true }); }
+      else if (k === 1) { inst(XG.barrelC, 'cactus', mat4(x, y - 0.03, z, rc() * 6, s, s, s)); K.solid(x, z, 0.24 * s, 0.24 * s, 0, y + 0.6 * s, 'wood', y, { vault: true }); }
+      else { inst(XG.ocotillo, 'scrub', mat4(x, y, z, rc() * 6, s, s, s)); K.solid(x, z, 0.12, 0.12, 0, y + 2.4 * s, 'wood', y); } };
+    for (let i = 0, n = 0; i < 140 && n < (lowP ? 26 : 48); i++) { const x = -104 + rc() * 208, z = -104 + rc() * 208; if (!open(x, z)) continue; n++; const k = rc() < 0.45 ? 0 : rc() < 0.6 ? 1 : 2; plant(k, x, z, 0.8 + rc() * 0.5); if (k === 1 && rc() < 0.6) plant(1, x + 0.7, z + 0.3, 0.55 + rc() * 0.3); }
+    for (const [x, z, k] of [[-0.5, -79.5, 0], [37.5, -71, 1], [38.2, -70.4, 1], [-3, -68, 2], [33, -80.5, 0]]) plant(k, x, z, 0.9 + rc() * 0.3);
+    // tumbleweeds caught against the fences, the hulks and the village's outer walls
+    for (const [x, z] of [[PX - phx - 0.4, PZ + 1.2], [PX + phx + 0.35, PZ - 2.5], [PX + 3, PZ - phz - 0.4], [34.4, -74.2], [-17.6, -71.4], [17.1, -70.0], [-64.2, -80.8], [-84, -20], [64.5, 30], [-30, -66], [42, -62]])
+      if (!solidNear(x, z, 0.15) || Math.abs(x - PX) < phx + 1) { const s = 0.75 + rc() * 0.5; inst(XG.tumble, XM.tumble, mat4(x, hY(x, z) + 0.3 * s, z, rc() * 6, s, s * 0.85, s, rc(), rc()), true); }
+    // and a few rolling along on the wind (only real meshes; on phones two)
+    const rolls = [];
+    for (const [z, x0, x1, v] of [[-86.5, -88, 96, 2.3], [-66.6, -40, 60, 1.7], [98, -96, 96, 2.0], [-95, -90, 50, 2.6]].slice(0, lowP ? 2 : 4)) {
+      const s = 0.8 + rc() * 0.4, m = K.mesh(XG.tumble, XM.tumble, x0 + rc() * (x1 - x0), 0, z, 0); m.scale.setScalar(s); m.castShadow = true; rolls.push({ m, z, x0, x1, v, s, ph: rc() * 9 });
+    }
+    // ---- the animation: neck bob and sway, grazing, chewing cud side to side, tail swish, breathing; tumbleweeds roll
+    W.anims.push((dt, t, f) => {
+      const fx = f ? f.x : 0, fz = f ? f.z : 0;
+      for (const c of camels) {
+        if (Math.abs(fx - c.x) > 60 || Math.abs(fz - c.z) > 60) continue;
+        const tt = t + c.ph; c.pet = Math.max(0, c.pet - dt); c.feed = Math.max(0, c.feed - dt);
+        const busy = c.pet > 0 || c.feed > 0;
+        // grazing: now and then the penned ones drop their heads to the ground for a while
+        const gz = c.graze && !busy ? smooth(0.55, 0.85, Math.sin(tt * 0.11)) : 0;
+        c.eat += ((c.feed > 0 ? 1 : gz) - c.eat) * Math.min(1, dt * 1.5);
+        // turn to look at the player who pets or feeds it
+        let want = 0.16 * Math.sin(tt * 0.21) + 0.08 * Math.sin(tt * 0.53);
+        if (busy) { const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), dx = fx - c.x, dz = fz - c.z, lx = dx * cy - dz * sy, lz = dx * sy + dz * cy; want = Math.max(-0.9, Math.min(0.9, Math.atan2(lx, lz - 0.7))); }
+        c.look += (want - c.look) * Math.min(1, dt * 2.2);
+        c.neck.rotation.set(c.nx0 + 0.035 * Math.sin(tt * 0.9) + c.eat * (c.kush ? 0.35 : 0.62), c.look, 0.04 * Math.sin(tt * 0.37));
+        c.head.rotation.set(c.hx0 + 0.07 * Math.sin(tt * 1.25 + 1) - c.eat * 0.15 - (c.pet > 0 ? 0.15 : 0), 0, 0.03 * Math.sin(tt * 0.7));
+        const chew = c.feed > 0 || c.eat > 0.5 || Math.sin(tt * 0.27) > -0.35, w = (c.feed > 0 ? 2.4 : 1.6) * PI * 2;
+        c.jaw.rotation.set(chew ? 0.05 + 0.045 * Math.max(0, Math.sin(tt * w * 2)) : 0.01, chew ? 0.075 * Math.sin(tt * w) : 0, 0);
+        c.tail.rotation.set(0.06, 0, (Math.sin(tt * 0.4) > 0.3 ? 0.18 : 0.04) * Math.sin(tt * 1.9));
+        c.body.scale.x = 1 + 0.012 * Math.sin(tt * 1.5);
+      }
+      for (const r of rolls) {
+        r.m.position.x += r.v * dt * (0.75 + 0.35 * Math.sin(t * 0.7 + r.ph)); if (r.m.position.x > r.x1) r.m.position.x = r.x0;
+        if (Math.abs(fx - r.m.position.x) > 90 || Math.abs(fz - r.z) > 90) continue;
+        const x = r.m.position.x, hop = Math.abs(Math.sin(x * 0.9 + r.ph)) * 0.22 * r.s;
+        r.m.position.set(x, hY(x, r.z) + 0.33 * r.s + hop, r.z + 0.6 * Math.sin(x * 0.13 + r.ph)); r.m.rotation.z = -x / (0.36 * r.s); r.m.rotation.x = x * 0.21;
+      }
+    });
+  }
 
   // ================================================================ the airstrip, its shack and windsock
   {

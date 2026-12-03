@@ -2279,7 +2279,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     { const [tx, tz] = P(-8.5 + r() * 3, 7.5); tree(tx, tz, 0.8 + r() * 0.5, r() < 0.5 ? 0 : 1); }
     { const [bx0, bz0] = P(-11.5, -13), [bx1, bz1] = P(11.5, -13), [sx0, sz0] = P(-11.5, -5.5), [sx1, sz1] = P(11.5, -5.5);
       privacyFence(bx0, bz0, bx1, bz1);
-      const gate = r() < 0.5;
+      const gate = r() < 0.5; H.gateL = gate;   /* [details] which side the gap is (the back-yard pass hangs a gate there) */
       privacyFence(bx0, bz0, ...(gate ? P(-11.5, -8) : [sx0, sz0]));
       privacyFence(bx1, bz1, ...(!gate ? P(11.5, -8) : [sx1, sz1]));
       void sx1; void sz1;
@@ -2287,7 +2287,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     }
     // a shed in the back yard (tools, sometimes the good stuff)
     if (r() < 0.6) {
-      const [sx, sz] = P(8.2, -10.4);
+      const [sx, sz] = P(8.2, -10.4); H.hasShed = true;   /* [details] */
       block(sx, 0, sz, 1.4, 2.2, 1.1, yaw, f => f === 'top' ? 'shingle0' : 'fence', 'wood');
       const SG = new THREE.Group(); SG.position.set(hx, 0, hz); SG.rotation.y = yaw; SG.scale.x = flip; level.add(SG);
       const dark = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 1.88), curKit().dark);   /* [fix100] a gradient: black up top, the floor faintly lit */ dark.position.set(8.2, 0.96, -9.295); SG.add(dark);
@@ -2312,7 +2312,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       if (r5() < 0.35) yardSign(...P(0.7, 9.9), Y(0) + (r5() - 0.5) * 0.3, Math.floor(r5() * 4));
       if (r5() < 0.4) sapling(...P(2.5, 8.6), 0.85 + r5() * 0.3, r5);
       if (r5() < 0.55) { const cm = r5() < 0.5 ? BK2.chairWhite : BK2.chairGreen, [tx2, tz2] = P(-0.6, -7.9);
-        gardenTable(tx2, tz2, cm);
+        gardenTable(tx2, tz2, cm); H.hasPatio = true;   /* [details] */
         for (const [lx, lz] of [[-1.45, -7.55], [0.3, -7.45]]) { const [cx2, cz2] = P(lx, lz); gardenChair(cx2, cz2, Math.atan2(tx2 - cx2, tz2 - cz2) + (r5() - 0.5) * 0.4, cm); } }
       if (r5() < 0.5) crateStack(...P(-10.2, -12.05), Y(0) + (r5() - 0.5) * 0.1, 1 + Math.floor(r5() * 3));
       if (r5() < 0.3) sapling(...P(-8.6, -8.2), 0.8 + r5() * 0.3, r5);
@@ -2322,12 +2322,14 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     { let s6 = seed * 6151 + 17; const r6 = () => ((s6 = (s6 * 9301 + 49297) % 233280) / 233280);
       const YK = yardKit(), Lm = (geo, mat, lx, ly, lz, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0, sh = true) => { const [x, z] = P(lx, lz); xadd(geo, mat, mat4(x, ly, z, Y(ry * flip), sx, sy, sz, rx, rz), sh); };
       if (r6() < 0.55) {   // the kettle grill
+        H.hasGrill = true;   /* [details] */
         const gx = 3.7 + r6() * 0.6, gz = -6.7 - r6() * 0.4;
         Lm(YK.kettle, MAT.black, gx, 0, gz, r6() * 6); Lm(YK.kettleLid, MAT.black, gx, 0.86, gz, 0, 1, 1, 1, r6() < 0.3 ? 0.9 : 0, 0);
         for (let k = 0; k < 3; k++) { const a = k * 2.094 + 0.3; Lm(GEO.ucyl, MAT.metal, gx + Math.cos(a) * 0.2, 0.33, gz + Math.sin(a) * 0.2, 0, 0.022, 0.68, 0.022, Math.sin(a) * 0.18, -Math.cos(a) * 0.18); }
         const [bx, bz] = P(gx, gz); solid(bx, bz, 0.3, 0.3, yaw, 0.95, 'metal', 0, { vault: true });
       }
       if (r6() < 0.4) {   // the washing line: two T-posts, three lines, a few things pegged out
+        H.hasLine = true;   /* [details] */
         const za = -10.0, xa = -10.3, xb = -3.4;
         for (const lx of [xa, xb]) { Lm(GEO.ucyl, MAT.metal, lx, 0.95, za, 0, 0.05, 1.9, 0.05); Lm(GEO.ubox, MAT.metal, lx, 1.88, za, 0, 0.05, 0.05, 0.9); const [px, pz] = P(lx, za); solid(px, pz, 0.05, 0.05, 0, 1.9, 'metal'); }
         for (const o of [-0.38, 0, 0.38]) { const [ax, az] = P(xa, za + o), [bx2, bz2] = P(xb, za + o); wbeam([ax, 1.86, az], [bx2, 1.83, bz2], 0.008, 0.008, MAT.white, false); }
@@ -2366,6 +2368,130 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       for (let k = -5.5; k <= 5.6; k += 1.1) paint(...P(k, -5.45), 0.45, 'dirt', 0.12 + r8() * 0.06);
       for (const sx of [-6.45, 6.45]) for (let k = -4.4; k <= 4.5; k += 1.1) paint(...P(sx, k), 0.45, 'dirt', 0.12 + r8() * 0.06);
       const nb = 2 + Math.floor(r8() * 3); for (let k = 0; k < nb; k++) paint(...P(-9 + r8() * 18, -7.5 - r8() * 4.5), 0.6 + r8() * 0.8, r8() < 0.35 ? 'mud' : 'dirt', 0.08 + r8() * 0.12);
+    }
+    // ---- [details] the back yard, lived in (own dice: nothing else about the house changes). Everything is placed
+    // against W.boxes (clearAt) and a few keep-out rects (the back step's path, the ladder, the side gate, the shed's
+    // door, the washing line), each solid thing gets its box, and it's all merged (xadd) or instanced (inst) ----
+    { let s10 = seed * 5303 + 91; const rB = () => ((s10 = (s10 * 9301 + 49297) % 233280) / 233280);
+      const K = backyardKit(), HK = houseKit(), YK = yardKit(), turn = Math.abs(Math.sin(yaw)) > 0.5, fl = [HK.red, HK.yellow, HK.white, HK.purple, HK.pink];
+      const Lm = (geo, mat, lx, ly, lz, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0, sh = true) => { const [x, z] = P(lx, lz); xadd(geo, mat, mat4(x, ly, z, Y(ry * flip), sx, sy, sz, rx, rz), sh); };
+      const Li = (geo, mat, lx, ly, lz, ry = 0, sx = 1, sy = 1, sz = 1, sh = false) => { const [x, z] = P(lx, lz); inst(geo, mat, mat4(x, ly, z, Y(ry * flip), sx, sy, sz), sh); };
+      const Ls = (lx, lz, a, b, ry, y1, surf, extra = {}) => { const [x, z] = P(lx, lz); return solid(x, z, a, b, Y(ry * flip), y1, surf, 0, extra); };
+      const KO = [[backDoorX - 1.0, -10.2, backDoorX + 1.0, -4.9], [1.0, -6.9, 2.2, -4.9], [9.8, -9.0, 11.7, -4.9], [-11.7, -9.0, -9.8, -4.9]];
+      if (H.hasShed) KO.push([6.6, -12.9, 9.8, -7.6]);
+      if (H.hasLine) KO.push([-10.7, -10.7, -3.0, -9.3]);
+      const garH = hx === -92 && hz === -17; if (garH) KO.push([6.3, -8.2, 11.7, -1.4]);   /* the detached garage (built later) and its apron */
+      const fits = (lx, lz, a, b, pad = 0.25) => {
+        if (lx - a < -11.15 || lx + a > 11.15 || lz - b < -12.75 || lz + b > -5.65) return false;
+        for (const k of KO) if (lx + a > k[0] && lx - a < k[2] && lz + b > k[1] && lz - b < k[3]) return false;
+        const [x, z] = P(lx, lz); return clearAt(x, z, turn ? b : a, turn ? a : b, pad);
+      };
+      const place = (cands, a, b, dz = 0) => { for (const q of cands) if (fits(q[0], q[1] + dz, a, b)) return q; return null; };
+      const keep = (lx, lz, a, b) => KO.push([lx - a, lz - b, lx + a, lz + b]);   /* flat things (patio, beds) keep the others off them too */
+      const flat = (lx, lz, a, b, key, top = 0.03) => { const [x, z] = P(lx, lz); B.box(x, 0, z, a, top, b, yaw, f => f === 'top' ? key : null, TILE); paved.push(rectOf(x, z, a, b, yaw)); };
+      // -- the patio: pavers off the back step (under the plastic set if there is one, else a cedar picnic table) --
+      let patio = H.hasPatio || rB() < 0.5;
+      if (patio && !H.hasPatio && !fits(-0.85, -7.5, 1.0, 0.85)) patio = false;
+      if (patio) {
+        const px0 = -2.7, px1 = 1.0, pz0 = -9.3, pz1 = -5.62;
+        flat((px0 + px1) / 2, (pz0 + pz1) / 2, (px1 - px0) / 2, (pz1 - pz0) / 2, rB() < 0.7 ? 'walk' : 'brick');
+        if (!H.hasPatio) { Lm(K.picnic, K.wood, -0.85, 0, -7.5, (rB() - 0.5) * 0.1); Ls(-0.85, -7.5, 0.95, 0.8, 0, 0.78, 'wood', { vault: true }); }
+        // patio lights: two cedar posts at the far corners, wires from the gutter in an X and across, unlit bulbs on them
+        if (rB() < 0.5 && fits(-2.55, -9.15, 0.08, 0.08, 0.1) && fits(0.85, -9.15, 0.08, 0.08, 0.1)) {
+          for (const lx of [-2.55, 0.85]) { Lm(GEO.ubox, K.wood, lx, 1.25, -9.15, 0, 0.09, 2.5, 0.09); Lm(GEO.ubox, K.wood, lx, 2.52, -9.15, 0, 0.12, 0.04, 0.12, 0, 0, false); Ls(lx, -9.15, 0.06, 0.06, 0, 2.5, 'wood'); }
+          const span = (a, b) => { const [ax, az] = P(a[0], a[2]), [bx2, bz2] = P(b[0], b[2]), n = LOW ? 5 : 8, L = Math.hypot(bx2 - ax, bz2 - az), nb = Math.max(2, Math.round(L / (LOW ? 0.8 : 0.5)));
+            const at = t => [lerp(ax, bx2, t), lerp(a[1], b[1], t) - Math.sin(Math.PI * t) * 0.28, lerp(az, bz2, t)];
+            for (let i = 0; i < n; i++) wbeam(at(i / n), at((i + 1) / n), 0.008, 0.008, MAT.black, false);
+            for (let i = 1; i < nb; i++) { const q = at(i / nb); inst(K.socket, MAT.black, mat4(q[0], q[1] - 0.02, q[2]), false); inst(K.globe, K.globeM, mat4(q[0], q[1] - 0.06, q[2]), false); } };
+          span([-2.55, 2.55, -5.5], [0.85, 2.45, -9.15]); span([0.85, 2.55, -5.5], [-2.55, 2.45, -9.15]); span([-2.55, 2.45, -9.15], [0.85, 2.45, -9.15]);
+        }
+        keep((px0 + px1) / 2, (pz0 + pz1) / 2, (px1 - px0) / 2, (pz1 - pz0) / 2);
+      }
+      // -- a gas grill on its cart (where there's no kettle grill), the tank under the side shelf --
+      if (!H.hasGrill && rB() < 0.6) { const q = [[0.2, -6.35], [2.9, -6.6], [4.6, -6.6], [-7.4, -6.5]].find(q => (q[0] !== 0.2 || patio) && fits(q[0], q[1], 0.75, 0.35)) || null;   /* (on the patio only if there is one) */
+        if (q) { const [gx, gz] = q; Lm(K.grillBlack, MAT.black, gx, 0, gz, Math.PI); Lm(K.grillSteel, MAT.steel, gx, 0, gz, Math.PI); Lm(K.grillChrome, MAT.chrome, gx, 0, gz, Math.PI, 1, 1, 1, 0, 0, false); Lm(K.tank, MAT.white, gx + 0.47, 0, gz);
+          Ls(gx, gz, 0.65, 0.3, 0, 1.15, 'metal', { vault: true }); } }
+      // -- the kids' thing: a trampoline, a swing set, an above-ground pool or a paddling pool --
+      { const k = rB(), big = [[4.2, -10.4], [-7.6, -10.9], [0.6, -10.9], [-1.0, -10.6], [7.6, -10.6], [3.6, -9.2]];
+        if (k < 0.28) { const q = place(big, 1.85, 1.85);
+          if (q) { const [x, z] = q; Lm(K.trFrame, MAT.metal, x, 0, z); Lm(K.trMat, K.matBlack, x, 0, z, 0, 1, 1, 1, 0, 0, false); Lm(K.trPad, K.padBlue, x, 0, z); Lm(K.trNet, K.netMat, x, 0, z, 0, 1, 1, 1, 0, 0, false);
+            for (const a of [0, Math.PI / 4]) Ls(x, z, 1.55, 1.55, a, 2.5, 'metal'); paint(...P(x, z), 1.6, 'dirt', 0.22); } }
+        else if (k < 0.52) { const q = place(big, 1.9, 1.0);
+          if (q) { const [x, z] = q; Lm(K.swingFrame, K.swingPaint, x, 0, z); Lm(K.swingChain, MAT.darkMetal, x, 0, z, 0, 1, 1, 1, 0, 0, false); Lm(K.swingSeat, MAT.rubber, x, 0, z);
+            for (const s of [-1, 1]) Ls(x + s * 1.62, z, 0.1, 0.9, 0, 2.15, 'metal'); for (const o of [-0.7, 0.6]) paint(...P(x + o, z), 0.55, 'dirt', 0.5); } }
+        else if (k < 0.64) { const q = place(big, 1.95, 2.3, 0.35);
+          if (q) { const [x, z] = q; Lm(K.pool, K.poolWall, x, 0, z); Lm(K.poolWhite, MAT.white, x, 0, z); Lm(K.poolWater, K.water, x, 0, z, 0, 1, 1, 1, 0, 0, false);
+            for (const a of [0, Math.PI / 4]) Ls(x, z, 1.72, 1.72, a, 1.2, 'metal'); Ls(x, z + 2.15, 0.3, 0.42, 0, 1.4, 'metal', { vault: true }); } }
+        else if (k < 0.82) { const q = place([[2.6, -8.7], [-1.2, -10.5], [5.0, -9.8], [-7.6, -7.4], [6.5, -7.2]], 0.9, 0.9);
+          if (q) { const [x, z] = q; Lm(K.kidRing, YK.toyM[1], x, 0, z); Lm(K.kidRing2, MAT.white, x, 0, z); Lm(K.kidWater, K.water, x, 0, z, 0, 1, 1, 1, 0, 0, false);
+            Ls(x, z, 0.75, 0.75, 0, 0.34, 'plastic', { vault: true, navSkip: true }); } }
+      }
+      // -- a raised vegetable bed: cedar boards, dark soil, rows of lettuce, cabbages, staked tomatoes --
+      if (rB() < 0.45) { const q = place([[-7.8, -11.9], [1.8, -11.9], [5.2, -11.9], [-1.5, -11.9], [-8.2, -7.4]], 1.55, 0.62);
+        if (q) { const [x, z] = q; flat(x, z, 1.48, 0.55, 'mulch', 0.27);
+          for (const s of [-1, 1]) { Lm(GEO.ubox, K.wood, x, 0.15, z + s * 0.575, 0, 3.1, 0.3, 0.05); Lm(GEO.ubox, K.wood, x + s * 1.525, 0.15, z, 0, 0.05, 0.3, 1.2); }
+          const kinds = ['lettuce', 'cabbage', 'tomato', 'lettuce'];
+          for (const dz of [-0.3, 0, 0.3]) { const kd = kinds[Math.floor(rB() * 4)];
+            for (let i = 0; i < 7; i++) { const px = x - 1.26 + i * 0.42 + (rB() - 0.5) * 0.06, pz = z + dz + (rB() - 0.5) * 0.06, ry = rB() * 6;
+              if (kd === 'lettuce') Li(GEO.clump, K.lettuce, px, 0.29, pz, ry, 0.11, 0.07, 0.11);
+              else if (kd === 'cabbage') { Li(GEO.clump, K.cabbage, px, 0.31, pz, ry, 0.15, 0.1, 0.15); Li(GEO.clump, K.lettuce, px, 0.36, pz, ry, 0.08, 0.07, 0.08); }
+              else if (i % 2 === 0) { Lm(GEO.ucyl, K.wood, px, 0.78, pz, 0, 0.025, 1.0, 0.025, 0, 0, false); Li(GEO.clump, MAT.hedge, px, 0.62, pz, ry, 0.17, 0.36, 0.17);
+                for (let t = 0; t < 4; t++) Li(HK.bloom, HK.red, px + (rB() - 0.5) * 0.26, 0.45 + rB() * 0.4, pz + (rB() - 0.5) * 0.26, 0, 1, 1, 1); } } }
+          Ls(x, z, 1.55, 0.6, 0, 0.32, 'wood', { vault: true }); } }
+      // -- a dog house against the back fence: a worn patch of dirt in front of the door, a bowl --
+      if (rB() < 0.35) { const q = place([[-9.6, -11.9], [9.6, -11.9], [-2.0, -11.9], [3.0, -11.9], [6.0, -11.9]], 0.55, 0.95, 0.35);
+        if (q) { const [x, z] = q; Lm(K.dogWalls, K.wood, x, 0, z); Lm(K.dogRoof, MAT[roofM] || MAT.shingle0, x, 0, z); Lm(K.dogDoor, K.dark, x, 0, z, 0, 1, 1, 1, 0, 0, false); Lm(K.bowl, YK.toyM[0], x + 0.38, 0, z + 0.78, 0, 1, 1, 1, 0, 0, false);
+          Ls(x, z, 0.45, 0.55, 0, 0.98, 'wood', { vault: true }); paint(...P(x, z + 1.0), 1.0, 'dirt', 0.4); paint(...P(x + (rB() - 0.5) * 2, z + 2.0), 0.9, 'dirt', 0.2); } }
+      // -- a compost bin in a back corner --
+      if (rB() < 0.45) { const q = place([[10.6, -12.2], [-10.6, -12.2], [10.6, -10.0], [-10.6, -10.4], [6.0, -12.2]], 0.45, 0.45);
+        if (q) { Lm(K.compost, K.compostM, q[0], 0, q[1], q[0] > 0 ? -0.4 : 0.4); Ls(q[0], q[1], 0.4, 0.4, 0, 0.92, 'plastic', { vault: true }); paint(...P(q[0], q[1]), 0.7, 'mud', 0.3); } }
+      // -- split firewood stacked in a rack against the back fence --
+      if (rB() < 0.35) { const q = place([[-5.0, -12.45], [5.5, -12.45], [0.2, -12.45], [-9.0, -12.45]], 1.0, 0.3);
+        if (q) { const [x, z] = q, rows = LOW ? 3 : 4;
+          for (const sx of [-0.92, 0.92]) for (const sz of [-0.2, 0.2]) Lm(GEO.ubox, K.wood, x + sx, 0.45, z + sz, 0, 0.07, 0.9, 0.07);
+          for (const sz of [-0.2, 0.2]) Lm(GEO.ubox, K.wood, x, 0.06, z + sz, 0, 1.9, 0.07, 0.07);
+          for (let rw = 0; rw < rows; rw++) for (let i = 0; i < 11 - (rw % 2); i++) Li(K.log, [MAT.bark, K.endGrain, K.endGrain], x - 0.82 + i * 0.163 + (rw % 2) * 0.08, 0.18 + rw * 0.15, z + (rB() - 0.5) * 0.05, (rB() - 0.5) * 0.08, 1, 1, 1, !LOW);
+          Ls(x, z, 0.98, 0.26, 0, 0.8, 'wood', { vault: true }); } }
+      // -- a rotary dryer (where there's no line), a few things pegged out --
+      if (!H.hasLine && rB() < 0.4) { const q = place([[-7.4, -9.6], [6.4, -10.6], [-0.6, -10.8], [3.8, -9.5]], 1.35, 1.35);
+        if (q) { const [x, z] = q, rot = rB() * 1.5; Lm(K.rotary, MAT.alu, x, 0, z, rot); Lm(K.rotaryLine, K.lineM, x, 0, z, rot, 1, 1, 1, 0, 0, false);
+          const pt = (i, r) => { const a = i * Math.PI / 2 + 0.785, px = Math.cos(a) * r, pz = Math.sin(a) * r, cr = Math.cos(rot), sr = Math.sin(rot); return [x + px * cr + pz * sr, z - px * sr + pz * cr]; };
+          const nC = 1 + Math.floor(rB() * 3);
+          for (let i = 0; i < nC; i++) { const a = pt(i, 1.25), b = pt(i + 1, 1.25), w2 = 0.45 + rB() * 0.3, h2 = 0.4 + rB() * 0.3, t = 0.3 + rB() * 0.4;
+            Lm(GEO.uplane, YK.cloth[Math.floor(rB() * YK.cloth.length)], lerp(a[0], b[0], t), 1.8 - h2 / 2, lerp(a[1], b[1], t), Math.atan2(-(b[1] - a[1]), b[0] - a[0]), w2, h2, 1, 0, 0); }
+          Ls(x, z, 0.06, 0.06, 0, 1.9, 'metal'); paint(...P(x, z), 0.6, 'dirt', 0.25); } }
+      // -- a hose cart left out by the house --
+      if (rB() < 0.3) { const q = place([[-6.9, -6.3], [5.4, -6.2], [-9.0, -6.4], [3.0, -6.3]], 0.4, 0.4);
+        if (q) { const ry = rB() * 6; Lm(K.hoseFrame, HK.reelM, q[0], 0, q[1], ry); Lm(K.hoseCoil, HK.hose, q[0], 0, q[1], ry); Ls(q[0], q[1], 0.32, 0.32, 0, 0.95, 'plastic', { vault: true, navSkip: true }); } }
+      // -- a push mower left where the mowing stopped --
+      if (rB() < 0.25) { const q = place([[2.0, -8.4], [-7.0, -8.2], [6.0, -9.0], [-1.5, -11.4]], 0.5, 0.75);
+        if (q) { const ry = rB() * 6; Lm(K.mowRed, K.mowM, q[0], 0, q[1], ry); Lm(K.mowBlack, MAT.black, q[0], 0, q[1], ry); Lm(K.mowBag, K.bagM, q[0], 0, q[1], ry); Ls(q[0], q[1], 0.35, 0.35, ry, 0.42, 'metal', { vault: true, navSkip: true }); } }
+      // -- a board gate hung in the side fence's gap, swung open into the yard --
+      if (!garH) { const sd = H.gateL ? -1 : 1, a = 0.35, ry = Math.atan2(-Math.sin(a), -sd * Math.cos(a)), dx = -sd * Math.cos(a), dz = Math.sin(a), hxL = sd * 11.42, hzL = -8.02;
+        Lm(K.gate, K.wood, hxL, 0.04, hzL, ry); Lm(K.gateIron, MAT.black, hxL, 0.04, hzL, ry, 1, 1, 1, 0, 0, false);
+        Ls(hxL + dx * 0.54, hzL + dz * 0.54, 0.55, 0.05, ry, 1.75, 'wood'); }
+      // -- flower beds: mulch along the back fence (where it's free) and under the back windows, stones along the
+      // front edge, shrubs and flowering perennials, sometimes a garden gnome --
+      const bed = (x0, x1, z, b) => { const cx = (x0 + x1) / 2, a = (x1 - x0) / 2; flat(cx, z, a, b, 'mulch', 0.035); keep(cx, z, a, b);
+        for (let sx = x0 + 0.1; sx < x1 - 0.05; sx += LOW ? 0.45 : 0.3) Li(GEO.clump, K.stone, sx, 0.03, z + b - 0.02, rB() * 6, 0.075, 0.032, 0.06);
+        let n = 0; for (let px = x0 + 0.3; px < x1 - 0.2; px += 0.48, n++) { const pz = z - b * 0.2 + (rB() - 0.5) * b * 0.6, ry = rB() * 6;
+          if (n % 2 === 0) { const s3 = 0.2 + rB() * 0.12; Li(GEO.clump, MAT.hedge, px, 0.035 + s3 * 0.75, pz, ry, s3, s3 * 0.95, s3, true); }
+          else { const fm = fl[Math.floor(rB() * 5)]; Li(GEO.clump, K.leafy, px, 0.15, pz, ry, 0.15, 0.12, 0.15);
+            for (let t = 0; t < (LOW ? 4 : 8); t++) { const aa = rB() * 6.28, qq = 0.13 * rB(); Li(HK.bloom, fm, px + Math.cos(aa) * qq, 0.22 + rB() * 0.08, pz + Math.sin(aa) * qq, rB() * 6, 1, 0.6, 1); } } } };
+      const beds = [];
+      if (rB() < 0.65) { const ok = []; for (let x = -10.5; x <= 10.5; x += 1) ok.push(fits(x, -12.43, 0.5, 0.3, 0.1));
+        let i0 = -1; const runs = []; for (let i = 0; i <= ok.length; i++) { if (i < ok.length && ok[i]) { if (i0 < 0) i0 = i; } else if (i0 >= 0) { if (i - i0 >= 2) runs.push([i0, i]); i0 = -1; } }
+        runs.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
+        for (const [i0b, i1b] of runs.slice(0, 2)) { const L = Math.min(i1b - i0b, 6), st = i0b + Math.floor(rB() * (i1b - i0b - L + 1)), x0 = -11 + st, x1 = x0 + L; bed(x0, x1, -12.43, 0.3); beds.push([x0, x1, -12.43 + 0.3]); } }
+      if (rB() < 0.5) for (const [x0, x1] of patio ? [[2.4, 5.6]] : [[2.4, 5.6], [-2.6, 0.8]]) if (fits((x0 + x1) / 2, -5.93, (x1 - x0) / 2, 0.25, 0.1)) bed(x0, x1, -5.93, 0.25);
+      if (beds.length && rB() < 0.45) { const [x0, x1, ze] = beds[0], gx = lerp(x0 + 0.4, x1 - 0.4, rB()), gz = ze + 0.18;
+        if (fits(gx, gz, 0.12, 0.12, 0.05)) { const ry = (rB() - 0.5) * 0.6; Lm(K.gnBlue, YK.toyM[1], gx, 0, gz, ry); Lm(K.gnWhite, MAT.white, gx, 0, gz, ry); Lm(K.gnSkin, K.skin, gx, 0, gz, ry, 1, 1, 1, 0, 0, false); Lm(K.gnRed, YK.toyM[0], gx, 0, gz, ry); Lm(K.gnBoot, MAT.black, gx, 0, gz, ry, 1, 1, 1, 0, 0, false);
+          Ls(gx, gz, 0.1, 0.1, 0, 0.46, 'clay', { vault: true, navSkip: true }); } }
+      // -- the lawn was mown last weekend: light and dark stripes, one way or the other (an alpha overlay at ground level;
+      // the patio, the beds and the raised bed sit on top of it) --
+      if (rB() < 0.8) { const along = rB() < 0.5, x0 = -11.35, x1 = 11.35, z0 = -12.9, z1 = -5.55, g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), pos = g.attributes.position, uv = g.attributes.uv;
+        for (let i = 0; i < pos.count; i++) { const px = pos.getX(i), pz = pos.getZ(i) + (z0 + z1) / 2; uv.setXY(i, along ? (px - x0) / 2.8 : (pz - z0) / 2.8, along ? (pz - z0) / (z1 - z0) : (px - x0) / (x1 - x0)); }
+        Lm(g, K.stripeMat, 0, 0.006, (z0 + z1) / 2, 0, 1, 1, 1, 0, 0, false); }
     }
     // where the driveway crosses the sidewalk, the curb is cut down to a ramp
     { const [dx2, dz2] = P(8.6, 12); curbCut(dx2, dz2, 1.75); }
@@ -3105,6 +3231,104 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       new THREE.TorusGeometry(0.06, 0.012, 5, 10, Math.PI).rotateY(Math.PI / 2).translate(0, 0.06, -0.2), new THREE.BoxGeometry(0.1, 0.02, 0.1).translate(0, 0.01, -0.2), new THREE.BoxGeometry(0.1, 0.02, 0.1).translate(0, 0.01, 0.22),
     ].map(strip));
     return YKIT;
+  }
+  // [details] ---- the back-yard kit (made once): a mow-stripe overlay, a picnic table, a gas grill, a trampoline, a swing
+  // set, an above-ground pool and a paddling pool, a dog house, a compost bin, a hose cart, a garden gnome, a rotary
+  // clothes dryer, a board gate, firewood, a push mower, patio-light bulbs. Each piece is merged geometry in a few
+  // shared materials (placed with xadd / inst, so a yard costs no extra draw calls per house).
+  const BYKIT = {};
+  function backyardKit() {
+    if (BYKIT.ready) return BYKIT; BYKIT.ready = true; const K = BYKIT, V3 = THREE.Vector3;
+    const strip = g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g; };
+    const M = parts => mergeGeometries(parts.map(strip));
+    const bx = (w, h, d, x, y, z, rx = 0, rz = 0, ry = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).rotateY(ry).translate(x, y, z);
+    const cy = (r0, r1, h, x, y, z, seg = 10, rx = 0, rz = 0) => new THREE.CylinderGeometry(r0, r1, h, seg).rotateX(rx).rotateZ(rz).translate(x, y, z);
+    const rod = (a, b, r, seg = 6) => { const A = new V3(...a), D = new V3(...b).sub(A), L = D.length(); return new THREE.CylinderGeometry(r, r, L, seg).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), D.normalize())).translate(A.x + (b[0] - a[0]) / 2, A.y + (b[1] - a[1]) / 2, A.z + (b[2] - a[2]) / 2); };
+    const tor = (R, r, x, y, z, seg = 24, rs = 6) => new THREE.TorusGeometry(R, r, rs, seg).rotateX(Math.PI / 2).translate(x, y, z);
+    // the mow stripes: light and dark bands (u, one pair every 2.8 m), soft at the far ends (v); alpha only, over the lawn
+    K.stripeMat = std({ map: ctex(64, 64, (g, w, h) => { const im = g.createImageData(w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = (x + 0.5) / w, v = (y + 0.5) / h, b = Math.sin(u * Math.PI * 2), fade = Math.min(1, v / 0.06, (1 - v) / 0.06), lt = b > 0, k = Math.min(1, Math.abs(b) * 3) * fade, i = (y * w + x) * 4;
+        im.data[i] = lt ? 226 : 18; im.data[i + 1] = lt ? 238 : 40; im.data[i + 2] = lt ? 160 : 10; im.data[i + 3] = (lt ? 34 : 30) * k; }
+      g.putImageData(im, 0, 0); }), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    K.stripeMat.map.wrapS = THREE.RepeatWrapping;
+    // outdoor timber: weathered cedar (the fence's wood) for the table, the dog house, the gate, the raised bed
+    K.wood = MAT.fence;
+    K.picnic = M([...[-0.3, -0.15, 0, 0.15, 0.3].map(z => bx(1.8, 0.04, 0.135, 0, 0.74, z)), ...[-1, 1].map(s => bx(1.8, 0.04, 0.24, 0, 0.44, s * 0.62)),
+      ...[-0.65, 0.65].flatMap(x => [bx(0.06, 0.9, 0.1, x, 0.37, 0.46, -0.66), bx(0.06, 0.9, 0.1, x, 0.37, -0.46, 0.66), bx(0.07, 0.06, 1.5, x, 0.4, 0), bx(0.07, 0.05, 0.72, x, 0.7, 0)]),
+      rod([-0.65, 0.42, 0], [0, 0.7, 0], 0.025, 5), rod([0.65, 0.42, 0], [0, 0.7, 0], 0.025, 5)]);
+    // a gas grill on its cart: a black cabinet, the firebox, a domed steel hood, side shelves, a chrome bar, knobs, a tank
+    K.grillBlack = M([bx(0.62, 0.5, 0.48, 0, 0.55, 0), ...[-1, 1].map(s => bx(0.3, 0.03, 0.44, s * 0.47, 0.97, 0)), ...[[-0.27, -0.2], [0.27, -0.2], [-0.27, 0.2], [0.27, 0.2]].map(([x, z]) => cy(0.02, 0.02, 0.3, x, 0.15, z, 6)),
+      ...[-0.27, 0.27].map(x => new THREE.TorusGeometry(0.055, 0.02, 4, 10).rotateY(Math.PI / 2).translate(x, 0.055, -0.2)), ...[-0.18, -0.06, 0.06, 0.18].map(x => cy(0.022, 0.022, 0.03, x, 0.88, 0.27, 8, Math.PI / 2))]);
+    K.grillSteel = M([bx(0.66, 0.2, 0.5, 0, 0.9, 0), new THREE.CylinderGeometry(0.25, 0.25, 0.66, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).scale(1, 0.85, 1).translate(0, 1.0, 0)]);
+    K.grillChrome = M([cy(0.014, 0.014, 0.56, 0, 1.12, 0.29, 8, 0, Math.PI / 2), cy(0.012, 0.012, 0.1, -0.25, 1.09, 0.25, 6, 1.0), cy(0.012, 0.012, 0.1, 0.25, 1.09, 0.25, 6, 1.0)]);
+    K.tank = M([cy(0.15, 0.15, 0.34, 0, 0.21, 0, 14), new THREE.SphereGeometry(0.15, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1).translate(0, 0.38, 0), cy(0.05, 0.05, 0.08, 0, 0.47, 0, 10)]);
+    // trampoline: a galvanised ring on legs, the black jumping mat, blue padding, a net on padded poles
+    K.trFrame = M([tor(1.75, 0.025, 0, 0.84, 0, 40, 5), ...[0, 1, 2, 3, 4, 5].flatMap(i => { const a = i / 6 * Math.PI * 2, x = Math.cos(a) * 1.75, z = Math.sin(a) * 1.75; return [cy(0.025, 0.025, 0.84, x, 0.42, z, 6), rod([x, 2.55, z], [x * 1.002, 0.86, z * 1.002], 0.022, 6)]; })]);
+    K.trMat = M([new THREE.CircleGeometry(1.52, 36).rotateX(-Math.PI / 2).translate(0, 0.8, 0)]);
+    K.trPad = M([new THREE.TorusGeometry(1.66, 0.13, 4, 40).rotateX(Math.PI / 2).scale(1, 0.28, 1).translate(0, 0.87, 0)]);
+    K.trNet = M([new THREE.CylinderGeometry(1.72, 1.72, 1.6, 30, 1, true).translate(0, 1.7, 0), tor(1.72, 0.02, 0, 2.5, 0, 30, 4)]);
+    K.padBlue = std({ color: 0x2a5eb0, roughness: 0.55 }); K.matBlack = std({ color: 0x121315, roughness: 0.95 });
+    K.netMat = new THREE.MeshStandardMaterial({ map: (() => { const t = TX.chainLinkTexture().clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; })() /* [details] own copy: its repeat is ours */, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x202224, roughness: 0.9 }); K.netMat.map.repeat.set(14, 2.6);
+    // a swing set: two A-frames and a top bar (painted steel), two swings on chains
+    { const L = [], ch = [], seat = [];
+      L.push(cy(0.045, 0.045, 3.3, 0, 2.1, 0, 10, 0, Math.PI / 2));
+      for (const s of [-1, 1]) for (const z of [-0.85, 0.85]) L.push(rod([s * 1.55, 2.1, 0], [s * 1.68, 0, z], 0.035, 8));
+      for (const s of [-1, 1]) L.push(rod([s * 1.62, 0.9, -0.48], [s * 1.62, 0.9, 0.48], 0.02, 6));
+      for (const x of [-0.7, 0.6]) { for (const o of [-0.21, 0.21]) ch.push(rod([x + o, 2.06, 0], [x + o, 0.47, 0.02], 0.006, 4)); seat.push(bx(0.46, 0.03, 0.17, x, 0.45, 0.02)); }
+      K.swingFrame = M(L); K.swingChain = M(ch); K.swingSeat = M(seat); K.swingPaint = std({ color: 0x2f6a3c, roughness: 0.5, metalness: 0.35 }); }
+    // an above-ground pool: a ribbed blue wall, white uprights and top rail, the water, a ladder over the side
+    K.poolWall = std({ map: ctex(256, 64, (g, w, h) => { g.fillStyle = '#3d78b8'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 8) { g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x, 0, 3, h); g.fillStyle = 'rgba(0,0,40,0.12)'; g.fillRect(x + 4, 0, 2, h); } g.fillStyle = 'rgba(40,30,20,0.35)'; g.fillRect(0, h - 6, w, 6); }, [6, 1]), side: THREE.DoubleSide, roughness: 0.45, metalness: 0.2 });
+    K.pool = M([new THREE.CylinderGeometry(1.85, 1.85, 1.12, 36, 1, true).translate(0, 0.56, 0)]);
+    K.poolWhite = M([new THREE.TorusGeometry(1.88, 0.07, 4, 36).rotateX(Math.PI / 2).scale(1, 0.35, 1).translate(0, 1.15, 0), ...Array.from({ length: 12 }, (_, i) => { const a = i / 12 * Math.PI * 2; return bx(0.09, 1.12, 0.05, Math.cos(a) * 1.9, 0.56, Math.sin(a) * 1.9, 0, 0, -a); }),
+      ...[-0.25, 0.25].flatMap(x => [rod([x, 0, 2.55], [x, 1.35, 1.95], 0.022), rod([x, 1.35, 1.95], [x, 0.3, 1.55], 0.022)]), ...[0.3, 0.6, 0.9].map(y => bx(0.5, 0.025, 0.09, 0, y, 2.55 - y * 0.444))]);
+    K.water = std({ color: 0x3a9cbc, roughness: 0.04, metalness: 0.1, envMapIntensity: 1.6 });
+    K.poolWater = M([new THREE.CircleGeometry(1.84, 36).rotateX(-Math.PI / 2).translate(0, 0.98, 0)]);
+    K.kidRing = M([tor(0.78, 0.09, 0, 0.09, 0, 28, 8)]); K.kidRing2 = M([tor(0.78, 0.085, 0, 0.255, 0, 28, 8)]);
+    K.kidWater = M([new THREE.CircleGeometry(0.76, 28).rotateX(-Math.PI / 2).translate(0, 0.2, 0)]);
+    // a dog house: board walls, a gable of shingles, an arched dark doorway (door on +z), a bowl by it
+    K.dogWalls = M([bx(0.8, 0.62, 1.0, 0, 0.35, 0), bx(0.57, 0.57, 1.0, 0, 0.66, 0, 0, Math.PI / 4).scale(1, 0.72, 1).translate(0, 0.66 * 0.28, 0), bx(0.86, 0.05, 1.06, 0, 0.03, 0)]);
+    K.dogRoof = M([-1, 1].map(s => { const g = bx(0.6, 0.035, 1.2, 0, 0, 0, 0, -s * 0.53); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5, uv.getY(i) * 0.5); return g.translate(s * 0.25, 0.83, 0); }));
+    K.dogDoor = M([new THREE.PlaneGeometry(0.34, 0.34).translate(0, 0.24, 0.502), new THREE.CircleGeometry(0.17, 12, 0, Math.PI).translate(0, 0.41, 0.502)]);
+    K.dark = std({ color: 0x0b0907, roughness: 1 });
+    K.bowl = M([cy(0.1, 0.08, 0.06, 0, 0.03, 0, 14)]);
+    // a compost bin: a black-green plastic cone, a lid with a knob, a hatch at the foot
+    K.compost = M([cy(0.33, 0.42, 0.84, 0, 0.42, 0, 14), cy(0.36, 0.35, 0.06, 0, 0.87, 0, 14), cy(0.05, 0.05, 0.05, 0, 0.92, 0, 8), bx(0.3, 0.2, 0.03, 0, 0.16, 0.405, -0.1)]);
+    K.compostM = std({ color: 0x1d271b, roughness: 0.55 });
+    // a hose cart: two wheels, an axle, a drum wound with green hose, a handle
+    K.hoseFrame = M([...[-0.26, 0.26].map(x => new THREE.TorusGeometry(0.14, 0.03, 5, 14).rotateY(Math.PI / 2).translate(x, 0.15, 0)), cy(0.015, 0.015, 0.56, 0, 0.15, 0, 6, 0, Math.PI / 2),
+      ...[-0.22, 0.22].map(x => rod([x, 0.15, 0], [x, 0.95, -0.28], 0.016)), cy(0.016, 0.016, 0.46, 0, 0.95, -0.28, 6, 0, Math.PI / 2), ...[-0.22, 0.22].map(x => rod([x, 0.15, 0], [x, 0, 0.28], 0.016))]);
+    K.hoseCoil = M([-0.12, -0.06, 0, 0.06, 0.12].map(x => new THREE.TorusGeometry(0.19, 0.035, 5, 16).rotateY(Math.PI / 2).translate(x, 0.42, -0.08)));
+    // a garden gnome: boots, a blue coat, a white beard, a pink face, a red pointed hat
+    K.gnBlue = M([cy(0.055, 0.1, 0.19, 0, 0.14, 0, 10), new THREE.SphereGeometry(0.03, 6, 4).translate(-0.08, 0.15, 0.03), new THREE.SphereGeometry(0.03, 6, 4).translate(0.08, 0.15, 0.03)]);
+    K.gnWhite = M([new THREE.ConeGeometry(0.06, 0.13, 8).rotateX(Math.PI).translate(0, 0.21, 0.035)]);
+    K.gnSkin = M([new THREE.SphereGeometry(0.052, 10, 8).translate(0, 0.29, 0), new THREE.SphereGeometry(0.018, 6, 4).translate(0, 0.28, 0.052)]);
+    K.gnRed = M([new THREE.ConeGeometry(0.062, 0.2, 10).rotateX(-0.25).translate(0, 0.4, -0.02)]);
+    K.gnBoot = M([bx(0.06, 0.05, 0.1, -0.035, 0.025, 0.02), bx(0.06, 0.05, 0.1, 0.035, 0.025, 0.02)]);
+    K.skin = std({ color: 0xe6a888, roughness: 0.4 });
+    // a rotary dryer: a pole, four raked arms, three squares of line
+    { const ar = [cy(0.025, 0.025, 1.85, 0, 0.92, 0, 8), cy(0.04, 0.04, 0.12, 0, 1.55, 0, 8)], ln = [];
+      const pt = (i, r) => [Math.cos(i * Math.PI / 2 + 0.785) * r, 1.55 + r * 0.2, Math.sin(i * Math.PI / 2 + 0.785) * r];
+      for (let i = 0; i < 4; i++) ar.push(rod([0, 1.55, 0], pt(i, 1.3), 0.014, 5));
+      for (const r of [0.55, 0.9, 1.25]) for (let i = 0; i < 4; i++) ln.push(rod(pt(i, r), pt(i + 1, r), 0.004, 3));
+      K.rotary = M(ar); K.rotaryLine = M(ln); K.lineM = std({ color: 0xe8e6de, roughness: 0.7 }); }
+    // a board gate (ledged and braced), hinged at x = 0, the leaf along +x
+    K.gate = M([...Array.from({ length: 7 }, (_, i) => bx(0.14, 1.62, 0.022, 0.08 + i * 0.148, 0.86, 0)), bx(1.0, 0.11, 0.03, 0.52, 0.4, -0.026), bx(1.0, 0.11, 0.03, 0.52, 1.36, -0.026), bx(1.12, 0.1, 0.03, 0.52, 0.88, -0.026, 0, Math.atan2(0.86, 0.82))]);
+    K.gateIron = M([bx(0.32, 0.03, 0.035, 0.12, 0.4, 0.013), bx(0.32, 0.03, 0.035, 0.12, 1.36, 0.013), bx(0.1, 0.03, 0.03, 0.98, 1.0, 0.02)]);
+    // firewood: a log (bark round it, sawn end grain at both ends) along z
+    K.endGrain = std({ map: ctex(64, 64, (g, w, h, R) => { g.fillStyle = '#7a5434'; g.fillRect(0, 0, w, h); for (let r = 30; r > 2; r -= 3) { g.strokeStyle = r % 2 ? '#c99a64' : '#b88650'; g.lineWidth = 2; g.beginPath(); g.arc(32 + R() * 2, 32 + R() * 2, r, 0, 7); g.stroke(); } g.strokeStyle = 'rgba(60,40,20,0.7)'; g.beginPath(); g.moveTo(32, 32); g.lineTo(4 + R() * 10, 8); g.stroke(); }), roughness: 0.9 });
+    K.log = new THREE.CylinderGeometry(0.075, 0.08, 0.46, 9).rotateX(Math.PI / 2);
+    // a push mower: a red deck, four wheels, the engine, a U handle, a grass bag
+    K.mowRed = M([bx(0.5, 0.1, 0.55, 0, 0.17, 0), cy(0.12, 0.13, 0.16, 0, 0.3, 0.04, 12), cy(0.05, 0.05, 0.05, 0, 0.4, 0.04, 8)]);
+    K.mowBlack = M([...[[-0.26, -0.24], [0.26, -0.24], [-0.26, 0.24], [0.26, 0.24]].map(([x, z]) => cy(0.09, 0.09, 0.05, x, 0.09, z, 12, 0, Math.PI / 2)),
+      ...[-0.2, 0.2].map(x => rod([x, 0.22, -0.26], [x, 0.98, -0.82], 0.013)), cy(0.013, 0.013, 0.4, 0, 0.98, -0.82, 6, 0, Math.PI / 2)]);
+    K.mowBag = M([bx(0.36, 0.3, 0.34, 0, 0.3, -0.46, 0.25)]);
+    K.mowM = std({ color: 0xb8261c, roughness: 0.35, metalness: 0.3 }); K.bagM = std({ map: TX.fabricTexture([60, 66, 58], 77), roughness: 1 });
+    // patio lights: a black socket, a clear globe (not lit: geometry only)
+    K.socket = new THREE.CylinderGeometry(0.012, 0.012, 0.035, 6); K.globe = new THREE.SphereGeometry(0.03, 8, 6);
+    K.globeM = std({ color: 0xf4eedc, roughness: 0.12, metalness: 0, envMapIntensity: 1.4 });
+    // the veg patch's plants and the beds' flowers
+    K.lettuce = std({ color: 0x7fb04a, roughness: 0.75 }); K.cabbage = std({ color: 0x6f9a7a, roughness: 0.65 }); K.stone = std({ color: 0x6e6a62, roughness: 0.95 }); K.leafy = std({ color: 0x46683a, roughness: 0.8 });
+    return K;
   }
   // ================================================================ more of a real street (detail pass)
   // road wear, a bus stop, crosswalk signals, parking meters, birds on the wires, the skyline past the woods.

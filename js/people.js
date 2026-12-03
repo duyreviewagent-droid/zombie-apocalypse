@@ -77,7 +77,7 @@ function fitFor(text, key) {   // [push] [top, bottom] for this job (null: their
   const t = String(text || '').toLowerCase();
   for (const [re, f, acc] of FITS) if (re.test(t)) {
     if (!f) return { fit: null, acc };
-    const h = hashS(key), k1 = 0.9 + (h % 17) / 80, k2 = 0.9 + ((h >> 5) % 17) / 80;
+    const h = hashS(key), k1 = 0.9 + (h % 17) / 80, k2 = 0.9 + ((h >>> 5) % 17) / 80;
     return { fit: f[0] === f[1] ? [shade(f[0], k1), shade(f[0], k1)] : [shade(f[0], k1), shade(f[1], k2)], acc };
   }
   return { fit: null, acc: null };
@@ -182,7 +182,7 @@ export const SURVIVOR_LINES = {
 function reset(u, role, name, x, z, yaw, st, extra = {}) {
   restore(u);
   if (u.inHouse) { if (u.inHouse.occupied === u) u.inHouse.occupied = null; u.inHouse = null; }
-  Object.assign(u, { role, name, st, alive: true, active: true, hidden: false, gone: false, hp: 100, maxHp: 100, hpSeen: 100, lastHitT: null, hitSeenT: null, downAt: 0, turnAt: 0, doomed: false, bubble: null, greetT: 0, talkI: 0, t: rnd(0.5, 4), path: null, pi: 0, goal: null, home: null, threat: null, safe: null, swingT: 0, weapon: null, found: 0, stuckT: 0, lastP: V(x, 0, z), side: null, lineT: 0, enter: null, exit: null, inHouse: null, doorsOpen: [], visitT: 0, errand: null, group: null, partner: null, trip: null, holdT: 0, held: null, plan: null, prey: false, chased: false, infectAt: 0, sickSaid: false, amb: null, rode: false, called: false, med: null, target: null, hostile: false, revenge: false, distrust: false, hitByMe: 0, angry: 0, left: false, limp: 0, bleed: 0, stag: null, stagT: 0, koUp: false, heli: null, boarded: false, fistsOnly: false, cornered: 0, massK: 1, kneelAt: null, lines: null, short: null }, extra);   // [fix100] cornered/massK/kneelAt/lines/short
+  Object.assign(u, { role, name, st, alive: true, active: true, hidden: false, gone: false, hp: 100, maxHp: 100, hpSeen: 100, lastHitT: null, hitSeenT: null, downAt: 0, turnAt: 0, doomed: false, bubble: null, greetT: 0, talkI: 0, t: rnd(0.5, 4), path: null, pi: 0, goal: null, home: null, threat: null, safe: null, swingT: 0, weapon: null, found: 0, stuckT: 0, lastP: V(x, 0, z), side: null, lineT: 0, enter: null, exit: null, inHouse: null, doorsOpen: [], visitT: 0, errand: null, group: null, partner: null, trip: null, holdT: 0, held: null, plan: null, prey: false, chased: false, infectAt: 0, sickSaid: false, amb: null, rode: false, called: false, med: null, target: null, hostile: false, revenge: false, distrust: false, hitByMe: 0, angry: 0, left: false, limp: 0, bleed: 0, stag: null, stagT: 0, koUp: false, heli: null, boarded: false, fistsOnly: false, cornered: 0, massK: 1, kneelAt: null, lines: null, short: null, sub: null }, extra);   /* [details] sub */   // [fix100] cornered/massK/kneelAt/lines/short
   u.roam = extra.roam || null; u.mvA = null; u.work = extra.work || null;   // [push] roam: a patch of ground of their own to wander; mvA: the smoothed heading
   u.pers = { ...persona(u.i), ...(CAST_P[name] || {}) }; u.h = null; u.paceK = 0; u.runK = 0; u.flock = null; u.flockF = null; u.bonds = []; u.said = null;
   u.s.place(x, z, yaw); u.s.setVisible(true);
@@ -307,13 +307,13 @@ export function castMap(cast, spots) {
     const short = nick ? nick[1] : /^(father|old|big)$/i.test(w[0]) && w[1] ? w[0] + ' ' + w[1] : w[0];
     const fem = FEM_NAMES.test(short.normalize('NFD').replace(/[̀-ͯ]/g, '')) || FEM_NAMES.test(short);
     const ok = v => !used.has(v) && !v.boarded && (v.body === 'michelle') === fem;
-    const u = L.find(v => ok(v) && v.body !== pb) || L.find(ok); if (!u) continue;
+    const u = pickBody(L, ok, pb, (c.role || '') + ' ' + (c.look || '')); if (!u) continue;   /* [details] an inmate on a plain body, never the suit-and-tie one */
     used.add(u);
     { const txt = (c.role || '') + ' ' + (c.look || ''), key = mapK + ':' + c.id, F = fitFor(txt, key); dress(u, key, txt, F.acc); u.femOut = F.fit; }   // [push] their own face on this map, in their work clothes
     // a step off the spot itself (that's where the story's marker and notes are), on open ground
     let x = sp.x, z = sp.z;
     for (let k = 0; k < 8; k++) { const a = (k / 8) * 6.283 + u.i, tx = sp.x + Math.sin(a) * 1.4, tz = sp.z + Math.cos(a) * 1.4; if (W.walkable(tx, tz)) { x = tx; z = tz; break; } }
-    reset(u, 'cast', short.toUpperCase(), x, z, sp.yaw ?? Math.atan2(sp.x - x, sp.z - z) + Math.PI, 'stand', { lines: c.lines.map(l => String(l).replace(/^"|"$/g, '')), short, castId: c.id, roam: sp.y != null ? null : { x, z, r: 1.6, yaw0: null }, work: WORK.test((c.role || '') + ' ' + (c.look || '')) });   // [push] roam/work
+    reset(u, 'cast', short.toUpperCase(), x, z, sp.yaw ?? Math.atan2(sp.x - x, sp.z - z) + Math.PI, 'stand', { lines: c.lines.map(l => String(l).replace(/^"|"$/g, '')), short, castId: c.id, roam: sp.y != null ? null : { x, z, r: 1.6, yaw0: null }, work: WORK.test((c.role || '') + ' ' + (c.look || '')), sub: castSub(c.role) });   // [push] roam/work   [details] sub: their job under the name
     if (sp.y != null) u.s.place(x, z, u.s.yaw, sp.y);
     PPL.cast[c.id] = u;
   }
@@ -323,27 +323,66 @@ export function castMap(cast, spots) {
 // [push] the people who fill a map out round the story's cast, each in their job's clothes, wandering their own patch:
 // [spot, count on a computer, count on a phone, who (FITS text), lines, roam radius, men only]
 const WORK = /mechanic|stall|cook|kitchen|laundry|groundsman|nurse|doctor|seller|programme|first-aider|well-keeper|skipper/i;
+// [details] ... then [label under their name, name pool (NAMES[map][pool]), title before the name]
 const EXTRAS = {
-  prison: [['yard', 5, 2, 'inmate', ['What you looking at?', 'Yard\'s got twenty minutes. Make it count.', 'Heard they brought a new guy in sick. Real sick.', 'Keep walking.'], 9, true],
-    ['yard', 1, 1, 'guard', ['Keep it moving.', 'Count\'s at one. Don\'t be late for it.', 'Stay off the fence line.'], 6, false]],
-  desert: [['market', 2, 1, 'villager', ['Hot one today.', 'Amira\'s paprika is the best in the valley.', 'The mail plane\'s late again.'], 6, false],
-    ['square', 1, 1, 'villager', ['Father Tomás rings that bell at noon. Forty years, never missed.', 'You want water, go early. The well runs slow by noon.'], 6, false],
-    ['well', 1, 0, 'villager', ['Old Omar always drinks first. Nobody argues.'], 4, false]],
-  jungle: [['ranger', 1, 1, 'ranger', ['This valley is a reserve. Stay on the trails.', 'The monkeys went quiet two days ago. They never go quiet.'], 5, false],
-    ['beachCamp', 2, 1, 'porter', ['The crates for the cave lab go up tomorrow.', 'Doctora Ruiz says nobody crosses the river alone.'], 6, true]],
-  stadium: [['concourseN', 1, 1, 'steward hi-vis', ['Tickets ready, please.', 'No re-entry once you\'re in.'], 5, false],
-    ['ticketOffice', 1, 0, 'steward hi-vis', ['Collections on the left, ticket sales on the right.'], 4, false],
-    ['tunnel', 2, 1, 'footballer kit', ['Can\'t stop. Warm-up.', 'Big night. Make some noise for us!'], 3, true],
-    ['statue', 2, 0, 'fan scarf', ['Come on you Harbor!', 'Thirty-one years we\'ve waited for this.'], 6, false]],
+  prison: [['yard', 5, 2, 'inmate', ['What you looking at?', 'Yard\'s got twenty minutes. Make it count.', 'Heard they brought a new guy in sick. Real sick.', 'Keep walking.'], 9, true, 'an inmate', 'in'],
+    ['yard', 1, 1, 'guard', ['Keep it moving.', 'Count\'s at one. Don\'t be late for it.', 'Stay off the fence line.'], 6, false, 'a corrections officer', 'staff', 'OFFICER']],
+  desert: [['market', 2, 1, 'villager', ['Hot one today.', 'Amira\'s paprika is the best in the valley.', 'The mail plane\'s late again.'], 6, false, 'a market trader', 'v'],
+    ['square', 1, 1, 'villager', ['Father Tomás rings that bell at noon. Forty years, never missed.', 'You want water, go early. The well runs slow by noon.'], 6, false, 'a villager', 'v'],
+    ['well', 1, 0, 'villager', ['Old Omar always drinks first. Nobody argues.'], 4, false, 'a villager', 'v']],
+  jungle: [['ranger', 1, 1, 'ranger', ['This valley is a reserve. Stay on the trails.', 'The monkeys went quiet two days ago. They never go quiet.'], 5, false, 'a park ranger', 'ex'],
+    ['beachCamp', 2, 1, 'porter', ['The crates for the cave lab go up tomorrow.', 'Doctora Ruiz says nobody crosses the river alone.'], 6, true, 'expedition porter', 'ex'],
+    ['dock', 2, 0, 'villager', ['The boat comes Tuesdays. If the river lets it.', 'My grandmother says the caves are cursed. I believe her today.'], 5, false, 'a villager from downriver', 'v']],
+  stadium: [['concourseN', 1, 1, 'steward hi-vis', ['Tickets ready, please.', 'No re-entry once you\'re in.'], 5, false, 'stadium steward', 'staff'],
+    ['ticketOffice', 1, 0, 'steward hi-vis', ['Collections on the left, ticket sales on the right.'], 4, false, 'ticket office staff', 'staff'],
+    ['tunnel', 2, 1, 'footballer kit', ['Can\'t stop. Warm-up.', 'Big night. Make some noise for us!'], 3, true, 'a Harbor player', 'pl'],
+    ['statue', 2, 0, 'fan scarf', ['Come on you Harbor!', 'Thirty-one years we\'ve waited for this.'], 6, false, 'a Harbor fan', 'fan']],
 };
+// [details] every place its own names (never Maple Hollow's Mikes and Nora): [men, women] per pool
+const NAMES = {
+  prison: { in: [['DESHAWN', 'MARCUS', 'RAY', 'LUIS', 'EARL', 'DWAYNE', 'VIC', 'BOBBY', 'HECTOR', 'TREY', 'OTIS', 'MANNY'], []],
+    staff: [['KANE', 'PRICE', 'MORALES', 'BECKER', 'HOLT'], ['REYES', 'GRANT', 'COLE']] },
+  desert: { v: [['YUSUF', 'HASSAN', 'KARIM', 'RAFAEL', 'ANDRÉS', 'TARIQ', 'JAVIER', 'SAMIR', 'IDRIS', 'MATEO'], ['LEILA', 'FATIMA', 'NADIA', 'CARMEN', 'YASMIN', 'PILAR', 'SALMA', 'ZAHRA', 'ROCÍO']] },
+  jungle: { ex: [['RAMÓN', 'EMILIO', 'PABLO', 'HUGO', 'NICOLÁS', 'DIEGO', 'ESTEBAN'], ['VALERIA', 'CAMILA', 'LUZ', 'ISABEL']],
+    v: [['CHUY', 'ARTURO', 'BENITO', 'FAUSTO'], ['XIMENA', 'MARISOL', 'PAOLA', 'INÉS']] },
+  stadium: { staff: [['DANNY', 'KEV', 'STEVE', 'PHIL', 'GRAHAM'], ['SHARON', 'KAREN', 'GEMMA', 'DEBBIE']],
+    pl: [['RICO', 'BRADLEY', 'O\'NEILL', 'KOFI', 'MAREK', 'TOMMY'], []],
+    fan: [['GAZ', 'LIAM', 'CONNOR', 'JAMIE', 'RYAN', 'DEAN'], ['CHLOE', 'LAUREN', 'STACEY', 'JODIE']] },
+};
+// [details] who stands on which body: inmates and the jungle crew on a plain one (the 'butler' wears a suit, collar and
+// tie under any dye); guards and the warden in the suit's shirt are fine
+const PLAIN_FIRST = ['human', 'coach', 'michelle', 'butler'], FEM_FIRST = ['michelle', 'human', 'coach', 'butler'], SUIT_FIRST = ['butler', 'coach', 'human', 'michelle'];
+function pickBody(L, ok, pb, text, alt = 0) {
+  const t = String(text || '').toLowerCase(), order = /villager/.test(t) && alt % 2 ? FEM_FIRST : /inmate|jumpsuit|porter|villager|ranger|footballer|kit|fan|scarf/.test(t) ? PLAIN_FIRST : /warden|guard|officer|sergeant|suit/.test(t) ? SUIT_FIRST : null;
+  if (order) for (const b of order) { const u = L.find(v => ok(v) && v.body === b && v.body !== pb) || L.find(v => ok(v) && v.body === b); if (u) return u; }
+  return L.find(v => ok(v) && v.body !== pb) || L.find(ok);
+}
+const castSub = r => { const t = String(r || '').replace(/\(.*?\)/g, '').split(',')[0].trim(); return t && t.length < 34 ? t : null; };   // [details]
+// [details] what people wear here, beyond the job: robes and pale cotton in the desert (cream skullcaps, straw hats);
+// light shirts and wide hats or caps in the jungle. Women: a long one-colour dress or tunic (a robe) in the desert.
+const ROBES = [0xe6dcc6, 0xd8ccb0, 0xc8b48e, 0xf0ebe0, 0x9a8a6a, 0x5a6a7a, 0x7a4a3a, 0x2e4a6a];
+const JUNGLE_LIGHT = [[0xe8e2d2, 0x8a7a55], [0xcfd8d6, 0x5a5a42], [0xd8c8a0, 0x4a4a32], [0xb8c8d8, 0x6a5a48], [0xf0ece2, 0x3e3a2a], [0x9ab08a, 0x5a4a3a]];
+function localWear(id, key, who, fem) {
+  const h = hashS(key + 'w'), r = (h % 100) / 100;
+  if (id === 'desert' && /villager/.test(who)) {
+    if (r < 0.55) { const c = shade(ROBES[(h >>> 8) % ROBES.length], 0.92 + ((h >>> 4) % 9) / 60); return { fit: [c, c], acc: fem ? null : { hat: r < 0.3 ? 'beanie' : 'cowboy', hatCol: r < 0.3 ? 8 : 4 } }; }   // a robe, a cream cap or a straw hat
+    return { fit: null, acc: fem ? null : (r < 0.8 ? { hat: 'beanie', hatCol: 8 } : null) };
+  }
+  if (id === 'jungle') {
+    const f = JUNGLE_LIGHT[(h >>> 8) % JUNGLE_LIGHT.length];
+    return { fit: [f[0], f[1]], acc: fem || /ranger/.test(who) ? null : { hat: r < 0.5 ? 'cowboy' : r < 0.8 ? 'cap' : 'none', hatCol: r < 0.5 ? 4 : 3 + ((h >>> 3) % 2) } };
+  }
+  return { fit: null, acc: null };
+}
 function extrasFor(id, spots, used, mapK, pb) {
   const W = X.world, L = PPL.list, mob = tier() > 0;
   let k = 0;
-  for (const [at, nD, nM, who, lines, r, men] of EXTRAS[id] || []) {
+  const taken = new Set(L.filter(v => used.has(v)).map(v => String(v.short || v.name || '').toUpperCase()));   // [details] no two with one name
+  for (const [at, nD, nM, who, lines, r, men, sub, pool, title] of EXTRAS[id] || []) {
     const sp = spots && spots[at]; if (!sp || sp.x == null || sp.y) continue;
     for (let n = 0; n < (mob ? nM : nD); n++, k++) {
       const ok = v => !used.has(v) && !v.boarded && !v.daleBody && (!men || v.body !== 'michelle');
-      const u = L.find(v => ok(v) && v.body !== pb) || L.find(ok); if (!u) return;
+      const u = pickBody(L, ok, pb, who, k); if (!u) return;   /* [details] */
       // a place of their own on open ground, not on top of anybody else
       let x = null, z = null;
       for (let t = 0; t < 14 && x == null; t++) {
@@ -352,10 +391,15 @@ function extrasFor(id, spots, used, mapK, pb) {
       }
       if (x == null) continue;
       used.add(u);
-      const key = mapK + ':x' + k, F = fitFor(who, key);
-      dress(u, key, who, F.acc);
-      u.femOut = F.fit || (EARTH[id] ? EARTH[id][hashS(key) % EARTH[id].length] : null);
-      reset(u, 'cast', '', x, z, rnd(-3.1, 3.1), 'stand', { lines, roam: { x: sp.x, z: sp.z, r, yaw0: null }, work: false });
+      const key = mapK + ':x' + k, F = fitFor(who, key), fem = u.body === 'michelle', Wr = localWear(id, key, who, fem);   // [details] Wr: the place's own clothes
+      dress(u, key, who, F.acc || Wr.acc);
+      u.femOut = F.fit || Wr.fit || (EARTH[id] ? EARTH[id][hashS(key) % EARTH[id].length] : null);
+      // [details] a name from here, and what they are under it (not 'a neighbour' from Maple Hollow)
+      const NP = NAMES[id] && NAMES[id][pool], NL = NP ? (fem && NP[1].length ? NP[1] : NP[0]) : [];
+      let nm = ''; for (let t = 0; t < NL.length; t++) { const c = NL[(hashS(key) + t) % NL.length]; if (!taken.has(c)) { nm = c; break; } }
+      if (nm) taken.add(nm);
+      const full = nm && title ? title + ' ' + nm : nm, short = full ? full.toLowerCase().replace(/(^|[\s'\-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : null;
+      reset(u, 'cast', full, x, z, rnd(-3.1, 3.1), 'stand', { lines, short, sub: sub || null, roam: { x: sp.x, z: sp.z, r, yaw0: null }, work: false });
     }
   }
 }
@@ -2154,6 +2198,7 @@ function roamLife(u, dt, P, W, cmd, pd) {
   if (R.go) {
     if (busy) { R.go = null; R.t = rnd(4, 8); return cmd; }
     const d = Math.hypot(R.go[0] - S.pos.x, R.go[1] - S.pos.z);
+    if (d > 0.7 && (R.chk = (R.chk || 0) + 1) % 6 === 0) { const ax = S.pos.x + (R.go[0] - S.pos.x) / d * 0.6, az = S.pos.z + (R.go[1] - S.pos.z) / d * 0.6; if (!W.walkable(ax, az) && W.walkable(S.pos.x, S.pos.z)) { R.go = null; R.t = rnd(3, 8); return cmd; } }   // [details] (a step ahead off the walkable ground: stop there)
     if (steer(u, R.go[0], R.go[1], S.vw * u.pace() * R.k, cmd, dt) || C.t > R.until || (d < 1.2 && u.stuckT > 1)) { R.go = null; R.t = rnd(5, 14); R.face = Math.random() < 0.5 ? R.yaw0 + rnd(-0.6, 0.6) : S.yaw; }
     else if (u.h && d > 1.5 && Math.random() < dt * 0.5) gazeAt(u, R.go[0], 1.5, R.go[1], 1, 0);   // eyes on where they're going
     return cmd;
@@ -2161,6 +2206,7 @@ function roamLife(u, dt, P, W, cmd, pd) {
   if (R.face != null && !busy) cmd.face = R.face;
   if (u.work && !busy && !S.up && !S.act && C.t > (R.workT || 0) && S.speed < 0.2) { R.workT = C.t + rnd(5, 12); if (Math.random() < 0.65) S.playUp('Interact', { rate: rnd(0.55, 0.8), fade: 0.35, fadeAt: rnd(1.1, 1.8), fadeOut: 0.4 }); }   // hands at their work
   R.t -= dt;
+  if (!R.go && !busy && (R.home = (R.home || 0) + dt) > 2) { R.home = 0; if (!W.walkable(S.pos.x, S.pos.z) && Math.hypot(R.x - S.pos.x, R.z - S.pos.z) > 0.8) { R.go = [R.x, R.z]; R.k = 0.7; R.until = C.t + 12; return cmd; } }   // [details] pushed off the ground somehow: back to their own patch
   if (R.t > 0 || busy) return cmd;
   R.t = rnd(R.r > 3 ? 6 : 10, R.r > 3 ? 16 : 26);
   if (Math.random() < (R.r > 3 ? 0.6 : 0.4)) {   // a stroll: somewhere open, in a straight line, in their patch

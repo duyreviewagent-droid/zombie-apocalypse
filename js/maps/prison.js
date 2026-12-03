@@ -11,7 +11,7 @@
 //   · outside: the gatehouse, staff car park, the sally-port road, the warden's helipad, the river and the sewer
 //     outfall, the woods and the water tower
 // Everything axis-aligned is built from merged boxes; bars and razor wire are instanced. Story: prison.story.js.
-import { prisonMats, prisonDecor, geos, frame, decal, bunk, toiletSink, messTable, hospitalBed, washer, workbench, weightBench, desk, lockers, sign, strip, rng, officeChair } from './prison.kit.js';   // [fix100] officeChair
+import { prisonMats, prisonDecor, geos, frame, decal, bunk, toiletSink, messTable, hospitalBed, washer, workbench, weightBench, desk, lockers, sign, strip, rng, officeChair, laundryCart, yardBench, cone, blinds } from './prison.kit.js';   /* [details] */   // [fix100] officeChair
 
 import { ITEMS } from '../loot.js';
 import { wetGround } from './decor.js';   // [gfx] puddles, oil and grime on the yard and the roads
@@ -210,6 +210,16 @@ export function buildMap(K) {
     { const [px, pz] = P(-2.1, 0.6); K.box(px, Y, pz, 0.35, Y + 1.8, 0.5, yaw, 'pCopper'); K.solid(px, pz, 0.35, 0.5, yaw, Y + 1.8, 'metal', Y);
       const fx = num === 3 ? fixed(['keycardGreen', 1], ['sniper', 1], ['rifleAmmo', 12]) : [];
       loot('police', ...P(-1.7, 0.6), 1.0, num === 3 ? 'Tower 3 gun locker' : 'Tower gun locker', yaw + Math.PI / 2, null, { floorY: Y, ...(fx.length ? { fixed: fx } : {}) }); }
+    { // [details] the shaft's board-formed lifts (a reveal every 2.1 m), steel knee braces under the cab slab, a drip edge
+      // round the roof, a radio whip and a siren horn up top, the WARNING sign on the shaft
+      for (const yb of [2.1, 4.2, 6.3]) K.box(tx, yb, tz, 1.52, yb + 0.06, 1.52, yaw, 'concrete');
+      for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) { const [px, pz] = P(lx * 1.2, lz * 1.2);
+        K.box(px, Y - 1.4, pz, 0.08, Y - 0.2, 0.08, yaw + Math.PI / 4, 'pBars'); }
+      for (const [lx, lz, hx, hz] of [[0, -3.1, 3.15, 0.04], [0, 3.1, 3.15, 0.04], [-3.1, 0, 0.04, 3.15], [3.1, 0, 0.04, 3.15]]) { const [px, pz] = P(lx, lz); K.box(px, Y + 2.42, pz, hx, Y + 2.62, hz, yaw, 'pBars'); }
+      { const [px, pz] = P(-2.4, 2.4); K.xadd(G.pipe, MAT.pBars, K.mat4(px, Y + 2.5, pz, 0, 0.025, 2.6, 0.025)); K.xadd(G.ball, MAT.redPaint, K.mat4(px, Y + 5.1, pz, 0, 0.05, 0.05, 0.05)); }
+      { const [px, pz] = P(-1.6, -1.8); K.box(px, Y + 2.5, pz, 0.3, Y + 2.95, 0.22, yaw, 'appliance'); K.xadd(G.cone, MAT.pConsole, K.mat4(px, Y + 2.95, pz, 0, 0.2, 0.35, 0.2)); }
+      const [sx2, sz2] = P(1.53, 0.4); sign(K, sx2, 2.6, sz2, yaw + Math.PI / 2, 'sWarn', 1.6, 0.8);
+    }
     if (num === 3) { const [px, pz] = P(0.8, -1.9); note('reyes', px, pz, Y + 1.0); const [sx, sz] = P(1.65, 2.72); sign(K, sx, Y + 0.2, sz, yaw, 'sTower', 0.6, 0.6); }
     // the ship stair down toward the compound (it rises toward the cab: local −z)
     const L = 11; const [sx, sz] = P(0, 2.7 + L / 2);
@@ -417,6 +427,15 @@ export function buildMap(K) {
       K.xadd(G.pipe, MAT.greenPaint, K.mat4(3, 0, 8, 0, 0.29, 0.9, 0.29)); for (const hy of [0.3, 0.6]) K.xadd(G.pipe, MAT.greenPaint, K.mat4(3, hy - 0.015, 8, 0, 0.3, 0.03, 0.3));
       K.xadd(G.pipe, MAT.black, K.mat4(3, 0.86, 8, 0, 0.305, 0.08, 0.305)); K.xadd(G.pipe, MAT.black, K.mat4(3, 0.8, 8, 0, 0.27, 0.07, 0.27), false); }
     loot('bench', -19, 35.4, 0.25, 'Under the bleachers', 0);
+    { // [details] the free-throw circles and lane hash marks; steel benches bolted along the fences; two laundry carts
+      // left by the west gate on the way back from the blocks; cones from the count drill and a kicked-over one
+      for (const e of [-1, 1]) { const fx = -18 + e * 13.4 - e * 5.8; arc(fx, 20, 1.8, e > 0 ? Math.PI / 2 : -Math.PI / 2, e > 0 ? Math.PI * 1.5 : Math.PI / 2, 12);
+        for (const k of [1.0, 2.0, 3.0]) { const hx2 = -18 + e * 13.4 - e * k; line(hx2 - 0.04, 17.7, hx2 + 0.04, 17.95); line(hx2 - 0.04, 22.05, hx2 + 0.04, 22.3); } }
+      for (const [bxx, bzz, by] of [[-30, 61.2, Math.PI], [-24, 61.2, Math.PI], [28, 61.2, Math.PI], [34, 61.2, Math.PI], [39.2, 30, -Math.PI / 2], [39.2, 50, -Math.PI / 2], [-39.2, 50, Math.PI / 2]]) yardBench(K, bxx, bzz, by);
+      laundryCart(K, -36.6, 8.2); laundryCart(K, -35.2, 8.6, true);
+      for (const [cx2, cz2] of [[-2.2, 6.2], [2.2, 6.2], [-2.2, 59.6], [2.2, 59.6], [-6, 30.5], [-10, 30.5], [-14, 30.5]]) cone(K, cx2, cz2);
+      K.inst(geos().cone, MAT.pConeO, K.mat4(-26.5, 0.15, 31.2, 0.4, 0.14, 0.68, 0.14, Math.PI / 2 - 0.1, 0.3), false);   // knocked over, lying on its side
+    }
     // a guard's picket at the south gate
     K.room(8, 67, 3.4, 3.4, 0, { h: 2.7, mat: 'pCinderOut', inMat: 'pCinder', floor: 'pFloor', name: 'yard picket', home: false, doors: [{ side: 'n', at: 0, w: 0.9, col: 0x4a5560 }], windows: [{ side: 's', at: 0, w: 2.2, sill: 1.0, top: 2.2 }, { side: 'e', at: 0, w: 2, sill: 1.0, top: 2.2 }, { side: 'w', at: 0, w: 2, sill: 1.0, top: 2.2 }] });
     loot('police', 6.8, 67, 0.9, 'Yard officer\'s drawer', -Math.PI / 2);
@@ -672,12 +691,37 @@ export function buildMap(K) {
     const { x, z, w, d } = BLD.admin, UY = 3.8;
     const win = (side, at, up) => ({ side, at, w: 1.6, sill: up ? UY + 1.0 : 1.0, top: up ? UY + 2.6 : 2.4 });
     const wins = [];
-    for (const a of [-17, -11, 11, 17]) for (const up of [false, true]) wins.push(win('s', a, up), win('n', a, up));
-    for (const a of [-5, 5]) wins.push(win('e', a, true), win('w', a, true), win('e', a, false), win('w', a, false));
-    wins.push(win('s', -4, true), win('s', 4, true));
+    // [details] one tall opening per bay (sill 1.0 → UY + 2.6) with a brick spandrel built across the floor below: two
+    // openings stacked at one spot walled each other in (K.wall's pieces of one filled the other), so every window
+    // here was blind brick. East ground floor: the CCTV wall stands there (upper only); west z+5: the vending machines
+    const bays = [];
+    for (const a of [-17, -11, 11, 17]) bays.push(['s', a, 0], ['n', a, 0]);
+    bays.push(['e', -5, 1], ['e', 5, 1], ['w', 5, 0], ['w', -5, 1], ['s', -4, 1], ['s', 4, 1]);
+    for (const [sd, a, upOnly] of bays) wins.push(upOnly ? win(sd, a, true) : { side: sd, at: a, w: 1.6, sill: 1.0, top: UY + 2.6 });
     HAd = K.room(x, z, w, d, 0, { h: 7.6, t: 0.3, mat: 'brick', inMat: 'paint3', floor: 'floorTile', name: 'Administration', home: false,
       doors: [{ side: 'n', at: 0, w: 1.6, glassDoor: true }, { side: 's', at: 0, w: 1.1, col: 0x4a5560, hp: 900 }], windows: wins });
     sign(K, x, 2.7, z + d / 2 + 0.2, 0, 'sAdmin', 4.2, 1.2);   // on the public (south) face, over the glass doors
+    { // [details] the spandrels (brick outside, paint inside, solid), the frame rails and an upper sill; venetian blinds in
+      // every window at all sorts of heights (some right up, a few nearly shut), so you see into the offices and Control
+      const t = 0.3, RB = rng(77);
+      const at3 = (sd, a) => sd === 's' ? [x + a, z - d / 2, 0, -1] : sd === 'n' ? [x - a, z + d / 2, 0, 1] : sd === 'e' ? [x + w / 2, z + a, 1, 1] : [x - w / 2, z - a, 1, -1];
+      for (const [sd, a, upOnly] of bays) {
+        const [cx, cz, alongZ, out] = at3(sd, a), hA = 0.8, hT = t / 2 + 0.005;
+        const outF = alongZ ? (out > 0 ? 'px' : 'nx') : (out > 0 ? 'pz' : 'nz'), inF = alongZ ? (out > 0 ? 'nx' : 'px') : (out > 0 ? 'nz' : 'pz');
+        const ab = (y0, y1, hA2, hT2, off, m) => K.box(cx + (alongZ ? off * out : 0), y0, cz + (alongZ ? 0 : off * out), alongZ ? hT2 : hA2, y1, alongZ ? hA2 : hT2, 0, m);
+        if (!upOnly) {
+          ab(2.4, UY + 1.0, hA, hT, 0, f => f === outF ? 'brick' : f === inF ? 'paint3' : 'trim');
+          K.solid(cx, cz, alongZ ? t / 2 : hA, alongZ ? hA : t / 2, 0, UY + 1.0, 'concrete', 2.4);
+          ab(2.4, 2.46, hA, t / 2 + 0.02, 0, 'trim'); ab(UY + 0.95, UY + 1.0, hA, t / 2 + 0.02, 0, 'trim');
+          ab(UY + 0.93, UY + 0.98, hA + 0.07, 0.06, t / 2 + 0.05, 'trim');   // the upper sill ledge
+        }
+        const yaw = alongZ ? Math.PI / 2 : 0, ix = cx - (alongZ ? out * (t / 2 + 0.07) : 0), iz = cz - (alongZ ? 0 : out * (t / 2 + 0.07));
+        for (const [s0, s1] of upOnly ? [[UY + 1.0, UY + 2.6]] : [[1.0, 2.4], [UY + 1.0, UY + 2.6]]) {
+          if (sd === 'e' && s0 < UY) continue;
+          const r = RB(); blinds(K, ix, iz, yaw, 1.6, s0, s1, r < 0.25 ? 0 : r < 0.85 ? 0.2 + RB() * 0.45 : 0.85);
+        }
+      }
+    }
     // the upper floor: a slab with the stairwell cut out, walkable
     const ix0 = x - w / 2 + 0.15, ix1 = x + w / 2 - 0.15, iz0 = z - d / 2 + 0.15, iz1 = z + d / 2 - 0.15;
     const hole = { x0: x + 4.05, x1: x + 5.55, z0: z - 2.6, z1: z + 3.8 };
