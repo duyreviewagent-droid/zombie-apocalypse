@@ -288,6 +288,7 @@ function tags() {
 const typingNow = () => { const a = document.activeElement; return (CHAT.isTyping && CHAT.isTyping()) || NET.lobbyOpen() || (VOICE.settingsOpen && VOICE.settingsOpen()) || (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')); };
 function onKey(e) {
   if (!L.on || e.metaKey) return;
+  if (NET.lobbyOpen() && (e.code === 'Tab' || e.code === 'Escape') && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) { e.preventDefault(); e.stopImmediatePropagation(); NET.showPanel(false); return; }   // the panel: Tab / Esc back to walking
   if (typingNow()) return;
   if (e.code === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); NET.showPanel(true); L.keys.clear(); return; }
   if (e.code === 'Escape') { NET.showPanel(true); L.keys.clear(); return; }
