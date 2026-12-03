@@ -157,7 +157,7 @@ export function zombieKind(k) {
 }
 // animation LOD (desktop: far = 32 m, posed every 3rd frame; off-screen every 6th). Phones / tablets: sooner, rarer.
 let LOD_FAR2 = 32 * 32, LOD_FARN = 3, LOD_OFF = 6, lodSet = false;
-function setLod() { lodSet = true; const t = tier(); if (t) { const f = t > 1 ? 18 : 24; LOD_FAR2 = f * f; LOD_FARN = t > 1 ? 4 : 3; LOD_OFF = t > 1 ? 10 : 8; } }
+function setLod() { lodSet = true; const t = tier(); if (t) { const f = t > 1 ? 26 : 30; LOD_FAR2 = f * f; LOD_FARN = 2; LOD_OFF = t > 1 ? 8 : 6; } }   // [steady] phones/tablets: people in view stay smooth out to 26–30 m, then every 2nd frame (every 4th looked like stop-motion)
 const BODY_R = [['Hips', 0.12], ['Spine1', 0.12], ['Spine2', 0.125], ['Neck', 0.07], ['Head', 0.1], ['LeftArm', 0.06], ['RightArm', 0.06], ['LeftForeArm', 0.045], ['RightForeArm', 0.045], ['LeftHand', 0.03], ['RightHand', 0.03], ['LeftUpLeg', 0.085], ['RightUpLeg', 0.085], ['LeftLeg', 0.055], ['RightLeg', 0.055], ['LeftFoot', 0.045], ['RightFoot', 0.045]];
 const vLift = new THREE.Vector3();
 // [corpse] the bones code turns on top of the captured pose (see update: kept from piling up on a held pose)

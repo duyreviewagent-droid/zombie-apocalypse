@@ -134,8 +134,9 @@ export function makeGovernor({ renderer, resize, world, getBloom }) {
   function stepUp() {
     const pr = renderer.getPixelRatio(), to = Math.min(P.prCap, +(pr + 0.15).toFixed(2));
     if (to <= pr + 0.01) return;
+    if (failN > 0 || S.upN >= 2) return;   // [steady] once it has had to step down, it stays put (going back up and down again = the picture jumping while you walk); at most 2 climbs a session
     if (to > S.prFail - 0.01 && goodRun < 45 * (1 + failN)) return;   // that ratio failed before: only after a long good spell (longer each time)
-    renderer.setPixelRatio(to); resize(); S.events.push('+pixel ratio ' + to.toFixed(2));
+    S.upN = (S.upN || 0) + 1; renderer.setPixelRatio(to); resize(); S.events.push('+pixel ratio ' + to.toFixed(2));
   }
   const cam0 = { x: 0, y: 0, z: 0, q: null };
   S.tick = (dt, active) => {
