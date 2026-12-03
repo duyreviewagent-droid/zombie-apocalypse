@@ -89,7 +89,7 @@ export function init(ctx) {
   if (window.ZA) window.ZA.MPL = MPL;   // (tests)
   MPL.init({ X: { ...X, get renderer() { return window.ZA && window.ZA.renderer; }, get KINDS() { return X.KINDS; } }, NET, CHAT, VOICE });   // [mplobby]
   REV.init({ G: X.G, getP: X.getP, people: () => (X.people ? X.people() : []).filter(u => u && u.active), toast: (t, k) => X.toast(t, k), endRun: h => X.endRun(h), respawn: (x, z) => X.respawn(x, z),   // [revive]
-    friendsUp: () => on() && friendUp(), mp: () => on(), client: () => isClient(), name: u => { try { return (X.npcName && X.npcName(u)) || u.short || (u.name && u.name !== 'PARAMEDIC' ? u.name.split(' ')[0] : 'A survivor'); } catch { return 'A survivor'; } } });
+    friendsUp: () => on() && friendUp(), holdT: () => revT(), mp: () => on(), client: () => isClient(), name: u => { try { return (X.npcName && X.npcName(u)) || u.short || (u.name && u.name !== 'PARAMEDIC' ? u.name.split(' ')[0] : 'A survivor'); } catch { return 'A survivor'; } } });
   // [revive] holding USE on a touch screen (the button taps E: we watch the finger)
   addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.tb[data-b=use]')) useHeld = true; }, true);
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { useHeld = false; }, true);

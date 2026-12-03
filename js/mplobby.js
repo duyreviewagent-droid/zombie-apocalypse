@@ -247,7 +247,7 @@ function camera(dt) {
   let d = L.cd;
   for (let i = 0; i < 12; i++) {   // pull in until the camera is inside the place's camera box
     camP.set(camT.x - Math.sin(L.cy) * Math.cos(cp) * d, camT.y - Math.sin(cp) * d, camT.z - Math.cos(L.cy) * Math.cos(cp) * d);
-    if (camP.x > C.x0 && camP.x < C.x1 && camP.z > C.z0 && camP.z < C.z1 && camP.y < C.y1 && camP.y > 0.3) break;
+    if (camP.x > C.x0 && camP.x < C.x1 && camP.z > C.z0 && camP.z < C.z1 && camP.y < C.y1 && camP.y > 0.3 && !(L.T.camWalls && L.T.boxes.some(b => camP.x > b.x0 - 0.2 && camP.x < b.x1 + 0.2 && camP.z > b.z0 - 0.2 && camP.z < b.z1 + 0.2))) break;   // (indoors: not inside a wall either)
     d *= 0.82;
   }
   camP.x = clamp(camP.x, C.x0, C.x1); camP.z = clamp(camP.z, C.z0, C.z1); camP.y = clamp(camP.y, 0.3, C.y1);
@@ -558,7 +558,7 @@ const BUILD = {
   stadium() {
     const K = kit({ sky: 0x1a1c20, fog: null, bounds: { x0: -7, x1: 7, z0: -5, z1: 12 }, camBox: { x0: -6.8, x1: 6.8, z0: -4.8, z1: 11.8, y1: 3.0 }, title: 'THE STADIUM', sub: 'The dressing room and the players\' tunnel', exposure: 1.0,
       spawns: [[-1.8, 1.8, Math.PI], [0, 2.4, Math.PI], [1.8, 1.8, Math.PI], [0, 3.6, Math.PI]] });
-    const { box, cyl, ground, light, scene, mat, T, solid } = K;
+    const { box, cyl, ground, light, scene, mat, T, solid } = K; T.camWalls = true;
     light(0xf0f2f4, 0x50504c, 1.5, 0xffffff, 0.6, [2, 10, 4]);
     const lino = canvasTex(128, 128, (g, w) => { g.fillStyle = '#3a4a6a'; g.fillRect(0, 0, w, w); for (let i = 0; i < 700; i++) { g.fillStyle = ['#34445f', '#40507a', '#384868'][i % 3]; g.fillRect(Math.random() * w, Math.random() * w, 2, 2); } });
     ground(80, 0xffffff, lino, 16);

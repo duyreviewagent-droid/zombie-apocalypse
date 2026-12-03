@@ -119,6 +119,7 @@ let hudEl = null, hudKey = '';
 export function tick(dt) {
   if (!D) return;
   const P = D.P(); if (!P) return;
+  if (D.C) D.C.hpArmor = bonus();   /* [armor] revive.js reads this so a revive fills you to cap + armour */
   setMax(false);
   // the HUD: a small shield by the health number while you wear something (+bonus)
   const b = bonus(), key = b + '|' + base();
