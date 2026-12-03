@@ -226,8 +226,9 @@ export function buildMap(K) {
     const atOn = (side, lz) => side === 'e' ? lz : -lz;
     const wins = [];
     for (let k = 0; k < 24; k++) for (const side of ['e', 'w']) {
-      if (!(side === sideYard && k === DOORK)) wins.push({ side, at: atOn(side, zc(k)), w: 0.32, sill: 1.5, top: 2.6 });
-      if (!(side === sideYard && k === DOORK)) wins.push({ side, at: atOn(side, zc(k)), w: 0.32, sill: 4.9, top: 6.0 });   // [hit] a window over the yard door used to put a pier through the doorway
+      // [push] one tall steel-framed slit per cell column (wired glass), a steel spandrel panel across the tier floor
+      // (two openings stacked at the same spot used to wall each other in: K.wall's pieces of one filled the other)
+      if (!(side === sideYard && k === DOORK)) wins.push({ side, at: atOn(side, zc(k)), w: 0.32, sill: 1.5, top: 6.0, frameMat: 'pBars', glassMat: 'frosted', panes: [[1.5, 2.6], [4.9, 6.0]] });   // [hit] a window over the yard door used to put a pier through the doorway
     }
     const H = K.room(cx, cz, 28, 80, 0, {
       h: 7.6, t: 0.3, mat: 'pCinderOut', inMat: 'pCinder', floor: 'pFloor', roof: 'flat', roofMat: 'concrete', name: letter + ' Block', home: false,
@@ -235,6 +236,11 @@ export function buildMap(K) {
       windows: wins, inside: [[0, 0], [0, 20], [0, -20], [yr * 4, zc(DOORK)]],
     });
     sign(K, cx + yr * 14.2, 2.6, cz + zc(DOORK), yr * Math.PI / 2, letter === 'A' ? 'sA' : 'sB', 3.2, 1.2);
+    // [push] the slit windows: three steel bars set in each one, just outside the glass (instanced, no shadow)
+    for (const wn of wins) { const sx = wn.side === 'e' ? 1 : -1, wx = cx + sx * 14.07, wz = cz + (wn.side === 'e' ? wn.at : -wn.at);
+      for (const [lo, hi] of wn.panes) for (const o of [-0.08, 0, 0.08]) K.inst(G.bar, MAT.pBars, K.mat4(wx, lo, wz + o, 0, 1.6, hi - lo, 1.6), false);
+      const outF = sx > 0 ? 'px' : 'nx', inF = sx > 0 ? 'nx' : 'px';
+      K.box(cx + sx * 14, 2.6, wz, 0.13, 4.9, 0.16, 0, f => f === outF ? 'pBars' : f === inF ? 'pCinder' : f === 'top' || f === 'bot' ? 'pBars' : null); }
     // every cell, both rows, both tiers
     for (const r of [-1, 1]) for (const y0 of [0, 3.4]) {
       const up = y0 > 0;
@@ -714,14 +720,25 @@ export function buildMap(K) {
     // ---- Control: consoles under a wall of CCTV, the key board, the gun locker, Sgt. Okafor's desk ----
     bx(x + 21.6, 0.9, z - 7, x + 21.84, 2.9, z + 7, f => f === 'nx' ? 'pScreen' : 'black');
     bs(x + 19.6, 0, z - 7, x + 21.6, 0.95, z + 7, 'darkMetal', 'metal'); bx(x + 19.55, 0.95, z - 7.05, x + 21.65, 1.0, z + 7.05, 'black');
+    // [push] the console's front: steel access doors with seams, vent grilles and a scuffed kick plate (not one flat black slab)
+    for (let k = 0; k < 7; k++) { const pz = z - 6 + k * 2; bx(x + 19.585, 0.14, pz - 0.92, x + 19.6, 0.88, pz + 0.92, 'pBars'); bx(x + 19.575, 0.18, pz - 0.88, x + 19.59, 0.84, pz - 0.86, 'black'); bx(x + 19.575, 0.18, pz + 0.86, x + 19.59, 0.84, pz + 0.88, 'black');
+      for (let v = 0; v < 5; v++) bx(x + 19.57, 0.62 + v * 0.035, pz - 0.5, x + 19.585, 0.635 + v * 0.035, pz + 0.5, 'black');
+      bx(x + 19.57, 0.4, pz + 0.68, x + 19.585, 0.46, pz + 0.74, 'pSteel'); }
+    bx(x + 19.57, 0, z - 7, x + 19.6, 0.12, z + 7, 'pSteel');
     for (let k = 0; k < 7; k++) D.top(PA, 'console', x + 20.1, 1.003, z - 6 + k * 2, -Math.PI / 2, 1.9, 0.9);
     for (let i = 0; i < 6; i++) bx(x + 20.6, 1.0, z - 6 + i * 2.4 - 0.4, x + 20.7, 1.45, z - 6 + i * 2.4 + 0.4, 'pScreen');
     desk(K, x + 12, z + 1, -Math.PI / 2);
     loot('cabinet', x + 11.2, z + 1, 0.75, 'Sgt. Okafor\'s desk', Math.PI / 2, HAd, { fixed: fixed(['keycardBlue', 1], ['battery', 2]) });
     note('okafor', x + 12.2, z + 1.5, 0.78);
     lockers(K, x + 9, z + d / 2 - 0.6, Math.PI, 5); loot('closet', x + 9, z + d / 2 - 1.0, 1.0, 'Staff lockers', Math.PI, HAd);
-    bs(x + 15, 0, z + d / 2 - 0.9, x + 17, 2.0, z + d / 2 - 0.2, 'pCopper', 'metal');
-    loot('police', x + 16, z + d / 2 - 1.2, 1.0, 'Control gun locker', Math.PI, HAd, { fixed: [['shotgun', 1], ['shells', 6]] });
+    bs(x + 13.2, 0, z + d / 2 - 0.9, x + 15.2, 2.0, z + d / 2 - 0.2, 'pCopper', 'metal');   // [push] moved west: it stood in front of the south window (its frame showed over the top)
+    { const fz = z + d / 2 - 0.9;   // [push] its front: two steel doors (seam, recessed panels, handles, a hasp + padlock), louvres, a stencilled plate
+      bx(x + 14.19, 0.06, fz - 0.015, x + 14.21, 1.96, fz, 'black');
+      for (const sd of [-1, 1]) { const c = x + 14.2 + sd * 0.5; bx(c - 0.38, 0.25, fz - 0.012, c + 0.38, 1.75, fz - 0.002, 'pBars'); bx(c - sd * 0.42 - 0.015, 0.85, fz - 0.05, c - sd * 0.42 + 0.015, 1.15, fz, 'pSteel');
+        for (let v = 0; v < 6; v++) bx(c - 0.25, 1.5 + v * 0.035, fz - 0.016, c + 0.25, 1.515 + v * 0.035, fz - 0.01, 'black'); }
+      bx(x + 14.13, 1.0, fz - 0.06, x + 14.27, 1.1, fz, 'pSteel'); bx(x + 14.15, 0.9, fz - 0.08, x + 14.25, 1.0, fz - 0.04, 'pCopper');
+      bx(x + 13.95, 1.82, fz - 0.014, x + 14.45, 1.9, fz - 0.004, 'yellowPaint'); }
+    loot('police', x + 14.2, z + d / 2 - 1.2, 1.0, 'Control gun locker', Math.PI, HAd, { fixed: [['shotgun', 1], ['shells', 6]] });
     lt(x + 16, 3.4, z, 0xe8f0ff, 5, 14); lt(x - 2, 3.4, z + 2, 0xfff0e0, 4, 14);   // Control, the lobby
     // ---- upstairs: the warden's office (east), records (west) ----
     const ox = x + 14, oz = z;

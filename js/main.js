@@ -15,6 +15,7 @@ import { dressZombie } from './zombies.js';   // [ldz]
 import { Soldier, prepareKind, clamp, lerp, smooth, damp, wrapPi, dampAngle } from './soldier.js';
 import { WEAPONS, SLOTS, Arms, makeWeaponMesh } from './weapons.js';
 import { MELEE, MELEE_ORDER, Melee, analyseSwings } from './melee.js';
+import * as ARM from './armor.js';   // [armor] armour you wear: max health up to 300 (js/armor.js)
 import { makeWorld } from './world.js';
 import { makeFX, PSCALE } from './fx.js';
 import * as SND from './audio.js';
@@ -88,9 +89,9 @@ let composer, film, bloomPass = null;
 // as you bleed out, a sick green pulse as the infection takes hold
 const FilmShader = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.028 }, res: { value: new THREE.Vector2(1, 1) }, hurt: { value: 0 }, flash: { value: 0 }, desat: { value: 0 }, sick: { value: 0 }, night: { value: 0 }, life: { value: 0 }, gold: { value: 0 }, day: { value: 0 },
-    texel: { value: new THREE.Vector2(1, 1) }, sharp: { value: 0 }, clar: { value: 0 }, lift: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 0 }, con: { value: 0 } },   // [gfx] sharpen + the map's colour grade (set in render())
+    texel: { value: new THREE.Vector2(1, 1) }, sharp: { value: 0 }, clar: { value: 0 }, lift: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 0 }, con: { value: 0 }, vib: { value: 0 }, bp: { value: 0 }, ntint: { value: new THREE.Vector3(0.8, 0.9, 1.15) } },   // [gfx2] vibrance, black point, the map's night tint   // [gfx] sharpen + the map's colour grade (set in render())
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, hurt, flash, desat, sick, night, life, gold, day, sharp, clar, sat, con; uniform vec2 res, texel; uniform vec3 lift, gain; varying vec2 vUv;   // [gfx]
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, hurt, flash, desat, sick, night, life, gold, day, sharp, clar, sat, con, vib, bp; uniform vec2 res, texel; uniform vec3 lift, gain, ntint; varying vec2 vUv;   // [gfx] [gfx2]
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
       vec2 c = vUv - 0.5; float r2 = dot(c,c);
@@ -104,25 +105,36 @@ const FilmShader = {
         vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-3), 0.0, 1.0));   // [gfx] less where it's already contrasty
         col = clamp(col + (col * 4.0 - sa - sb - sc - sd) * amp * sharp * 0.25, mn, mx); }
       if (clar > 0.001) {   // [gfx] clarity: a wide, gentle local contrast on the mid-tones (the "HD" punch of a modern game; flat haze gets depth)
-        vec2 o = texel * 3.5; vec3 bl = 0.25 * (texture2D(tDiffuse, uv + o).rgb + texture2D(tDiffuse, uv - o).rgb + texture2D(tDiffuse, uv + vec2(o.x, -o.y)).rgb + texture2D(tDiffuse, uv + vec2(-o.x, o.y)).rgb);
+        vec2 o = texel * 3.5; vec3 q1 = texture2D(tDiffuse, uv + o).rgb, q2 = texture2D(tDiffuse, uv - o).rgb, q3 = texture2D(tDiffuse, uv + vec2(o.x, -o.y)).rgb, q4 = texture2D(tDiffuse, uv + vec2(-o.x, o.y)).rgb, bl = 0.25 * (q1 + q2 + q3 + q4);   // [gfx2]
+        vec4 ql = vec4(dot(q1, vec3(0.2126, 0.7152, 0.0722)), dot(q2, vec3(0.2126, 0.7152, 0.0722)), dot(q3, vec3(0.2126, 0.7152, 0.0722)), dot(q4, vec3(0.2126, 0.7152, 0.0722)));   // [gfx2]
+        float qmx = max(max(ql.x, ql.y), max(ql.z, ql.w)), qmn = min(min(ql.x, ql.y), min(ql.z, ql.w)), edgeK = 1.0 - smoothstep(0.12, 0.35, (qmx - qmn) / max(qmx, 0.05));   // [gfx2] none across a hard edge (no rim round a tree on the sky)
         float lc = dot(col, vec3(0.2126, 0.7152, 0.0722)), lb = dot(bl, vec3(0.2126, 0.7152, 0.0722)), mid = smoothstep(0.03, 0.25, lc) * (1.0 - smoothstep(0.7, 1.0, lc));
-        col *= 1.0 + clamp((lc - lb) / max(lb, 0.04), -0.5, 0.5) * clar * mid; }
+        float dd = clamp((lc - lb) / max(lb, 0.04), -1.0, 1.0); col *= 1.0 + dd * exp(-dd * dd * 14.0) * 1.6 * clar * mid * edgeK; }   // [gfx2] a bell, not a clamp: texture detail gets the punch, hard silhouettes (a figure on the sky) get no bright / dark rim
       if (hurt > 0.001) { vec2 off = c * r2 * hurt * 0.02; col.r = texture2D(tDiffuse, uv + off).r; col.b = texture2D(tDiffuse, uv - off).b; }   // [extra] colour fringes only when hurt
       col = clamp(col, 0.0, 64.0); if (col.r != col.r || col.g != col.g || col.b != col.b) col = vec3(0.0);   // [extra] one bad (NaN / inf) pixel can't spread black through bloom or blow out white
       float l = dot(col, vec3(0.3, 0.59, 0.11));
+      float bluK = smoothstep(0.012, 0.09, col.b - max(col.r, col.g * 0.94)) * 0.85; vec3 pre = col;   // [gfx2] pre: for the sky's hue restore below
+      float preS = (max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b))) / max(max(col.r, max(col.g, col.b)), 1e-3);   // [gfx2]
+      float skyK = max(bluK, smoothstep(0.5, 0.78, l) * (1.0 - smoothstep(0.06, 0.16, preS)) * 0.9) * (1.0 - night * 0.6) * (1.0 - gold * 0.5);   // [gfx2] blue, or bright and grey: sky and cloud   // [gfx2] blue things (the sky above all) keep their blue: the warm tints below pass them by (no beige sky)
       col = mix(col, vec3(l), clamp(0.12 * (1.0 - life) + desat + hurt * 0.4, 0.0, 1.0));   // the world has lost its colour (not yet, that morning)
-      col = mix(col, col * vec3(0.94, 1.02, 0.98), 0.6 * (1.0 - life));            // cold, a little green
-      col *= mix(vec3(1.0), vec3(1.05, 1.01, 0.93), life * 0.6);                   // ...the warm light of the Saturday before
-      col = mix(col, col * vec3(0.8, 0.9, 1.15), night * 0.5);                    // blue at night
+      col = mix(col, col * vec3(0.94, 1.02, 0.98), 0.6 * (1.0 - life) * (1.0 - bluK));   // [gfx2] (an overcast sky stays grey, not sickly yellow-green)            // cold, a little green
+      col *= mix(vec3(1.0), vec3(1.05, 1.01, 0.93), life * 0.6 * (1.0 - bluK));   // [gfx2] bluK                   // ...the warm light of the Saturday before
+      col = mix(col, col * ntint, night * 0.5 * (1.0 - smoothstep(0.3, 0.85, l)));   // blue at night   // [gfx2] the map's own night tint, on the shade only: lamps, fire, windows stay warm (sodium vs moonlight)
+      col *= mix(vec3(1.0), vec3(1.07, 1.0, 0.88), night * smoothstep(0.35, 0.9, l));   // [gfx2]
       { float hk = smoothstep(0.05, 0.75, l);                                        // a camera's split tone: shade a touch cool, sunlit parts a touch warm
-        col *= mix(vec3(0.97, 1.0, 1.035), vec3(1.025, 1.0, 0.965), hk) * (1.0 - night) + night;
-        col *= mix(vec3(1.0), mix(vec3(1.0, 0.96, 1.02), vec3(1.14, 1.0, 0.8), hk), gold);   // golden hour: amber light, lilac shade
+        col *= mix(mix(vec3(0.97, 1.0, 1.035), vec3(1.025, 1.0, 0.965), hk), vec3(1.0), bluK) * (1.0 - night) + night;   // [gfx2] bluK
+        col *= mix(vec3(1.0), mix(vec3(1.0, 0.96, 1.02), vec3(1.14, 1.0, 0.8), hk), gold * (1.0 - bluK * 0.6));   // [gfx2] the blue-violet top of a sunset sky survives   // golden hour: amber light, lilac shade
         float sat = 0.06 * day * (1.0 - night); col = max(mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.0 + sat), 0.0); }   // daylight colour has a little more body
       col = mix(col, (col - 0.18) * 1.08 + 0.18, smoothstep(0.02, 0.25, col));   // a touch of contrast (pivot at mid-grey; the shadows keep their toe)
       { float gl = dot(col, vec3(0.2126, 0.7152, 0.0722)), sh = 1.0 - smoothstep(0.0, 0.45, gl), hl = smoothstep(0.3, 0.95, gl);   // [gfx] the map's grade: tinted shade, tinted light (teal / amber),
-        col *= mix(vec3(1.0), lift, sh) * mix(vec3(1.0), gain, hl);                                                                // [gfx] a little more colour and a soft S-curve
+        col *= mix(vec3(1.0), lift, sh) * mix(vec3(1.0), gain, hl * (1.0 - bluK));   // [gfx2] bluK                                                                // [gfx] a little more colour and a soft S-curve
         col = max(mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.0 + sat), 0.0);
-        vec3 cc = clamp(col, 0.0, 1.0); col += (cc * cc * (3.0 - 2.0 * cc) - cc) * con; }
+        vec3 cc = clamp(col, 0.0, 1.0); col += (cc * cc * (3.0 - 2.0 * cc) - cc) * con;
+        float mxc = max(col.r, max(col.g, col.b)), cs = (mxc - min(col.r, min(col.g, col.b))) / max(mxc, 1e-3), g2 = dot(col, vec3(0.2126, 0.7152, 0.0722));   // [gfx2] vibrance: the dull colours gain the most (skin and the red jacket don't go neon)
+        col = max(mix(vec3(g2), col, 1.0 + vib * (1.0 - cs) * smoothstep(0.02, 0.2, g2)), 0.0);   // [gfx2]
+        col = max(col - bp, 0.0) / (1.0 - bp);
+        float lp = dot(pre, vec3(0.2126, 0.7152, 0.0722)), lg = dot(col, vec3(0.2126, 0.7152, 0.0722)); vec3 ph = pre * (lg / max(lp, 1e-3));   // [gfx2] the sky keeps its own hue (grey cloud stays grey,
+        col = mix(col, mix(vec3(lg), ph, 1.0 + vib * 0.6), skyK); }   // [gfx2] blue sky stays blue, a little richer): the grade's warmth is for the town, not the sky   // [gfx2] black point: the milky veil of the haze lifted off (deep, clean shadows)
       col *= mix(1.0, mix(mix(0.72, 0.86, life), mix(0.74, 0.9, life), night), smoothstep(0.1, 0.7, r2 * 1.5)); // a lens's vignette (lighter at night: the dark is dark enough)   // [gfx] subtler
       col = mix(col, vec3(0.42, 0.02, 0.0), smoothstep(0.08, 0.5, r2) * hurt * 0.85);
       col = mix(col, col * vec3(0.8, 1.15, 0.7), sick * (0.25 + 0.15 * sin(time * 2.0)) * smoothstep(0.05, 0.5, r2 + 0.1));
@@ -422,6 +434,7 @@ async function load() {
   C.units.push(P); C.player = P;
   RIGS.human = { s, arms: P.arms, mel: MEL }; P.body = 'human';
   PACK = new Pack(scene); HANDS = new Hands(scene); WRAP = new Wrap(scene); PACK.wear(s, 'human');
+  ARM.init({ G, C, P: () => P, PACK: () => PACK, toast, think, later, SND, fp: () => FP() });   // [armor]
   const bodies = ['human', 'butler', 'coach', 'michelle'];
   for (let i = 0; i < ZOMBIES; i++) {
     makeZombie(KINDS[bodies[i % 4]], scene, Math.floor(i / 3) % 4, onStep);
@@ -486,10 +499,39 @@ async function load() {
       if (pr) await Promise.race([pr.catch(() => { }), new Promise(r => setTimeout(r, 2500))]);
       return true; };
     C.mobWarmBatch = batch;
+    try { const ps = composer.passes.filter(x => x.enabled !== false), oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);   // [push] the post passes' shaders (the grade, FXAA) compile off-thread too, not in the first real frame
+      ps.forEach((x, i) => { const m = x.fsQuad && x.fsQuad._mesh; if (!m || x instanceof OutputPass || !renderer.compileAsync || Q.has('noprime')) return; const rt0 = renderer.getRenderTarget(); renderer.setRenderTarget(i === ps.length - 1 ? null : composer.readBuffer);   // [push] (the last one draws to the screen)
+        try { renderer.compileAsync(m, oc).catch(() => { }); } finally { renderer.setRenderTarget(rt0); } }); } catch (e) { console.log('post warm', e); }   // [push]
     const loadEnd = performance.now() + (DEV.phone ? 20000 : 24000);   // [mob] the loading screen's share; the rest goes on in the background
     let bn = 6;
     while (MW.i < MW.q.length && performance.now() < loadEnd) { window.__warm = 'mob ' + MW.i + '/' + MW.q.length; await batch(bn); bn = MW.ms > 80 ? Math.max(2, bn - 2) : Math.min(12, bn + 1); await tick(); }
     MW.loadMs = Math.round(performance.now() - MW.t0); MW.loadI = MW.i;
+    // [push] the first sight of the town, staged. The one warm-up frame below used to upload it all at once (on an iPad ~0.45 s,
+    // ~4800 vertex buffers / ~38 MB, the bone textures and ~15 shadow-depth programs in a single frame: the kind of burst that can
+    // cost iOS its graphics context). Now the same objects (what that frame would draw: visible, in view or in a shadow's view)
+    // go a few dozen per tick into a 4x4 target with the scene's own lights and fog (so the very programs compiled above), shadows on.
+    if (MW.i >= MW.q.length && renderer.render && !Q.has('noprime')) {   // [push] (?noprime=1: the old single-frame upload, for A/B tests)
+      const PR = MW.prime = { q: [], i: 0, n: 0, ms: 0, max: 0, slow: [], t0: performance.now() }, sk = new Set(), lights = [];   // [push]
+      scene.updateMatrixWorld();   // [push] (so the view and shadow tests below see where things really are)
+      const spots = [], near = new Set(), sph = new THREE.Sphere();   // [push] ...and whatever stands round where a run starts (any way you look): the first play frame's own uploads
+      try { for (const st of [startSpot(), homeHouse(), ...Object.values((MAPINFO && MAPINFO.starts) || {})]) { const q = typeof st === 'string' ? spotOf(st) : st; if (q && q.x != null && q.z != null) spots.push(q); } } catch { }   // [push]
+      const isNear = o => { if (!spots.length || o.isSkinnedMesh) return false; try { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); sph.copy(o.boundingSphere); } else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); sph.copy(o.geometry.boundingSphere); } } catch { return false; }   // [push]
+        sph.applyMatrix4(o.matrixWorld); return sph.radius < 400 && spots.some(q => Math.hypot(sph.center.x - q.x, sph.center.z - q.z) - sph.radius < 30); };   // [push] (30 m round each start; nothing town-sized)
+      scene.traverseVisible(o => { if (o.isLight) { if (o.layers.test(camera.layers)) lights.push(o); return; } if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material || !o.geometry) return;   // [push]
+        const k = o.isInstancedMesh || o.isSkinnedMesh ? o.uuid : o.geometry.uuid + '|' + (Array.isArray(o.material) ? o.material.map(m => m && m.uuid).join() : o.material.uuid) + (o.castShadow ? 's' : '');   // [push] (a shared mesh + material is uploaded once)
+        if (!sk.has(k)) { sk.add(k); PR.q.push(o); if (o.frustumCulled && isNear(o)) near.add(o); } });   // [push]
+      const fs = new THREE.Scene(), rt = new THREE.WebGLRenderTarget(4, 4, { type: composer.readBuffer.texture.type, depthBuffer: true });   // [push]
+      fs.matrixWorldAutoUpdate = false; fs.fog = scene.fog; fs.environment = scene.environment;   // [push] (a stand-in scene: the real objects, never re-parented)
+      const draw = b => { const kids = b.map(o => o.children), lk = lights.map(l => l.children), SM = renderer.shadowMap, au = SM.autoUpdate, nu = SM.needsUpdate, rt0 = renderer.getRenderTarget();   // [push]
+        for (const o of b) { o.children = []; if (near.has(o)) o.frustumCulled = false; } for (const l of lights) l.children = []; fs.children = lights.concat(b);   // [push] (each object on its own: its children have their own turn)
+        SM.autoUpdate = false; SM.needsUpdate = true; renderer.setRenderTarget(rt);   // [push]
+        try { renderer.render(fs, camera); } catch (e) { console.log('prime', e); }   // [push]
+        finally { renderer.setRenderTarget(rt0); SM.autoUpdate = au; SM.needsUpdate = nu; fs.children = []; b.forEach((o, i) => { o.children = kids[i]; if (near.has(o)) o.frustumCulled = true; }); lights.forEach((l, i) => { l.children = lk[i]; }); } };   // [push]
+      let pn = 12; const primeEnd = performance.now() + (DEV.phone ? 8000 : 10000);   // [push]
+      while (PR.i < PR.q.length && performance.now() < primeEnd) { const b = PR.q.slice(PR.i, PR.i + pn); PR.i += b.length; const t0 = performance.now(), np = renderer.info.programs.length; draw(b); PR.ms = performance.now() - t0; PR.max = Math.max(PR.max, PR.ms); PR.n++; if (PR.ms > 40 && PR.slow.length < 12) PR.slow.push([PR.i, b.length, Math.round(PR.ms), renderer.info.programs.length - np]);   // [push] (slow batches, for tests)
+        pn = PR.ms > 45 ? Math.max(3, pn >> 1) : PR.ms < 16 ? Math.min(160, pn + 8) : pn; window.__warm = 'mob-prime ' + PR.i + '/' + PR.q.length; await tick(); }   // [push]
+      rt.dispose(); PR.ms = Math.round(performance.now() - PR.t0); PR.q = PR.q.length; PR.near = near.size; near.clear(); PR.max = Math.round(PR.max);   // [push]
+    }
     if (MW.i >= MW.q.length) { window.__warm = 'mob-render'; await tick(); try { composer.render(); } catch (e) { console.log('warm render', e); } }   // [mob] everything's compiled: one real frame (the shadow-depth and post shaders)
     window.__warm = MW.i >= MW.q.length ? 'mob-done' : 'mob-bg ' + MW.i + '/' + MW.q.length;
     if (MW.i < MW.q.length) (async () => {   // [mob] the rest in the background: a few materials per idle tick (~50 ms of work at most), faster once they're out
@@ -537,6 +579,7 @@ function noise(p, loud) { C.noises.push({ x: p.x, z: p.z, t: G.t, loud: loud * (
 const NEW_INV = () => ({ water: 1, bar: 1, bandage: 1 });
 function addItem(id, n = 1, opt = {}) {
   const I = ITEMS[id]; if (!I) return;
+  if (I.cat === 'armor') return ARM.add(id);   // [armor]
   if (I.cat === 'melee') {
     if (G.melee[id] != null) { G.melee[id] = MELEE[id].dur; return 'repair'; }   // a fresh one replaces the worn one
     G.melee[id] = MELEE[id].dur;
@@ -801,6 +844,7 @@ let hitT = 0, hitKill = false, hitHead = false;
 C.events.hitBox = (b, dmg, u, p) => { if (!b || !b.brk || !world.hitBreakable || !p || !u) return; world.hitBreakable(p, V(p.x - u.s.pos.x, 0, p.z - u.s.pos.z), Math.min(2, dmg / 40), 'bullet'); };
 C.events.hitmarker = (v, killed, head) => { hitT = 0.25; hitKill = killed; hitHead = head; };
 C.events.playerHurt = (dmg, info, by) => {
+  { const a = ARM.absorb(dmg, info); if (a > 0) P.hp += a; }   // [armor] the armour takes part of the blow (and wears)
   if (G.state === 'bag' && !(info.bleed || info.starve || info.thirst || info.infection)) { const b = $('bag'); b.classList.remove('hurt'); void b.offsetWidth; b.classList.add('hurt'); }
   // bleeding, hunger, thirst, the fever: a slow drain, not a blow — no flinch, no sound
   if (info.bleed || info.starve || info.thirst || info.infection) { G.hurtFlash = Math.min(0.35, (G.hurtFlash || 0) + dmg / 30); return; }
@@ -2012,7 +2056,7 @@ function runData() {
   const d = {
     v: 1, at: Date.now(), diff: save.diff,
     who: { body: P.body, name: (G.who && G.who.name) || 'Sam Carter', job: (G.who && G.who.job) || '', house: world.houses.indexOf(G.home) },
-    G: { hour: G.hour, day: G.day, startHour: G.startHour, phase: G.phase, prologue: G.prologue, stage: Math.floor(G.stage), food: G.food, water: G.water, stam: G.stam, bleed: G.bleed, infection: G.infection, battery: G.battery, flashlight: G.flashlight, inv: G.inv, melee: G.melee, weapon: G.weapon, stats: G.stats, notes: G.notes, recruits: G.recruits, missed: G.missed || 0, heliSeen: !!G.heliSeen && HELI.state() !== 'waiting', saved: G.saved || 0 },
+    G: { hour: G.hour, day: G.day, startHour: G.startHour, phase: G.phase, prologue: G.prologue, stage: Math.floor(G.stage), food: G.food, water: G.water, stam: G.stam, bleed: G.bleed, infection: G.infection, battery: G.battery, flashlight: G.flashlight, inv: G.inv, melee: G.melee, armor: G.armor || null, weapon: G.weapon, stats: G.stats, notes: G.notes, recruits: G.recruits, missed: G.missed || 0, heliSeen: !!G.heliSeen && HELI.state() !== 'waiting', saved: G.saved || 0 },
     v2: 1, heli: heliSnap(), fueled: !!(world.truck && world.truck.fueled),
     obElapsed: G.phase === 'outbreak' ? G.t - G.obT : 0,
     p: [P.s.pos.x, P.s.pos.z, P.s.yaw, P.s.gy || 0], hp: P.hp,
@@ -2310,7 +2354,7 @@ function boardAmbulance(A) {
     G.inAmb = false; P.s.setVisible(true);
     ACH.event('ambHealed');   // [fix100] climbing in counts, before the roll
     const healed = Math.random() < PH.chance;
-    if (healed) { P.hp = P.maxHp; G.bleed = 0; G.infection = 0; G.stam = 100; toast('The paramedic patched you up — cleaned, stitched, antibiotics', 'good', 'medkit'); SND.bandage(); ACH.event('ambHealed'); }   // [ach]
+    if (healed) { MP.ambulanceHeal(); P.hp = P.maxHp; G.bleed = 0;   /* [revive] +30% max health */ G.infection = 0; G.stam = 100; toast('The paramedic patched you up — cleaned, stitched, antibiotics', 'good', 'medkit'); SND.bandage(); ACH.event('ambHealed'); }   // [ach]
     else toast('"Sorry — we can\'t do anything for you here." They help you back out.', 'bad');
     $('fade').classList.remove('on');
   }, 2.5);
@@ -2925,6 +2969,7 @@ function survive(dt) {
   if (G.bleed > 0) { G.bleedT = (G.bleedT || 0) + dt; damage(P, dt * 0.55 * G.bleed, null, { bleed: true }); if (G.bleedT > 1.2) { G.bleedT = 0; if (P.s.speed > 0.5 || Math.random() < 0.3) world.blood(P.s.pos.x + rnd(-0.2, 0.2), P.s.pos.z + rnd(-0.2, 0.2), 0.12 + Math.random() * 0.1, world.houseAt(P.s.pos.x, P.s.pos.z) ? 0.036 : 0.026); } }
   if (G.infection > 0) { G.infection = Math.min(100, G.infection + dt * 0.055); if (G.infection > 60) damage(P, dt * 0.08, null, { infection: true }); if (G.infection >= 100) { kill(P, null, { infection: true }); return; } if (G.infection > 70 && !G.saidFever) { G.saidFever = true; think('So cold... I need antibiotics. Now.', 4); } }
   // healing: medicine works over a few seconds; a fed, watered body slowly mends
+  ARM.tick(dt);   // [armor] max health = min(300, C.hpCapBase + armour)
   if (G.healQ > 0) { const k = Math.min(G.healQ, dt * 8); G.healQ -= k; P.hp = Math.min(P.maxHp, P.hp + k); }
   P.hurtT += dt;
   if (P.hurtT > 10 && G.food > 35 && G.water > 35 && G.bleed <= 0 && G.infection < 50) P.hp = Math.min(P.maxHp, P.hp + dt * 0.35);
@@ -2980,7 +3025,7 @@ function playerDied(info) {
   SND.sting('death'); SND.musicPlaying(false); SND.playerDeath(P.s.deathRate || 1);
   save.deaths++; writeSave();
   const mpDown = MP.died();   // [fix100] MP first: a friend still up gets you back up (mp.js), so no 'YOU DIED'
-  if (mpDown) bigText('YOU\'RE DOWN', 'a friend can help you up', 5); else bigText(G.deathCause === 'turned' ? 'YOU TURNED' : 'YOU DIED', '', 5);
+  if (!mpDown) bigText(   /* [revive] down: revive.js shows a small alert instead */G.deathCause === 'turned' ? 'YOU TURNED' : 'YOU DIED', '', 5);
   if (G.deathCause === 'turned') later(() => { P.s.resetActs(); P.s.play('LayToIdle', { fade: 0.5, rate: 0.6 }); }, 2.5);
   if (!mpDown) later(() => endRun('died'), 5);   // MP: a friend still up gets you back up (mp.js)
 }
@@ -3072,7 +3117,7 @@ async function newGame(restore = null) {
   for (const id of SLOTS) P.arms.take(id); P.arms.holster(); P.arms.throwT = -1;
   Object.assign(G, {
     hour: MAPLE() ? 10.5 : (STORY.startHour ?? 8), startHour: MAPLE() ? 10.5 : (STORY.startHour ?? 8), day: 1, radioDone: false, map: MAP_ID, phase: 'calm', prologue: 0, news: null, hand: null, doorUse: null, obT: 0, survT: 0, revealT: 0, recruits: 0, food: 72, water: 64, stam: 100, bleed: 0, infection: 0, battery: 65, healQ: 0, flashlight: false, winded: false,
-    inv: NEW_INV(), melee: {}, weapon: 'fists', crouch: false, search: null, grabbedBy: null, vault: null, vaulting: false, driving: null, hurtDir: [],
+    inv: NEW_INV(), melee: {}, armor: null, weapon: 'fists', crouch: false, search: null, grabbedBy: null, vault: null, vaulting: false, driving: null, hurtDir: [],
     transit: new Map(), packAnim: null, pickAct: false, wrapK: 0, pkR: null,
     rainTarget: 0, wxT: HOUR * 3.5, boltT: 20,
     stats: { kills: 0, heads: 0, searched: 0, items: 0, bites: 0, used: 0, shots: 0, humansHurt: 0, humansKilled: 0 }, stage: 0, notes: [], madeIt: false, saidFood: false, saidWater: false, saidFever: false, popT: 0, spottedT: -99,
@@ -3224,12 +3269,14 @@ function renderBag() {
     + items(['zlux', 'keys', 'keycardRed', 'keycardBlue', 'keycardGreen', 'keycardGold', 'sewerKey']) + G.notes.map(id => `<div class="it"><div class="ib">${icon('note')}</div><div class="nm">${(noteOf(id) || { title: 'A note' }).title}</div><div class="d">read it again</div><button class="notebtn" data-note="${id}">Read</button></div>`).join('');
   renderBagSub();
   $('bagBody').innerHTML = pocket('main', 'MAIN COMPARTMENT', 'weapons · ammo · gear', weapons + items(['ammo9', 'shells', 'rifleAmmo', 'battery', 'flashlight', 'lantern', 'bottle', 'molotov', 'gascan']), '')
+    + ARM.bagHtml(tile, pocket)   // [armor] the ARMOUR pocket
     + pocket('food', 'FOOD POCKET', 'eat and drink', items(['beans', 'soup', 'chips', 'bar', 'apple', 'cereal', 'dates', 'bread', 'water', 'soda', 'juice']), 'Nothing to eat. Kitchens, pantries and fridges.')
     + pocket('med', 'MEDICINE POCKET', 'patch yourself up', items(['bandage', 'medkit', 'pills', 'antibiotics']), 'No medicine. Bathroom cabinets, the pharmacy, the ambulance.')
     + pocket('front', 'FRONT POCKET', 'phone · keys · notes', front, '');
   for (const b of $('bagBody').querySelectorAll('[data-use]')) b.onclick = () => { useItem(b.dataset.use); renderBag(); };
   for (const b of $('bagBody').querySelectorAll('[data-eq]')) b.onclick = () => { equipMelee(b.dataset.eq); renderBag(); };
   for (const b of $('bagBody').querySelectorAll('[data-gun]')) b.onclick = () => { equipGun(b.dataset.gun); renderBag(); };
+  ARM.bindBag($('bagBody'), renderBag);   // [armor]
   for (const b of $('bagBody').querySelectorAll('[data-note]')) b.onclick = () => { showScreen(null); showNote(b.dataset.note, () => { openBag(); }); };
   $('bagPhone').onclick = () => { closeBag(); openPhone(); };
 }
@@ -3331,6 +3378,17 @@ function camSphere(o, back, want, L, R, maxY, skipRoofs, right) {   // [mob] →
   }
   return camSph;
 }
+// [push] the pivot inside something tall and solid (a bush grown into a giant tree's trunk, a post you're pressed into):
+// every sight line starts inside it and the lens sits in the bark — black. Move the pivot out through the nearest side.
+function camUnstick(pv) {   // [push]
+  for (const b of world.near(pv.x, pv.z, 0.4)) {   // [push]
+    if (b.off || b.pass || b.window || b.leafSol || b.mat === 'leaves' || camThin(b) || camOwnB.includes(b) || pv.y < b.y0 || pv.y > b.y1 - 1.0) continue;   // [push] (tall things only: never a bed / sofa you lie on)
+    const dx = pv.x - b.x, dz = pv.z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, ox = b.hx - Math.abs(lx), oz = b.hz - Math.abs(lz);   // [push]
+    if (ox <= 0 || oz <= 0 || Math.min(ox, oz) > 1.6) continue;   // [push]
+    let nx = 0, nz = 0, m = 0; if (ox < oz) { nx = Math.sign(lx) || 1; m = ox + 0.22; } else { nz = Math.sign(lz) || 1; m = oz + 0.22; }   // [push]
+    pv.x += (nx * b.c + nz * b.s) * m; pv.z += (-nx * b.s + nz * b.c) * m;   // [push] (local → world)
+  }
+}
 function updateCamera(dt) {
   if (G.state === 'news' && G.news && G.news.tv) return tvRoomCamera(dt);
   if (camera.near !== 0.08) { camera.near = 0.08; camera.updateProjectionMatrix(); }   // [mob] (0.05 cut leaves and z-fought on phones' depth buffers)
@@ -3375,21 +3433,33 @@ function updateCamera(dt) {
   // on the attic ladder your head is up through the hatch: the camera stays in the kitchen and looks at the rest of you
   if (S && inside && inside.hatch && !inAttic && !upHigh && gy0 > 0.25) tgt.y = Math.min(tgt.y, 2.3);
   if (inAttic) tgt.y = Math.min(tgt.y, Math.max(gy0 + 1.0, inside.yUnder(houseLZ(inside, S.pos.x, S.pos.z)) - 0.45));
-  const DC = DRIVE.cameraTarget(); if (DC) { tgt.copy(DC.pos); if (DC.height) tgt.y += DC.height * 0.3; if (!G.mouse.right && G.t - (G.lookT || 0) > 1.0) { G.camYaw = dampAngle(G.camYaw, DC.yaw, 2.5, dt); G.camPitch = damp(G.camPitch, -0.12, 2, dt); } }
+  const DC = DRIVE.cameraTarget(); if (DC) { tgt.copy(DC.pos); if (DC.height) tgt.y += DC.height * 0.3; if (!G.mouse.right && G.t - (G.lookT || 0) > 1.0) { G.camYaw = dampAngle(G.camYaw, DC.yaw, 2.5 * (G.camDCwas ? smooth(0, 1.2, G.t - (G.camDCt ?? -9)) : 0), dt);   /* [push] the swing round behind the car eases in as you get in */ G.camPitch = damp(G.camPitch, -0.12, 2, dt); } }
   if (P && !P.alive) tgt.y = 0.8 + (P.s.gy || 0);
   if (G.state === 'escaping' && G.driving && world.truck) tgt.set(world.truck.g.position.x, 1.8, world.truck.g.position.z);
   const snap = !camInit;
   if (!camInit) { pivot.copy(tgt); camInit = true; }
+  // [push] getting in / out of a car: the pivot (you → the car's middle), the boom and the shoulder offset ease across on a
+  // smoothstep over 1.2 s from where they were (no 2 m hop in three frames, no 0.55 m sideways snap)
+  if (!!DC !== !!G.camDCwas) { G.camDCwas = !!DC; G.camDCt = G.t; G.camDCfrom = (G.camDCfrom || V()).copy(pivot); G.camDistFrom = G.camBase || 3.2; G.camShFrom = G.camSh || 0; }   // [push]
+  const dcK = snap ? 1 : smooth(0, 1.2, G.t - (G.camDCt ?? -9));   // [push] 0 → 1 over 1.2 s after it
+  if (dcK < 1 && G.camDCfrom) tgt.lerpVectors(G.camDCfrom, tgt, dcK);   // [push]
   pivot.x = damp(pivot.x, tgt.x, 18, dt); pivot.z = damp(pivot.z, tgt.z, 18, dt); pivot.y = damp(pivot.y, tgt.y, 8, dt);
+  if (S && !DC && P.alive && !FP()) camUnstick(pivot);   // [push]
   G.recoilP = damp(G.recoilP || 0, 0, 7, dt); G.recoilY = damp(G.recoilY || 0, 0, 7, dt);
   const fpNow = FP();
   // first person <-> third person (and into the bag view, and when you die): the camera glides between them
   G.fpK = snap ? (fpNow ? 1 : 0) : damp(G.fpK || 0, fpNow ? 1 : 0, 9, dt); const fpE = smooth(0, 1, G.fpK);
-  const yaw = G.camYaw + G.recoilY;
-  let pitch = clamp(G.camPitch + G.recoilP, -0.62, 0.45) - (fpNow ? 0 : G.insideK * (TOUCH ? 0.15 : 0.08) + G.roofK * 0.1);   // [mob] touch: indoors a little higher, looking down over you
+  // [push] touch: the look drags come in uneven bursts (60 Hz touches, a 30–50 fps frame): the lens follows them on a short
+  // (~40 ms) spring, so a turn is one smooth sweep rather than a judder. A big jump (a reset, a respawn) still cuts.
+  { const cut = snap || jumpCut || !TOUCH || G.scoped || G.camYawS == null || Math.abs(wrapPi(G.camYaw - G.camYawS)) > 1.2;   // [push]
+    G.camYawS = cut ? G.camYaw : dampAngle(G.camYawS, G.camYaw, 24, dt); G.camPitchS = cut || G.camPitchS == null ? G.camPitch : damp(G.camPitchS, G.camPitch, 24, dt); }   // [push]
+  const yaw = G.camYawS + G.recoilY;   // [push] (was G.camYaw)
+  let pitch = clamp(G.camPitchS + G.recoilP, -0.62, 0.45) - (fpNow ? 0 : G.insideK * (TOUCH ? 0.15 : 0.08) + G.roofK * 0.1);   // [mob] touch: indoors a little higher, looking down over you
   let distT = DC ? DC.dist : G.state === 'title' ? 4.2 : P && !P.alive ? 4.5 : G.state === 'escaping' ? 7 : lerp(lerp(lerp(lerp(lerp(3.2, TOUCH ? 2.15 : 2.5, G.insideK), 1.75, G.atticK), 3.4, G.roofK), 1.9, aimW), 1.55, zoomE);   // [mob] touch: a shorter boom indoors
+  if (dcK < 1 && G.camDistFrom) distT = lerp(G.camDistFrom, distT, dcK);   // [push]
   G.camBase = snap || jumpCut || !G.camBase ? distT : damp(G.camBase, distT, 8, dt);   // [fix100] jumpCut
-  const shoulder = DC ? 0 : G.state === 'title' ? 0.3 : P && !P.alive ? 0 : lerp(lerp(lerp(0.55, 0.42, G.atticK), 0.66, aimW), 0.6, zoomE);
+  const shoulderT = DC ? 0 : G.state === 'title' ? 0.3 : P && !P.alive ? 0 : lerp(lerp(lerp(0.55, 0.42, G.atticK), 0.66, aimW), 0.6, zoomE);   // [push]
+  G.camSh = snap || jumpCut || G.camSh == null ? shoulderT : dcK < 1 ? lerp(DC ? G.camShFrom : 0, shoulderT, dcK) : damp(G.camSh, shoulderT, 12, dt); const shoulder = G.camSh;   // [push] (getting in a car / dying: the lens slides to the middle, no 0.55 m sideways hop)
   const right = V(-Math.cos(yaw), 0, Math.sin(yaw));
   const dirOf = (pt, out) => out.set(Math.sin(yaw) * Math.cos(pt), Math.sin(pt), Math.cos(yaw) * Math.cos(pt));
   const dir = V();
@@ -3408,12 +3478,23 @@ function updateCamera(dt) {
   // [mob] driving with a wall / a building behind the car: the camera rises over the car (looks down on it) rather than
   // being pulled in through the boot into the cab. Tilt up till ~3.5 m behind is clear.
   if (DC && !fpNow && !G.scoped) {
-    camOwn(true); const bk = V(), need = Math.min(G.camBase, 3.5) + 0.3;
-    for (let k = 0; k <= 6; k++) { tilt = -k * 0.09; dirOf(pitch + tilt, bk).negate(); const h = camCast(pivot, bk, need, gy0 + 6, false); if (!h || h.t >= need) break; }
+    camOwn(true); const bk = V(), need = Math.min(G.camBase, 3.5) + 0.3; let best = -1;   // [push]
+    for (let k = 0; k <= 10; k++) { const tt = -k * 0.09; dirOf(pitch + tt, bk).negate(); const h = camCast(pivot, bk, need, 1e9, false), fr = h ? h.t : need; if (fr > best + 0.05) { best = fr; tilt = tt; } if (fr >= need) break; }   // [push] up to a look-down from over the car; roofs / eaves count (1e9); none clear: the tilt with the most room
     camOwn(false);
   }
+  // [push] wedged outdoors (hiding in a bush against a tree's buttress roots, backed into a wall / a trunk): no room behind
+  // you at eye height → the camera rises and looks down over you instead of sitting in the bark
+  if (!DC && !fpNow && !G.scoped && S && P.alive && !inside && !onRoof && G.state === 'play') {   // [push]
+    const bk = V(), wp = V(), need = Math.min(G.camBase, 2.2), freeAt = d => { wp.copy(pivot).addScaledVector(d, need); const sp = camSphere(pivot, d, wp, need, 0.25, gy0 + 6, false, right); return Math.min(sp.c, sp.s); };   // [push] the lens' sphere, not just its centre
+    dirOf(pitch, bk).negate(); const f0 = freeAt(bk);   // [push]
+    if (f0 < 1.1) { let best = f0; for (let k = 1; k <= 12; k++) { const tt = -k * 0.11; dirOf(pitch + tt, bk).negate(); const fr = freeAt(bk); if (fr > best + 0.05) { best = fr; tilt = tt; } if (fr >= need - 0.01) break; }   // [push]
+      // [push] still boxed in (a giant tree's buttress roots all round behind you): if you're not turning the view yourself, swing it round to the open side
+      if (best < 0.9 && G.t - (G.lookT || 0) > 0.8) { const pc = Math.cos(pitch - 0.3), ps = Math.sin(pitch - 0.3);   // [push]
+        for (const o of [0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1, 2.7, -2.7]) { const y2 = yaw + o; bk.set(-Math.sin(y2) * pc, -ps, -Math.cos(y2) * pc);   // [push]
+          if (freeAt(bk) >= need - 0.01) { G.camYaw += wrapPi(o) * (1 - Math.exp(-2.5 * dt)); break; } } } }   // [push]
+  }
   G.camTilt = snap ? tilt : damp(G.camTilt || 0, tilt, tilt < (G.camTilt || 0) ? 9 : 2.5, dt);
-  pitch = Math.max(-1.15, pitch + G.camTilt);
+  pitch = Math.max(G.camTilt < -0.95 && !DC ? -1.42 : -1.15, pitch + G.camTilt);   // [push] (boxed in on foot: right up to a look straight down over you)
   dirOf(pitch, dir);
   let tpPos = null;
   if (G.scoped) camPos.copy(P.head || pivot).addScaledVector(dir, 0.15);
@@ -3427,7 +3508,7 @@ function updateCamera(dt) {
       // exact shape is checked below instead of the stepped boxes that stop bullets)
       const mode = onRoof ? 'roof' : inAttic ? 'attic' : null;
       camOwn(true);   // [mob]
-      const sph = camSphere(pivot, back, want, L, 0.25, gy0 + 2.6, !!mode, right);   // [mob] a sphere cast, not one ray
+      const sph = camSphere(pivot, back, want, L, 0.25, DC ? 1e9 : gy0 + 2.6, !!mode, right);   // [push] driving: roofs / eaves / an overpass count too   // [mob] a sphere cast, not one ray
       let limC = Math.max(0.3, sph.c), lim = Math.max(0.3, Math.min(sph.c, sph.s));
       if (mode) { const f = Math.max(0.3, camFree(pivot, want, mode) * L - 0.15); lim = Math.min(lim, f); limC = Math.min(limC, f); }
       // [mob] the camera pulls in at once when something is really between (the centre ray: never through a wall); a rim
@@ -3444,9 +3525,13 @@ function updateCamera(dt) {
       tpPos.copy(pivot).addScaledVector(back, Math.min(G.camDist, L));
       // [mob] very close (a corner, a doorway): lift the lens to look over your shoulder instead of into the back of your head
       { const cl = 1 - smooth(0.45, 1.1, Math.min(G.camDist, L)); if (cl > 0 && !DC) tpPos.y += 0.28 * cl; }
-      if (DC) tpPos.y = Math.max(tpPos.y, DC.pos.y + 0.95) + 1.8 * clamp(1 - Math.min(G.camDist, L) / 4.5, 0, 1);   // [mob] driving: never lower than ~2.2 m off the road; pulled in short (a wall behind): up over the roof, not down onto it
+      let yCap = Infinity;   // [push] the hard limits the smoothed height may never pass (a ceiling / a slab / an eave over the lens; the ground)
+      if (DC) { const up = (Math.max(tpPos.y, DC.pos.y + 0.95) + 1.8 * clamp(1 - Math.min(G.camDist, L) / 4.5, 0, 1) - tpPos.y) * dcK;   // [push] (eased in as you get in)
+        let u = up; if (u > 0.02) { camOwn(true); const hu = camCast(tpPos, V(0, 1, 0), u + 0.3, 1e9, false); camOwn(false); if (hu && hu.box) { u = Math.max(0, hu.t - 0.3); yCap = tpPos.y + u; } }   // [push] the lift is cast too: never up into an eave / a balcony
+        tpPos.y += u; }   // [push]   // [mob] driving: never lower than ~2.2 m off the road; pulled in short (a wall behind): up over the roof, not down onto it
       // [fix100] never under the ground where the camera is (a wadi's banks, a hillside), not just over sea level
-      tpPos.y = Math.max(tpPos.y, (world.groundY ? world.groundY(tpPos.x, tpPos.z, 0, true) : 0) + 0.25);
+      const yMin = (world.groundY ? world.groundY(tpPos.x, tpPos.z, 0, true) : 0) + 0.25;   // [push]
+      tpPos.y = Math.max(tpPos.y, yMin);   // [push] (yMin: was inline)
       // [fix100] the stadium's stands: over the seat backs of the row the camera is above (they stand ~0.9 m off the tread)
       if (MAP_ID === 'stadium' && !mode && gy0 > 0.3 && world.groundY) { const fl = world.groundY(tpPos.x, tpPos.z, tpPos.y + 0.75); if (fl > 0.3) tpPos.y = Math.max(tpPos.y, fl + 1.0); }
       // keep the lens off the walls either side (small rooms, hallways, the bathroom)
@@ -3454,16 +3539,22 @@ function updateCamera(dt) {
       if (inAttic) {
         const ceil = inside.yUnder(houseLZ(inside, tpPos.x, tpPos.z)) - 0.2;
         tpPos.y = clamp(tpPos.y, (inside.atticY || 2.94) + 0.3, Math.max((inside.atticY || 2.94) + 0.3, ceil));
+        yCap = Math.max((inside.atticY || 2.94) + 0.3, ceil);   // [push]
       } else if (inside) {
         // under the ceiling of the floor you're on (big buildings with upstairs — the prison, the stadium stands — find it from the slabs over you)
         let cc = world.camCeil ? world.camCeil(S.pos.x, S.pos.z, gy0) : 2.55;
-        if (!inside.hatch && !(inside.yUnder && gy0 > 2.5)) { const co = Math.min(ceilOver(S.pos.x, S.pos.z, gy0), ceilOver(tpPos.x, tpPos.z, gy0)); cc = isFinite(co) ? Math.max(gy0 + 1.5, co - 0.22) : gy0 > 1 ? gy0 + 2.3 : cc; }
-        tpPos.y = Math.min(tpPos.y, cc);
+        if (!inside.hatch && !(inside.yUnder && gy0 > 2.5)) { const co = Math.min(ceilOver(S.pos.x, S.pos.z, gy0), ceilOver(tpPos.x, tpPos.z, gy0)); cc = isFinite(co) ? Math.max(gy0 + 1.5, co - 0.22) : lerp(cc, gy0 + 2.3, smooth(0.6, 1.4, gy0)); }   // [push] open stairwell: eased from the room's ceiling to 2.3 m over the step you're on (was a 0.75 m jump at 1 m up)
+        tpPos.y = Math.min(tpPos.y, cc); yCap = cc;   // [push] yCap
         if (gy0 > 1) tpPos.y = Math.max(tpPos.y, gy0 + 0.35);   // never under the floor you're standing on
       } else if (S && !onRoof && !DC) {
         // [fix100] outdoors under a slab (a bell tower's belfry floor, a porch roof, a stand's upper tier): stay under it too
         const co = ceilOver(S.pos.x, S.pos.z, gy0);
-        if (isFinite(co)) { tpPos.y = Math.min(tpPos.y, Math.max(gy0 + 1.5, co - 0.22)); if (gy0 > 1) tpPos.y = Math.max(tpPos.y, gy0 + 0.35); }
+        if (isFinite(co)) { tpPos.y = Math.min(tpPos.y, Math.max(gy0 + 1.5, co - 0.22)); yCap = Math.max(gy0 + 1.5, co - 0.22); if (gy0 > 1) tpPos.y = Math.max(tpPos.y, gy0 + 0.35); }
+        // [push] up on a raised floor in a room that has walls but no ceiling to hit (a jungle hut on stilts: its roof is only
+        // drawn): stay under the wall tops — walls round you on 3+ sides, room-high (1.9–3.6 m over your floor)
+        else if (gy0 > 1) { let n = 0, top = Infinity; const o = V(S.pos.x, gy0 + 1.5, S.pos.z), d = V();   // [push]
+          for (let k = 0; k < 4; k++) { d.set(k === 0 ? 1 : k === 1 ? -1 : 0, 0, k === 2 ? 1 : k === 3 ? -1 : 0); const h = camRay(o, d, 3.5, gy0 + 2.6, false); if (h && h.box && h.box.y1 > gy0 + 1.9 && h.box.y1 < gy0 + 3.6) { n++; top = Math.min(top, h.box.y1); } }   // [push]
+          if (n >= 3) { tpPos.y = Math.min(tpPos.y, top - 0.15); yCap = top - 0.15; } }   // [push]
       }
       if (onRoof) { const ry = world.roofY(tpPos.x, tpPos.z); if (ry !== null) tpPos.y = Math.max(tpPos.y, ry + 0.3); }
       // the attic switch moves the camera up/down through the hatch: glide there (in the hatch's opening), never pop through the ceiling
@@ -3471,9 +3562,15 @@ function updateCamera(dt) {
       if (hat && hat.length === 4 && gy0 > 2.0 && gy0 < 3.2 && G.camY != null && Math.abs(G.camY - tpPos.y) > 0.05) {
         const fl = inside.flip || 1, ax = fl * Math.min(hat[0], hat[2]), bx = fl * Math.max(hat[0], hat[2]), x0 = Math.min(ax, bx) + 0.15, x1 = Math.max(ax, bx) - 0.15;
         const lx = clamp(houseLX(inside, tpPos.x, tpPos.z), x0, x1), lz = clamp(houseLZ(inside, tpPos.x, tpPos.z), hat[1] + 0.15, hat[3] - 0.15), c2 = Math.cos(inside.yaw), s2 = Math.sin(inside.yaw);
-        tpPos.x = inside.x + lx * c2 + lz * s2; tpPos.z = inside.z - lx * s2 + lz * c2;
+        tpPos.x = inside.x + lx * c2 + lz * s2; tpPos.z = inside.z - lx * s2 + lz * c2; yCap = Infinity;   // [push] (the glide through the hatch: no cap)
       }
-      G.camY = snap || jumpCut || G.camY == null || Math.abs(G.camY - tpPos.y) > 3 ? tpPos.y : damp(G.camY, tpPos.y, 10, dt);
+      // [push] the height follows on a critically damped spring (was an exponential: its speed jumped from 0 the frame a
+      // ceiling / a step changed the target — a hitch on every stair landing), then the hard limits: never over the ceiling
+      // or the slab it's under, never under the ground, even while it's catching up
+      if (snap || jumpCut || G.camY == null || Math.abs(G.camY - tpPos.y) > 3) { G.camY = tpPos.y; G.camYV = 0; }   // [push]
+      else { const w = 13, n = Math.max(1, Math.ceil(dt / 0.012)), h = dt / n; for (let i = 0; i < n; i++) { G.camYV += (w * w * (tpPos.y - G.camY) - 2 * w * G.camYV) * h; G.camY += G.camYV * h; } }   // [push]
+      if (G.camY > yCap) { G.camY = yCap; G.camYV = Math.min(0, G.camYV); }   // [push]
+      if (G.camY < yMin) { G.camY = yMin; G.camYV = Math.max(0, G.camYV); }   // [push]
       tpPos.y = G.camY;
     }
     if (fpE > 0.001) {
@@ -3497,6 +3594,9 @@ function updateCamera(dt) {
   const sh = (save.shake ? 1 : 0.3) * (C.shake * C.shake + (G.grabbedBy ? 0.04 : 0)), t = G.t;
   shakeV.set(Math.sin(t * 37) * 0.6 + Math.sin(t * 71) * 0.4, Math.sin(t * 43 + 1) * 0.6 + Math.sin(t * 89) * 0.4, 0).multiplyScalar(sh * 0.12);
   camLook.copy(camPos).addScaledVector(dir, 10);
+  // [push] driving with the lens lifted off its boom (a wall behind, reversing into it): keep looking at the car, not over it
+  if (DC && tpPos && fpE < 0.5 && !G.scoped) { const cd = Math.min(G.camDist ?? 6, 9), off = camPos.y - (pivot.y - dir.y * cd), w = clamp(off / 1.2, 0, 1);   // [push]
+    if (w > 0.001) camLook.lerp(V().copy(pivot).addScaledVector(dir, Math.max(2, 10 - cd)), w); }   // [push]
   // the backpack open in front of you: the camera comes round to look at you (you're on the left, the bag's contents on the right)
   G.bagCamK = damp(G.bagCamK || 0, S && P.alive && (G.state === 'bag' || (G.packAnim && G.packAnim.dir > 0 && PACK.swing > 0.3)) ? 1 : 0, 3.2, G.state === 'bag' ? dt * 4 : dt);
   if (G.bagCamK > 0.001 && S) {
@@ -3623,7 +3723,7 @@ function hud(dt) {
   if (G.state !== 'pause') document.body.classList.remove('paused');
   { const ui = (G.state === 'play' || G.state === 'dead' || (G.state === 'escaping' && G.boarded && !G.heliCine)) && G.phase !== 'title'; if (ui !== G.heliUI) { G.heliUI = ui; HELI.setUIVisible(ui); } }
   hudT -= dt; if (hudT > 0 || !P || G.state === 'title') return; hudT = 0.1;
-  bar('hpB', P.hp); $('hpN').textContent = Math.ceil(P.hp); $('vHp').classList.toggle('low', P.hp < 30);
+  bar('hpB', P.hp / (P.maxHp || 100) * 100); $('hpN').textContent = Math.ceil(P.hp) + (P.maxHp !== 100 ? '/' + Math.round(P.maxHp) : '');   /* [armor] */ $('vHp').classList.toggle('low', P.hp < 30);
   bar('stB', G.stam); $('stN').textContent = Math.round(G.stam); $('vSt').classList.toggle('low', G.winded);
   bar('fdB', G.food); $('fdN').textContent = Math.round(G.food); $('vFd').classList.toggle('low', G.food < 20);
   bar('wtB', G.water); $('wtN').textContent = Math.round(G.water); $('vWt').classList.toggle('low', G.water < 20);
@@ -3850,11 +3950,11 @@ function step(dt) {
 let frameN = 0, shadowEvery = 1;
 // [gfx] the per-map colour grade: lift = tint in the shade, gain = tint in the light, sat = extra colour, con = S-curve
 const GRADE = {
-  maple: { lift: [0.94, 1.0, 1.07], gain: [1.06, 1.01, 0.93], sat: 0.2, con: 0.3 },     // [gfx] a sunny suburb: cool blue shade, warm sun (the "teal and orange" of a TV drama)
-  desert: { lift: [0.92, 1.0, 1.1], gain: [1.07, 1.0, 0.9], sat: 0.14, con: 0.32 },     // [gfx] baked: orange light, deep teal shade
-  prison: { lift: [0.94, 0.99, 1.07], gain: [1.03, 1.0, 0.96], sat: 0.08, con: 0.3 },   // [gfx] steel and concrete: cold, hard
-  jungle: { lift: [0.93, 1.03, 1.02], gain: [1.06, 1.03, 0.9], sat: 0.2, con: 0.3 },    // [gfx] humid: green shade, yellow sun
-  stadium: { lift: [0.95, 0.99, 1.06], gain: [1.04, 1.01, 0.96], sat: 0.14, con: 0.28 },  // [gfx] floodlit night games: neutral, crisp
+  maple: { lift: [0.94, 1.0, 1.07], gain: [1.06, 1.01, 0.93], sat: 0.2, con: 0.3, vib: 0.32, bp: 0.035, nt: [0.74, 0.88, 1.2] },     // [gfx2] vib / bp / nt: vibrance, black point, night tint   // [gfx] a sunny suburb: cool blue shade, warm sun (the "teal and orange" of a TV drama)
+  desert: { lift: [0.92, 1.0, 1.1], gain: [1.07, 1.0, 0.9], sat: 0.14, con: 0.32, vib: 0.2, bp: 0.03, nt: [0.78, 0.84, 1.22] },     // [gfx2] desert nights: violet-blue   // [gfx] baked: orange light, deep teal shade
+  prison: { lift: [0.94, 0.99, 1.07], gain: [1.03, 1.0, 0.96], sat: 0.08, con: 0.3, vib: 0.22, bp: 0.03, nt: [0.74, 0.92, 1.12] },   // [gfx2] sodium-yard cyan   // [gfx] steel and concrete: cold, hard
+  jungle: { lift: [0.93, 1.03, 1.02], gain: [1.06, 1.03, 0.9], sat: 0.2, con: 0.3, vib: 0.26, bp: 0.03, nt: [0.72, 0.95, 1.05] },    // [gfx2] teal jungle nights   // [gfx] humid: green shade, yellow sun
+  stadium: { lift: [0.95, 0.99, 1.06], gain: [1.04, 1.01, 0.96], sat: 0.14, con: 0.28, vib: 0.3, bp: 0.03, nt: [0.8, 0.9, 1.14] },  // [gfx2]   // [gfx] floodlit night games: neutral, crisp
 };
 const CEIL_FILL = new THREE.Color(0x8a7a64);   // [fix100]
 function render() {
@@ -3867,7 +3967,8 @@ function render() {
     film.uniforms.day.value = G.state === 'title' ? 0 : clamp(world.daylight ?? (1 - (world.night || 0)), 0, 1);
     const gr = GRADE[MAP_ID] || GRADE.maple, n = world.night || 0, d = 1 - n * 0.75, u = film.uniforms;   // [gfx] each map its own mood, softer at night (the blue night grade takes over)
     u.lift.value.set(1 + (gr.lift[0] - 1) * d, 1 + (gr.lift[1] - 1) * d, 1 + (gr.lift[2] - 1) * d); u.gain.value.set(1 + (gr.gain[0] - 1) * d, 1 + (gr.gain[1] - 1) * d, 1 + (gr.gain[2] - 1) * d);   // [gfx]
-    u.sat.value = gr.sat * (1 - n * 0.6); u.con.value = gr.con * (1 - n * 0.7);   // [gfx] (the S-curve would crush the night's shadows)
+    u.sat.value = gr.sat * (1 - n * 0.6); u.con.value = gr.con * (1 - n * 0.7);
+    { const dl = clamp(world.daylight ?? (1 - n), 0, 1), wx = 1 - Math.min(1, (world.rain || 0) * 1.2), ink = 1 - (G.insideK || 0) * 0.5; u.vib.value = (gr.vib || 0) * (0.35 + 0.65 * dl) * ink; u.bp.value = (gr.bp || 0) * dl * wx * ink; if (gr.nt) u.ntint.value.set(gr.nt[0], gr.nt[1], gr.nt[2]); }   // [gfx2] vibrance and the black point by day (fading out at night and in rain); the night tint   // [gfx] (the S-curve would crush the night's shadows)
   }
   if (!MOB) { renderer.shadowMap.autoUpdate = shadowEvery < 2; if (shadowEvery > 1) renderer.shadowMap.needsUpdate = frameN % shadowEvery === 0; }
   if (window.__hitBoxes && C.t - (window.__hitT || 0) > 0.5) { window.__hitT = C.t; window.__hitBoxes(); } if (window.__hitDbg) window.__hitDbg();
@@ -3906,7 +4007,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
   dtS = lerp(dtS, dt, 0.2);
-  if (G.state !== 'loading' && !MANUAL) {   // the game runs on real time (a slow frame takes up to 3 steps of at most 1/30 s); dtS only smooths the camera
+  if (G.state !== 'loading' && !MANUAL && !MP.lobbyFrame(dt)) {   // [mplobby] the 3D lobby draws itself instead   // the game runs on real time (a slow frame takes up to 3 steps of at most 1/30 s); dtS only smooths the camera
     const n = Math.min(2, Math.ceil(dt / (1 / 30) - 1e-6) || 1), h = dt / n;   // [fix100] at most 2 catch-up steps (a slow frame doesn't snowball)
     for (let i = 0; i < n; i++) step(h);
     render(); perf(dt);
@@ -4018,6 +4119,7 @@ MP.init({
   mapId: () => MAP_ID, mapDefault: () => MAP_ID, diffDefault: () => save.diff || 'medium',
   toast: (t, k) => toast(t, k === 'bad' ? 'bad' : k === 'good' ? 'good' : 'grey'), bigText, ask, setStage, endRun, toTitle,
   start: st => startMP(st), respawn: mpRespawn, hurtMe: mpHurt,
+  teleport: (x, z, yaw) => { P.s.place(x, z, yaw); G.camYaw = yaw; camInit = false; },   // [mplobby] random spawn: the camera cuts, no swoop
   reloadTo: id => { id = validMap(id); save.map = id; writeSave(); const q = new URLSearchParams(location.search); q.set('map', id); for (const k of ['setup', 'd', 'play', 'slot']) q.delete(k); location.search = q.toString(); },
   showLoading: () => $('fade').classList.add('on'),
   // the lobby's characters: 4 men and 4 women from "Set up your run", with their portraits and info cards

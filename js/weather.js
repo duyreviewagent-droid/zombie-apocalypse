@@ -236,7 +236,7 @@ const CFS = `
 // twinkling stars + the Milky Way between the clouds, and a moon halo. Premultiplied output: rgb is added over the sky.
 const SKY2_VS = `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY2_FS = `
-  uniform vec3 sunDir, zen, hor, sunCol, moonDir, boltDir, fogCol; uniform float night, cloud, time, rain, sunny, boltK; varying vec3 vDir;
+  uniform vec3 sunDir, zen, hor, sunCol, moonDir, boltDir, fogCol, airCol; uniform float night, cloud, time, rain, sunny, boltK, airK; varying vec3 vDir;   // [gfx2] airCol / airK: the blue air of a fine day
   float h2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
@@ -255,11 +255,12 @@ const SKY2_FS = `
     float side = clamp(dot(hx, sx) * 0.5 + 0.5, 0.0, 1.0);   // [gfx-i] >1 made pow(1-side) NaN: a dotted line up the sky                          // 1: the sun's side of the sky, 0: opposite
     vec4 acc = vec4(0.0);
     // ---- the clear sky: deep blue overhead, the white haze kept to the horizon
-    vec3 deep = zen * vec3(0.62, 0.86, 1.22) * (1.0 + sunny * 0.15);
-    over(acc, deep, clear * day * (1.0 - rain) * (1.0 - tw * 0.7) * smoothstep(0.04, 0.75, up) * (0.42 + sunny * 0.25));
+    vec3 deep = mix(zen * vec3(0.62, 0.86, 1.22) * (1.0 + sunny * 0.15), vec3(0.15, 0.33, 0.72) * (0.8 + 0.4 * lum(hor)), airK * 0.75);   // [gfx2] a real blue overhead on a fine day
+    over(acc, deep, min(0.9, mix(clear, 1.0, airK * 0.8) * day * (1.0 - rain) * (1.0 - tw * 0.55) * smoothstep(0.0, 0.45, up) * (0.42 + sunny * 0.25 + airK * 0.7)));   // [gfx2] (over an overcast base sky too: blue between sky2's clouds)
+    over(acc, airCol, airK * (1.0 - smoothstep(0.0, 0.32, up)) * 0.55);   // [gfx2] the horizon takes the colour of the air the town fades into (no beige band)
     // ---- twilight colours
     vec3 warm = sunCol * vec3(1.15, 0.72, 0.42);
-    over(acc, mix(vec3(0.12, 0.10, 0.26), vec3(0.30, 0.20, 0.42), side) * (0.6 + day * 0.6), tw * smoothstep(0.15, 0.9, up) * 0.45);   // violet zenith
+    over(acc, mix(vec3(0.10, 0.12, 0.30), vec3(0.30, 0.20, 0.42), side) * (0.6 + day * 0.6), tw * smoothstep(0.1, 0.8, up) * 0.62 * (1.0 - rain));   // violet zenith   // [gfx2] deeper: the blue-violet top over an orange horizon
     acc.rgb += warm * tw * exp(-up * 7.0) * pow(side, 3.0) * (0.85 + clear * 0.6);                                     // the glowing horizon under the sun
     acc.rgb += warm * tw * exp(-up * 2.2) * pow(side, 6.0) * 0.25;
     float belt = smoothstep(0.02, 0.07, up) * (1.0 - smoothstep(0.12, 0.3, up)) * pow(1.0 - side, 1.5);
@@ -298,7 +299,7 @@ const SKY2_FS = `
       q += (vec2(vn(q * 0.6), vn(q * 0.6 + 5.2)) - 0.5) * 1.1;
       #endif
       float n = fbm(q, OCT);
-      float cov = mix(0.585, 0.42, cloud) - rain * 0.1 + night * (1.0 - rain) * 0.07;
+      float cov = mix(0.585, 0.42, cloud) - rain * 0.1 + night * (1.0 - rain) * 0.07 + airK * 0.08;   // [gfx2] airK: a fine day opens blue gaps between the clouds
       cd = smoothstep(cov, cov + 0.1 + cloud * 0.16, n) * smoothstep(-0.01, 0.12, d.y);
       float thick = smoothstep(cov + 0.04, cov + 0.3, n);
       // light: is there more cloud a step toward the sun (in the layer's own plane)? then this bit is in shade
@@ -306,9 +307,9 @@ const SKY2_FS = `
       float n2 = fbm(q + normalize(toS + 1e-4) * 0.16, OCT - 1);
       float lit = clamp(0.62 + (n - n2) * 6.0, 0.0, 1.0) * (1.0 - thick * 0.45);
       float sunL = day * sunUp * (1.0 - rain * 0.7);
-      vec3 amb = mix(hor, zen, 0.45) * mix(0.9, 0.4, rain) * (0.7 + 0.25 * clear);
-      vec3 sunT = mix(vec3(1.0), sunCol, 0.55 + tw * 0.45) * (1.25 + sunny * 0.25);
-      cc = amb * (0.78 - thick * 0.4) + sunT * lit * sunL * (1.0 - thick * 0.35);
+      vec3 amb = mix(mix(hor, zen, 0.45), mix(airCol, zen, 0.3) * 0.95, airK * 0.6) * mix(0.9, 0.4, rain) * (0.7 + 0.25 * clear);   // [gfx2] cooler cloud shade (blue sky bounce), not beige
+      vec3 sunT = mix(vec3(1.0), sunCol, 0.55 + tw * 0.45 - airK * 0.3) * (1.25 + sunny * 0.25);   // [gfx2] whiter sunlit tops at midday
+      cc = amb * (0.74 - thick * 0.46) + sunT * lit * sunL * (1.0 - thick * 0.3) * (1.0 + airK * 0.25);   // [gfx2] whiter sunlit tops, greyer bellies: the cumulus reads round
       cc += sunCol * pow(s, 10.0) * (1.0 - thick) * 2.2 * sunL;                            // silver linings toward the sun
       cc += warm * tw * (1.0 - lit) * 0.7 * smoothstep(0.0, 0.25, 1.0 - up);              // sunset: the bellies glow pink-orange
       cc = mix(cc, cc * vec3(0.32, 0.34, 0.4), rain * thick);                              // rain: heavy, dark undersides
@@ -318,7 +319,7 @@ const SKY2_FS = `
       cc += vec3(0.75, 0.8, 1.0) * boltK * (0.25 + 2.2 * pow(max(dot(d, boltDir), 0.0), 5.0)) * (0.35 + thick);
       // far off they melt into the horizon haze (the fog colour where the town meets the sky)
       float far = 1.0 - smoothstep(0.0, 0.22, up);
-      cc = mix(cc, mix(hor, fogCol, 0.5), far * 0.75);
+      cc = mix(cc, mix(mix(hor, airCol, airK), fogCol, 0.5), far * 0.75);   // [gfx2]
       cd *= 1.0 - smoothstep(0.035, 0.0, mang) * 0.55 * (1.0 - thick);                     // thin cloud lets the moon through
     }
     acc.rgb += (stars + moonGlow) * (1.0 - cd) * (1.0 - acc.a * 0.5);
@@ -352,6 +353,7 @@ const ATMO_FS = `
   #include <packing>
   uniform sampler2D tDiffuse, tDepth, tRays; uniform mat4 projInv, camWorld; uniform vec2 rTexel;
   uniform vec3 camPos, sunDir, sunCol, fogCol, horCol, mistCol; uniform float fogD, rayK, mistK, mistH, gY, glowK, wetK2, lowSun;
+  uniform mat4 viewProj; uniform float refK, cN, cF;   // [gfx2] the screen-space reflections on wet ground
   varying vec2 vUv;
   void main(){
     vec4 c = texture2D(tDiffuse, vUv);
@@ -359,6 +361,7 @@ const ATMO_FS = `
     vec4 vp = projInv * vec4(vUv * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0); vp /= vp.w;
     vec3 wp = (camWorld * vec4(vp.xyz, 1.0)).xyz, rd = wp - camPos;
     float dist = length(rd); vec3 dir = rd / max(dist, 1e-4);
+    vec3 gN = cross(dFdx(wp), dFdy(wp)); float flatK = smoothstep(0.94, 0.985, abs(gN.y) / max(length(gN), 1e-6));   // [gfx2] is this pixel level ground? (the normal from the depth; outside any branch)
     if (dz < 0.99999) {
       float s = max(dot(dir, sunDir), 0.0);
       // the fog the materials already mixed in (FogExp2) gets the colour of the sky behind it
@@ -374,7 +377,32 @@ const ATMO_FS = `
       // rain: wet ground catches the sky at grazing angles (fades out near you and far off)
       float g = step(wp.y, gY + 0.25) * smoothstep(2.0, 6.0, dist) * (1.0 - smoothstep(40.0, 80.0, dist));
       float fr = pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0);
-      c.rgb += hc * fr * g * wetK2 * 0.3;
+      c.rgb += hc * fr * g * wetK2 * 0.3 * (1.0 - min(refK, 1.0) * 0.7);   // [gfx2] (the reflections below carry most of it now)
+      // [gfx2] reflections: wet streets (rain; a damp sheen on the town's tarmac at night) mirror the lamps, the lit
+      // windows, the cars and the sky. The mirrored ray is marched through the depth buffer in growing steps; a hit
+      // takes the scene's colour there, smeared a little down the screen (the long glints of a wet road), a miss the sky.
+      float rk = refK * g * flatK * smoothstep(3.0, 8.0, dist);   // (not right at your feet: too close for the trick to hold)
+      if (rk > 0.003) {
+        vec3 rr = vec3(dir.x, -dir.y, dir.z);
+        float jt = 0.25 + 0.5 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // (interleaved-gradient noise: an even, fine dither)
+        float stp = 0.2 + dist * 0.035; vec3 p = wp + rr * stp * jt; vec3 rc = hc * 0.4; float ha = 0.0;
+        for (int i = 0; i < SSR_N; i++) {
+          p += rr * stp; stp *= 1.2;
+          vec4 cp = viewProj * vec4(p, 1.0); if (cp.w <= 0.0) break;
+          vec3 nd = cp.xyz / cp.w; vec2 su = nd.xy * 0.5 + 0.5;
+          if (su.x < 0.0 || su.x > 1.0 || su.y < 0.0 || su.y > 1.0) break;
+          float sd = texture2D(tDepth, su).x; if (sd >= 0.99999) continue;
+          float vz = perspectiveDepthToViewZ(nd.z * 0.5 + 0.5, cN, cF), sz = perspectiveDepthToViewZ(sd, cN, cF);
+          if (vz < sz && sz - vz < stp * 1.6 + 0.35) {
+            vec2 e = smoothstep(0.0, 0.1, su) * (1.0 - smoothstep(0.9, 1.0, su)); vec2 dv = vec2(0.0, rTexel.y * 3.0);
+            vec3 t0 = min(texture2D(tDiffuse, su).rgb, vec3(5.0)), t1 = min(texture2D(tDiffuse, su - dv).rgb, vec3(5.0)), t2 = min(texture2D(tDiffuse, su - dv * 2.0).rgb, vec3(5.0));
+            ha = e.x * e.y * (1.0 - smoothstep(0.5, 1.0, float(i) / float(SSR_N)));
+            rc = mix(rc, t0 * 0.5 + t1 * 0.3 + t2 * 0.2, ha); break;
+          }
+        }
+        float fr2 = min(0.55, 0.04 + 0.96 * pow(1.0 - clamp(-dir.y, 0.0, 1.0), 5.0));
+        c.rgb = c.rgb * (1.0 - 0.3 * rk) + rc * fr2 * rk * 0.75;   // (wet tarmac goes darker, the mirror image sits in it)
+      }
     }
     vec2 rt = rTexel;   // (a small blur over the quarter-size shafts)
     float ry = texture2D(tRays, vUv + rt).r + texture2D(tRays, vUv - rt).r + texture2D(tRays, vUv + vec2(rt.x, -rt.y)).r + texture2D(tRays, vUv + vec2(-rt.x, rt.y)).r;
@@ -387,9 +415,9 @@ class AtmoPass extends ShaderPass {
     super({
       uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tRays: { value: null }, projInv: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() },
         camPos: { value: new THREE.Vector3() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, fogCol: { value: new THREE.Color() }, horCol: { value: new THREE.Color() }, mistCol: { value: new THREE.Color() },
-        fogD: { value: 0 }, rayK: { value: 0 }, rTexel: { value: new THREE.Vector2() }, mistK: { value: 0 }, mistH: { value: 2.5 }, gY: { value: 0 }, glowK: { value: 0 }, wetK2: { value: 0 }, lowSun: { value: 0 } },
+        fogD: { value: 0 }, rayK: { value: 0 }, rTexel: { value: new THREE.Vector2() }, viewProj: { value: new THREE.Matrix4() }, refK: { value: 0 }, cN: { value: 0.05 }, cF: { value: 1500 },   /* [gfx2] */ mistK: { value: 0 }, mistH: { value: 2.5 }, gY: { value: 0 }, glowK: { value: 0 }, wetK2: { value: 0 }, lowSun: { value: 0 } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: ATMO_FS,
+      fragmentShader: ATMO_FS, defines: { SSR_N: 14 },   // [gfx2]
     });
     this.material.depthTest = this.material.depthWrite = false;
     this.rmat = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: null }, tCol: { value: null }, sunUV: { value: new THREE.Vector2() }, aspect: { value: 1 } }, depthTest: false, depthWrite: false,
@@ -553,6 +581,7 @@ export function makeRain(scene, N = 9000) {
   const sky2U = {
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, zen: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, moonDir: { value: new THREE.Vector3(0, 1, 0) },
     night: { value: 0 }, cloud: { value: 0.6 }, time: { value: 0 }, rain: { value: 0 }, sunny: { value: 0 }, boltK: { value: 0 }, boltDir: { value: new THREE.Vector3(0, 1, 0) }, fogCol: { value: new THREE.Color() },
+    airCol: { value: new THREE.Color() }, airK: { value: 0 },   // [gfx2]
   };
   const sky2 = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
     uniforms: sky2U, vertexShader: SKY2_VS, fragmentShader: SKY2_FS, side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: true, fog: false,
@@ -560,7 +589,8 @@ export function makeRain(scene, N = 9000) {
     defines: { OCT: LOW > 1 ? 3 : LOW ? 4 : 5, WARP: LOW ? 0 : 1, STARRES: LOW ? '130.0' : '160.0' },
   }));
   sky2.renderOrder = -9; sky2.frustumCulled = false; sky2.name = 'sky2'; scene.add(sky2);
-  let baseDome = null, atmo = null, atmoComp = null, fogMine = null;
+  let baseDome = null, atmo = null, atmoComp = null, fogMine = null, airK = 0;   // [gfx2] airK
+  const airCol = new THREE.Color();   // [gfx2]
   const fogHor = new THREE.Color(), sunScr = new THREE.Vector3(), camFwd = new THREE.Vector3();
   const findDome = () => { baseDome = null; for (const o of scene.children) if (o !== sky2 && o.material && o.material.uniforms && o.material.uniforms.zen && o.material.uniforms.sunDir) { baseDome = o; break; } };
   const amb = ambientLife(scene, LOW);   // [fix100] birds, butterflies, fireflies, dust devils, blowing newspaper
@@ -678,9 +708,13 @@ export function makeRain(scene, N = 9000) {
         sky2U.night.value = b.night.value; sky2U.cloud.value = b.cloud.value; sky2U.time.value = t % 7200; sky2U.rain.value = k; sky2U.sunny.value = Math.min(1, (W && W.sunny) || 0) * (1 - k);
         sky2U.boltK.value = bolt.visible ? boltMat.opacity : 0;
         sky2.position.copy(camO ? camO.position : cam);
+        { const sd0 = b.sunDir.value, up0 = smooth(0.02, 0.3, sd0.y), hl = b.hor.value.r * 0.3 + b.hor.value.g * 0.59 + b.hor.value.b * 0.11;   // [gfx2] the blue air of a fine day:
+          airK = (1 - b.night.value) * up0 * (1 - Math.min(1, k * 1.5)) * (1 - sk) * (1 - b.cloud.value * 0.45) * (W && W.presetName === 'desert' ? 0.55 : W && W.presetName === 'jungle' ? 0.5 : 0.85);   // [gfx2] (the jungle keeps its humid haze)   // [gfx2] distance goes blue-grey, not beige (less in the desert's dust)
+          airCol.setRGB(0.62, 0.74, 0.9).multiplyScalar(hl / 0.716 * 1.02); airCol.lerpColors(b.hor.value, airCol, Math.min(1, airK));   // [gfx2] same brightness as the horizon, bluer
+          sky2U.airCol.value.copy(airCol); sky2U.airK.value = airK; }   // [gfx2]
         if (scene.fog && !R.noSky2 && !(fogMine && scene.fog.color.equals(fogMine))) {   // (only when world.setTime re-based it this frame: never compounds)
           const sd = b.sunDir.value, tw = (1 - smooth(0.05, 0.32, sd.y)) * smooth(-0.22, -0.03, sd.y);
-          fogHor.copy(b.hor.value).lerp(b.sunCol.value, tw * 0.25);
+          fogHor.copy(airCol).lerp(b.sunCol.value, tw * 0.25);   // [gfx2] airCol (the horizon, bluer by day)
           scene.fog.color.lerp(fogHor, (0.3 + tw * 0.25) * (1 - b.night.value * 0.4) * (1 - sk) * (1 - Math.min(1, k * 1.5)));   // (rain: the fog stays rain-grey)
         }
         sky2U.fogCol.value.copy(scene.fog ? scene.fog.color : b.hor.value);
@@ -703,7 +737,7 @@ export function makeRain(scene, N = 9000) {
           const U = atmo.uniforms, b = baseDome.material.uniforms, sd = b.sunDir.value, nt = b.night.value, cl = b.cloud.value;
           const sunUp = smooth(-0.06, 0.06, sd.y), glow = (1 - nt) * sunUp * (1 - cl * 0.45) * (1 - Math.min(1, k * 1.6)) * (1 - sk);   // (rain: the sun is gone behind the deck)
           U.projInv.value.copy(camO.projectionMatrixInverse); U.camWorld.value.copy(camO.matrixWorld); U.camPos.value.setFromMatrixPosition(camO.matrixWorld);
-          U.sunDir.value.copy(sd); U.sunCol.value.copy(b.sunCol.value); U.horCol.value.copy(b.hor.value);
+          U.sunDir.value.copy(sd); U.sunCol.value.copy(b.sunCol.value); U.horCol.value.copy(airCol);   // [gfx2] airCol
           U.fogCol.value.copy(scene.fog ? scene.fog.color : b.hor.value); U.fogD.value = scene.fog ? scene.fog.density : 0;
           U.glowK.value = glow; U.lowSun.value = 1 - smooth(0, 0.55, sd.y);
           // ground mist: thick at dawn, some at night, in rain; a wisp by day; none indoors or in the desert's dry air
@@ -714,6 +748,9 @@ export function makeRain(scene, N = 9000) {
           U.mistCol.value.copy(U.fogCol.value).lerp(b.hor.value, 0.3).multiplyScalar((1 + (1 - nt) * 0.08) * (1 - k * 0.4));
           try { U.gY.value = W && W.groundY ? W.groundY(U.camPos.value.x, U.camPos.value.z) || 0 : 0; } catch (e) { U.gY.value = 0; }
           U.wetK2.value = k * (1 - insideK);
+          { const pn = W && W.presetName, damp = pn === 'desert' ? 0 : pn === 'jungle' ? 0.25 : 0.5;   // [gfx2] reflections: soaked in rain, a damp sheen at night
+            U.refK.value = Math.min(1, k * 1.6 + nt * damp) * (1 - insideK); U.cN.value = camO.near; U.cF.value = camO.far;
+            U.viewProj.value.copy(camO.matrixWorld).invert().premultiply(camO.projectionMatrix); }   // [gfx2]
           // the light shafts: only when you're looking toward a sun that's up
           camO.getWorldDirection(camFwd);
           const facing = smooth(0.0, 0.35, camFwd.dot(sd));
@@ -735,7 +772,8 @@ export function makeRain(scene, N = 9000) {
           scene.fog.density = fogBase * (1 + 3 * sk) + 0.02 * sk;   // x4, plus enough dust that you really can't see far
           scene.fog.color.lerp(tc.copy(sandCol).multiplyScalar(lit), sk * 0.85);
           fogSet = scene.fog.density;
-        } else { scene.fog.density = fogBase; fogSet = -1; }
+        } else if (!LOW && airK > 0.01) { scene.fog.density = fogBase * (1 - 0.25 * airK); fogSet = scene.fog.density; }   // [gfx2] clearer air on a fine day (Mac / desktop only: on phones the fog sets the draw distance)
+        else { scene.fog.density = fogBase; fogSet = -1; }
       }
       if (scene.fog) (fogMine || (fogMine = new THREE.Color())).copy(scene.fog.color);   // [gfx] (what we left it at: see the fog sync above)
       sand.visible = sk > 0.01;

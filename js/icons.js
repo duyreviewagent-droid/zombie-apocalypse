@@ -28,6 +28,13 @@ const P = {
   bat: '<path d="M4 20.5l1.5 1.5"/><path d="M5 21L17 9c1.6-1.6 3-3.6 3.5-4.6.3-.6-.3-1.2-.9-.9-1 .5-3 1.9-4.6 3.5L3 19"/>',
   crowbar: '<path d="M4.5 21.5L17.2 5.2"/><path d="M17.2 5.2c.8-1.6 2.6-2.5 4.2-1.7M3.5 20l2.5-.5"/>',
   machete: '<path d="M3.5 20.5l3.3-3.3"/><path d="M6.8 17.2L19.5 4.5c1.3 2.4.4 5.6-3 8.7l-6.2 5.4z"/>',
+  katana: '<path d="M3 21l3.2-3.2"/><path d="M5 17.2l1.8 1.8"/><path d="M6.6 17.4C11 13.6 16.4 8.6 21 3c-1.4 3.2-6.4 9.6-13.2 15.6"/>',   // [armor]
+  longsword: '<path d="M3.2 20.8l2.6-2.6"/><circle cx="2.9" cy="21.1" r=".9"/><path d="M4 15.4l4.6 4.6"/><path d="M6.3 17.7L19.5 4.5 21 3l-1.5 1.5L20.1 6.2 8.3 19.7"/>',
+  sabre: '<path d="M5.2 18.8C9.6 15 14.6 10 20.5 3.5c-1.2 3.6-6.4 10-12.8 15.6"/><path d="M5.2 18.8l-1.7 1.7M7.7 19.1c-1.2 2-3.4 2.4-4.6 1.3-.8-.8-.4-2.4 1.3-3.6"/>',
+  vest: '<path d="M8 3l-4 3.2V20h6.5l1.5-1.5 1.5 1.5H20V6.2L16 3l-1.6 3.4L12 7.6 9.6 6.4z"/><path d="M12 7.6v10.9M4 12h5M15 12h5"/>',
+  helmet: '<path d="M3.5 16.5a8.5 8.5 0 0 1 17 0v2H11l-1.5-3.5H3.5z"/><path d="M20.5 13.5h-7.2a2.2 2.2 0 0 0 0 4.4h7.2"/>',
+  pads: '<path d="M9 2.5v6M15 2.5v6"/><path d="M7.5 8.5h9l-.7 7h-7.6z"/><path d="M9 15.5V21.5M15 15.5V21.5M7.8 11.5h8.4"/>',
+  armor: '<path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M12 6.5v11M8 10.5h8"/>',
   axe: '<path d="M4.5 21.5L15.5 9"/><path d="M12.5 4.2l7.3 7.3-2 2c-3.3-.9-5.6-3.2-6.6-6.5z"/>',
   pistol: '<path d="M2.5 8h16v4.2h-6.2l-1 2.3H9.2l-1 4.5H4.4l1.2-6.8H2.5z"/><path d="M10 12.2v1.6"/>',
   shotgun: '<path d="M1.5 10h16.5l4-1.2v3.2H10.5l-2.2 4.5H5l1.4-4.5H1.5z"/><path d="M12 12v2.2h4"/>',
@@ -83,4 +90,5 @@ export const ITEM_ICON = {
   battery: 'battery', bottle: 'bottle', molotov: 'flame', keys: 'keys', gascan: 'gas',
   knife: 'knife', bat: 'bat', zlux: 'coin', flashlight: 'torch', lantern: 'lantern', dates: 'apple', bread: 'bread',
   keycardRed: 'card', keycardBlue: 'card', keycardGreen: 'card', keycardGold: 'card', sewerKey: 'keys', crowbar: 'crowbar', machete: 'machete', axe: 'axe', pistol: 'pistol', shotgun: 'shotgun', sniper: 'rifle', fists: 'fist',
+  katana: 'katana', longsword: 'longsword', sabre: 'sabre', vestPadded: 'vest', vestStab: 'vest', armorRiot: 'armor', plateCarrier: 'armor', helmetMoto: 'helmet', helmetRiot: 'helmet', pads: 'pads',   // [armor]
 };

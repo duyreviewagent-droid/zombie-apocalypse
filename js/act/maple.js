@@ -1779,6 +1779,120 @@ export default function setup(A) {
     reset(I) { I.rec.stage = 0; I.state.busy = false; if (I.rec.castle) I.rec.castle.visible = false; },
   });
 
+  // ================================================================ [push] THE AIM GLOW: whatever E would use glows softly, like items.js
+  // Most of these things are merged into the town's geometry (nothing to light up), so each spot gets a stand-in handle:
+  // core.js "glows" it by swapping an emissive copy into one invisible proxy mesh, and while it does, ONE soft warm shell
+  // (a box / cylinder, up to 3 pieces, shared by every spot — no new lights, no per-spot meshes) is fitted round the thing.
+  // The shapes are worked out once per spot (from its record, its collision box), then cached. Things that are real
+  // moving meshes (the swings, the seesaw; the mowers and boards already had theirs) glow on their own meshes.
+  const GLOW = { mat: null, base: null, proxy: null, shells: [], I: null, W: null, geo: null };   // [push]
+  const gB = (x, y, z, sx, sy, sz, ry = 0) => ({ k: 'box', x, y, z, sx, sy, sz, ry });   // [push]
+  const gC = (x, y, z, r, h) => ({ k: 'cyl', x, y, z, sx: r * 2, sy: h, sz: r * 2, ry: 0 });   // [push]
+  const gQ = (q, y0 = q.y0 || 0, y1 = q.y1, pad = 0.05) => gB(q.x, (y0 + y1) / 2, q.z, q.hx * 2 + pad, y1 - y0 + pad, q.hz * 2 + pad, q.yaw || 0);   // [push] a collision box
+  const nearBox = (x, z, r, ok) => { let best = null, bd = r; for (const q of (A.world && A.world.boxes) || []) { const d = Math.hypot(q.x - x, q.z - z); if (d < bd && ok(q)) { bd = d; best = q; } } return best; };   // [push] (once per spot, then cached)
+  function glowParts(I) {   // [push] → [{k, x, y, z, sx, sy, sz, ry}] in world space, or null
+    const r = I.rec, id = I.def.id, H = r.H, f0 = I.floorY || 0;
+    switch (id) {
+      case 'maple.hoop': { const h = r.h; if (!h || !h.H) return null; return [gB(h.board.x, 3.3, h.board.z, 0.08, 0.85, 1.2, h.H.yaw), gC(h.rim.x, 3.0, h.rim.z, 0.27, 0.06)]; }
+      case 'maple.slide': { const s = R.slide; if (!s) return null; const z0 = s.z + 4.45;   // (the park's local z 0 → world; the ladder and platform, then the chute)
+        return [gB(s.x, 0.99, z0 - 3.38, 1.34, 2.0, 2.0), gB(s.x, 0.52, z0 - 0.95, 0.66, 1.06, 2.95)]; }
+      case 'maple.grill': { const g = r.g; return g ? [gB(g.x, 0.5, g.z, 0.68, 1.02, 0.68, g.yaw || 0)] : null; }
+      case 'maple.garage': { const q = nearBox(I.x, I.z, 0.4, q => (q.y0 || 0) < 0.1 && q.y1 > 1.9 && Math.min(q.hx, q.hz) < 0.12); return q ? [gQ(q, 0, q.y1, 0.12)] : null; }
+      case 'maple.hose': { const q = nearBox(I.x, I.z, 0.3, q => q.y1 < 1.1 && (q.y0 || 0) < 0.1); return q ? [gQ(q)] : [gB(I.x, 0.48, I.z, 0.45, 0.96, 0.62)]; }
+      case 'maple.mail': { const M = r.M; return M ? [gB(M.x, 1.1, M.z, 0.34, 0.34, 0.56, M.yaw || 0)] : null; }
+      case 'maple.piano': { const q = nearBox(I.x, I.z, 0.9, q => q.y1 > 1.1 && q.y1 < 1.4 && Math.max(q.hx, q.hz) > 0.6); return q ? [gQ(q)] : null; }
+      case 'maple.tramp': { const T = r.T; return T ? [{ ...gC(T.x, (T.top || 0.96) + 0.02, T.z, (T.R || 1.55) + 0.18, 0.16), soft: 1 }] : null; }
+      case 'maple.meter': { if (!H) return null; const [x, z] = HL(H, 6.16, 0.6); return [gB(x, 1.44, z, 0.18, 0.46, 0.34, H.yaw)]; }
+      case 'maple.tap': { if (!H) return null; const [x, z] = HL(H, -6.24, 0.3); return [gB(x, 0.6, z, 0.18, 0.2, 0.18, H.yaw)]; }
+      case 'maple.porch': { if (!H || !r.glass) return null; return [gB(r.glass.x, 1.94, r.glass.z, 0.22, 0.36, 0.22, H.yaw)]; }
+      case 'maple.pot': { const q = r.b && r.b.boxes && r.b.boxes[0]; const b = q && (q.b || q); return b ? [gC(b.x, ((b.y0 || 0) + b.y1) / 2, b.z, b.hx + 0.04, b.y1 - (b.y0 || 0) + 0.05)] : null; }
+      case 'maple.sign': { const q = r.b && r.b.boxes && r.b.boxes[0]; const b = q && (q.b || q); return b ? [gB(b.x, (0.42 + b.y1) / 2, b.z, b.hx * 2 + 0.08, b.y1 - 0.42 + 0.06, 0.12, b.yaw || 0)] : null; }
+      case 'maple.crate': { const q = r.b && r.b.boxes && r.b.boxes[0]; const b = q && (q.b || q); return b ? [gQ(b)] : null; }
+      case 'maple.line': { const b = r.box; return b ? [gB((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, b[3] - b[0] + 0.1, b[4] - b[1] + 0.1, b[5] - b[2] + 0.1)] : null; }
+      case 'maple.bench': { const q = nearBox(I.x, I.z, 1.0, q => q.y1 > 0.8 && q.y1 < 1.0 && (q.y0 || 0) < 0.1); return q ? [gQ(q)] : null; }
+      case 'maple.peg': { const g = r.g; if (!g || !g.RL) return null; const [x, z] = g.RL(2.7, -0.6); return [gB(x, 1.45, z, 0.08, 0.98, 1.68, g.yaw)]; }
+      case 'maple.store': {
+        const k = r.k, q = (k === 'ice' || k === 'news') ? nearBox(I.x, I.z, 0.9, q => q.y1 > 0.5 && q.y1 < 1.5 && (q.y0 || 0) < 0.1 && Math.max(q.hx, q.hz) < 1.2) : null;
+        if (q) return [gQ(q)];
+        if (k === 'grill') return [gB(I.x, 1.0, I.z, 0.62, 0.14, 0.86)];
+        if (k === 'till') return [gB(I.x, 1.14, I.z, 0.44, 0.34, 0.4)];
+        if (k === 'lotto') return [gB(I.x, 1.1, I.z, 0.42, 0.32, 0.26)];
+        return [gB(I.x, 0.5, I.z + (k === 'news' ? 0.25 : 0.4), k === 'news' ? 0.5 : 1.1, 1.0, k === 'news' ? 0.45 : 0.75)];
+      }
+      case 'maple.gas': {
+        if (r.k === 'pump' && r.pump) { const sd = Math.sign(I.z - r.pump[1]) || 1; return [gB(r.pump[0], 1.28, r.pump[1] + sd * 0.47, 0.52, 0.62, 0.1)]; }
+        const q = nearBox(I.x, I.z, 0.9, q => q.y1 > 0.5 && q.y1 < 2.2 && (q.y0 || 0) < 0.1 && Math.max(q.hx, q.hz) < 1.3); return q ? [gQ(q)] : [gB(I.x, 0.5, I.z, 1.0, 1.0, 0.7)];
+      }
+      case 'maple.xwalk': return [gB(I.x, 1.08, I.z, 0.14, 0.22, 0.14, I.yaw)];
+      case 'maple.pmeter': return [gB(I.x, 1.36, I.z + 0.1, 0.27, 0.42, 0.23)];
+      case 'maple.hydrant': return [gC(r.hx ?? I.x, 0.44, r.hz ?? I.z, 0.22, 0.9)];
+      case 'maple.manhole': return [gC(I.x, 0.035, I.z, 0.42, 0.06)];
+      case 'maple.drain': { const main = Math.abs(Math.abs(I.z) - 3.9) < 0.05; return [gB(main ? I.x : Math.sign(I.x) * 3.92, 0.05, main ? Math.sign(I.z) * 3.92 : I.z, 1.0, 0.09, 0.5, main ? 0 : Math.PI / 2)]; }
+      case 'maple.bus': { const B = A.world && A.world.busStop; return [gB(I.x, 2.5, I.z, 0.52, 0.52, 0.08, B ? B.yaw + Math.PI / 2 : 0), gC(I.x, 1.15, I.z, 0.06, 2.1)]; }
+      case 'maple.copradio': { const C = r.C; if (!C) return null; const hx = (C.pf && C.pf.hx) || 0.9, lx = Math.cos(C.yaw), lz = -Math.sin(C.yaw); return [gB(C.x + lx * (hx - 0.05), 1.18, C.z + lz * (hx - 0.05), 0.14, 0.42, 1.1, C.yaw)]; }
+      case 'maple.searchlight': return [gB(I.x, f0 + 1.7, I.z, 0.62, 0.55, 0.62, r.aim || 0)];
+      case 'maple.sand': return [{ ...gB(-26, 0.14, -22, 3.3, 0.32, 3.3), soft: 1 }];
+    }
+    return null;
+  }
+  const MOVING = { 'maple.hoop': 0, 'maple.copradio': 1 };   // [push] (re-fitted every time: the cruiser can be driven off)
+  function glowInit() {   // [push]
+    if (!GLOW.mat) {
+      GLOW.base = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      GLOW.proxy = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), GLOW.base); GLOW.proxy.visible = false;   // (never drawn: core.js swaps its material while I'm the one)
+      GLOW.mat = new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xfff2d8, emissiveIntensity: 0.22, transparent: true, opacity: 0.16, depthWrite: false, roughness: 1 });   // (the same soft glow as items.js: one shader)
+      GLOW.soft = GLOW.mat.clone(); GLOW.soft.opacity = 0.09;   // (big flat things: a lighter veil)
+      GLOW.geo = { box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 20) };
+    }
+  }
+  function glowShell(k) {   // [push]
+    let m = GLOW.shells[k];
+    if (!m) { m = new THREE.Mesh(GLOW.geo.box, GLOW.mat); m.name = 'mapleGlow'; m.renderOrder = 5; m.castShadow = m.receiveShadow = false; m.frustumCulled = false; m.visible = false; GLOW.shells[k] = m; }
+    if (m.parent !== A.scene) A.scene.add(m);   // (a rebuilt scene)
+    return m;
+  }
+  function glowFit(I) {   // [push] place the shared shells round I (true when there's something to show)
+    glowInit();
+    let parts = I.zaGlowParts;
+    if (parts === undefined || MOVING[I.def.id]) { try { parts = glowParts(I); } catch (e) { parts = null; } I.zaGlowParts = parts; }
+    if (!parts || !parts.length) return false;
+    for (let k = 0; k < 3; k++) {
+      const p = parts[k];
+      if (!p) { if (GLOW.shells[k]) GLOW.shells[k].visible = false; continue; }
+      const m = glowShell(k);
+      m.geometry = GLOW.geo[p.k] || GLOW.geo.box; m.material = p.soft ? GLOW.soft : GLOW.mat; m.position.set(p.x, p.y, p.z); m.rotation.set(0, p.ry || 0, 0); m.scale.set(Math.max(0.02, p.sx), Math.max(0.02, p.sy), Math.max(0.02, p.sz)); m.userData.on = true;
+    }
+    GLOW.n = Math.min(3, parts.length); GLOW.I = I; return true;
+  }
+  function glowHandle(I) {   // [push] what core.js glows for this spot
+    return { traverse(fn) { if (glowFit(I)) fn(GLOW.proxy); } };
+  }
+  function glowBind() {   // [push] once per map build: every Maple spot without its own mesh gets a handle
+    const W = A.world; if (!W || GLOW.W === W) return;
+    const L = A.find.spots().filter(I => I.def && typeof I.def.id === 'string' && I.def.id.startsWith('maple.')); if (!L.length) return;
+    GLOW.W = W; for (const m of GLOW.shells) m.visible = false;
+    // the shell's shader built now, while the map loads (one tiny draw under the ground), not on the first aim
+    glowInit(); const m0 = glowShell(0); m0.geometry = GLOW.geo.box; m0.position.set(0, -40, 0); m0.scale.setScalar(0.01); GLOW.warm = 2;
+    for (const I of L) {
+      I.zaGlowParts = undefined;
+      if (I.obj) continue;
+      const own = I.def.id === 'maple.swing' ? I.rec.sw && I.rec.sw.obj : I.def.id === 'maple.seesaw' ? R.seesaw && R.seesaw.obj : null;
+      I.obj = own || glowHandle(I);
+    }
+  }
+  A.tick(() => {   // [push] bind, and show the shells only while core.js says this is the one
+    try {
+      if (A.map !== 'maple' || !A.world) { for (const m of GLOW.shells) m.visible = false; return true; }
+      glowBind();
+      if (!GLOW.proxy) return true;
+      const on = GLOW.proxy.material !== GLOW.base && A.G && A.G.state === 'play';
+      if (GLOW.warm > 0 && !on) { GLOW.warm--; GLOW.shells[0].visible = true; return true; }
+      for (let k = 0; k < GLOW.shells.length; k++) { const m = GLOW.shells[k]; m.visible = on && k < GLOW.n; }
+      if (on) { const w = Math.sin(performance.now() / 300); GLOW.mat.opacity = 0.15 + w * 0.03; GLOW.soft.opacity = 0.085 + w * 0.02; }
+    } catch (e) { console.error('[act] maple glow', e); }
+    return true;
+  });
+
   // ================================================================ every frame: the ball, the swings, the seesaw, the grills, doors, mowers, hoses, mail, boards
   let runId = null;
   A.tick(dt => {

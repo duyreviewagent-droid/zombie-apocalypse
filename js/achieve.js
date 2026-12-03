@@ -15,7 +15,7 @@ export const TIERS = {
 const HARD_UP = new Set(['hard', 'extreme', 'apocalypse', 'zombiex']);
 const DLEVEL = { easy: 1, medium: 2, hard: 3, extreme: 4, apocalypse: 5, zombiex: 6 };
 const D_NAME = { easy: 'Easy', medium: 'Medium', hard: 'Hard', extreme: 'Extreme', apocalypse: 'Apocalypse', zombiex: 'ZombieX' };
-const MELEE = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe'], GUNS = new Set(['pistol', 'shotgun', 'sniper', 'rpg']);   // [fix100] +rpg
+const MELEE6 = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe'], MELEE = [...MELEE6, 'katana', 'longsword', 'sabre'], GUNS = new Set(['pistol', 'shotgun', 'sniper', 'rpg']);   // [fix100] +rpg
 const MAP_IDS = ['maple', 'desert', 'prison', 'jungle', 'stadium'];
 
 // the 37. goal: a counted one (progress bar); secret: '???' until unlocked
@@ -161,7 +161,8 @@ function onKill(d) {
   if (MELEE.includes(w)) {
     unlock('firstBlood'); bump('meleeK');
     if (w === 'fists') bump('fistK');
-    if (!A.p.meleeW[w]) { A.p.meleeW[w] = 1; write(false); if (Object.keys(A.p.meleeW).length >= 6) unlock('armory'); }
+    if (MELEE6.includes(w) && !A.p.meleeW[w]) {   // [armor] (the secret swords count as melee kills, not towards the 6)
+      A.p.meleeW[w] = 1; write(false); if (Object.keys(A.p.meleeW).length >= 6) unlock('armory'); }
     if (v && (v.bossT || v.giant)) unlock('giantSlayer');
   } else if (GUNS.has(w)) {
     unlock('triggerHappy'); bump('gunK');
@@ -281,11 +282,11 @@ function ensureScreen() {
 }
 function render() {
   const s = ensureScreen(), n = count();
-  s.querySelector('.zach-total').innerHTML = `<b>${n}<span> / ${LIST.length}</span></b><div class="zach-bar"><i style="width:${(n / LIST.length * 100).toFixed(1)}%"></i></div>`;
+  s.querySelector('.zach-total').innerHTML = `<b>${n}<span> / ${LIST.length}</span></b><div class="zach-bar"><i style="width:${(n / LIST.length * 100).toFixed(1)}%"></i></div><small class="zach-pct">${Math.round(n / LIST.length * 100)}% complete</small>`;   // [push] % line
   const mapName = id => (X.mapName ? X.mapName(id) : id) || '';
   s.querySelector('.zach-body').innerHTML = Object.entries(TIERS).map(([t, T]) => {
     const L = LIST.filter(a => a.t === t), got = L.filter(a => A.u[a.id]).length;
-    return `<section style="--tc:${T.col}"><h3>${badge(t === 'range' ? 'arrow' : T.ic, T.col, 'zach-hb')}<span>${T.name}</span><em>${got} / ${L.length}</em>${t === 'range' ? '<small>arrow on Easy / Medium · gun on Hard and up</small>' : ''}</h3><div class="zach-grid">${L.map(a => {
+    return `<section style="--tc:${T.col}"><h3>${badge(t === 'range' ? 'arrow' : T.ic, T.col, 'zach-hb')}<span>${T.name}</span><em>${got} / ${L.length}</em><i class="zach-tp"><i style="width:${(got / L.length * 100).toFixed(1)}%"></i></i>${t === 'range' ? '<small>arrow on Easy / Medium · gun on Hard and up</small>' : ''}</h3><div class="zach-grid">${L.map(a => {
       const u = A.u[a.id], hide = a.secret && !u, p = progress(a);
       const meta = u ? `${new Date(u.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} · ${D_NAME[u.diff] || esc(u.diff)}${u.map ? ' · ' + esc(mapName(u.map)) : ''}` : '';
       const bar = !u && p != null && !hide ? `<div class="zach-pb"><i style="width:${(p / a.goal * 100).toFixed(1)}%"></i></div><div class="zach-pn">${p.toLocaleString()} / ${a.goal.toLocaleString()}${a.unit ? ' ' + a.unit : ''}</div>` : '';
@@ -380,6 +381,13 @@ function injectCSS() {
 .zach-rgot .zach-te { flex-basis: 100%; text-align: center; color: #e3a83c; }
 .zach-rgot span { --tc: #c62a1e; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid color-mix(in srgb, var(--tc) 55%, transparent); background: color-mix(in srgb, var(--tc) 14%, #0e0c0b); border-radius: 2px; font-size: 13px; letter-spacing: .05em; color: #ece6d8; }
 .zach-rgot .badge { width: 26px; height: 26px; flex: none; }
+.zach-card:not(.got) .zach-ct { opacity: .84 !important; } .zach-card:not(.got) .zach-ct b { color: #d6cfc1; }   /* [push] locked ones still readable */
+.zach-card { transition: border-color .15s, transform .15s, background .15s; } .zach-card:hover { border-color: color-mix(in srgb, var(--tc) 55%, transparent); transform: translateY(-1px); }   /* [push] */
+.zach-card.got .zach-ct b { color: #fff; } .zach-card.got .badge { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tc) 50%, transparent)); }   /* [push] */
+.zach-tp { flex: 1 1 60px; max-width: 180px; height: 4px; margin-left: auto; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; display: block; } .zach-tp i { display: block; height: 100%; background: var(--tc); }   /* [push] per-tier bar */
+.zach-pct { display: block; margin-top: 5px; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #9b9486; }   /* [push] */
+@media (max-height: 500px) { .zach-pct { display: none; } .zach-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 6px; } }   /* [push] phone landscape: two cards a row */
+@media (max-width: 420px) { .zach-pct { display: none; } }   /* [push] */
 `;
   document.head.appendChild(s);
 }

@@ -185,7 +185,7 @@ export function buildMap(K) {
   const free = (x, z, m = 3) => trailD(x, z) > m + 1.5 && !cleared(x, z, m) && riverD(x, z) > 8.5 + m * 0.5 && Math.hypot(x + 25, z + 92) > 12 && z > -93 && z < 106 && Math.abs(x) < 132;
   // [gfx] the clearings are trampled mud after the rain: brown standing pools wherever the ground is flat
   { const WG = wetGround(K), Rp = rng(6107), rp = (a, b) => a + Rp() * (b - a), flat = (x, z) => Math.abs(T(x, z)) < 0.03 && Math.abs(T(x + 1.5, z)) < 0.03 && Math.abs(T(x - 1.5, z)) < 0.03 && Math.abs(T(x, z + 1.5)) < 0.03 && Math.abs(T(x, z - 1.5)) < 0.03;
-    for (const [x0, z0, x1, z1] of CLEAR) for (let i = 0; i < 18; i++) { const x = rp(x0 + 2, x1 - 2), z = rp(z0 + 2, z1 - 2); if (!flat(x, z) || riverD(x, z) < 9) continue; const sz = rp(1.2, 3.0); WG.puddle(x, z, sz * rp(1.1, 1.8), sz, Rp() * 6.28, 0, 'mud'); } }
+    for (const [x0, z0, x1, z1] of CLEAR) for (let i = 0; i < 18; i++) { const x = rp(x0 + 2, x1 - 2), z = rp(z0 + 2, z1 - 2); if (!flat(x, z) || riverD(x, z) < 9) continue; const sz = rp(1.2, 3.0); if (z < -78) continue;   /* [push] none in the cliffs' shade at the cave mouths (they read as glowing white patches) */ WG.puddle(x, z, sz * rp(1.1, 1.8), sz, Rp() * 6.28, 0, 'mud'); } }
 
   // ================================================================ the river, the waterfall, the sea
   {

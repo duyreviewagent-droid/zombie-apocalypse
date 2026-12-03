@@ -1429,13 +1429,20 @@ export default function setup(A) {
     },
   });
 
+  // [push] is this car really standing there? Seen (its group and every parent shown: an outbreak wreck is revealed by
+  // its chaos group, not by its own flag) and solid. 'hidden' alone isn't the answer: a town car parked by traffic.js
+  // (or left in the street in multiplayer) keeps hidden=true so drive.js won't hand you its keys, but it's a real car
+  // at the kerb — its boxes are on. A traffic car on the move (boxes off) or put away (group hidden) isn't.
+  const carThere = car => { if (!car || !car.g) return false; for (let o = car.g, k = 0; o && k < 12; o = o.parent, k++) if (!o.visible) return false;   // [push]
+    if (car.box && car.box.off) return false;   // [push] driving past, or a chaos car whose layer is off
+    return !car.hidden || !!car.traffic; };   // [push]
   // ---- 16e · CARS: bang on the hood (every car on every map). An alarm, if it has one — the dead come running ---------------
   A.registerSpot({
     id: 'all.hood', map: '*', radius: 1.5, los: false,
     where: W => (W.cars || []).filter(car => car.g && car.g.userData).map(car => { const L = (car.g.userData.L || 4.4) / 2; const x = car.x + Math.sin(car.yaw) * (L - 0.55), z = car.z + Math.cos(car.yaw) * (L - 0.55); return { x, z, y: 0.95, yaw: car.yaw + Math.PI, floorY: 0, rec: { car } }; }),
     label: c => c.rec.car.alarm && !c.rec.car.alarmDone ? 'Bang on the hood' : 'Bang on the hood',
     sub: c => c.rec.car.alarm && !c.rec.car.alarmDone ? 'there\'s a red light blinking on the dash...' : 'loud',
-    canUse: (G, P, c) => { const g = c.rec.car.g; for (let o = g, k = 0; o && k < 8; o = o.parent, k++) if (!o.visible) return false; return !c.rec.car.hidden && !(ZA().DRIVE && ZA().DRIVE.active && ZA().DRIVE.active()); },   // [all-i] (really there: not a hidden outbreak wreck)
+    canUse: (G, P, c) => carThere(c.rec.car) && !(ZA().DRIVE && ZA().DRIVE.active && ZA().DRIVE.active()),   // [all-i] (really there: not a hidden outbreak wreck) [push] carThere: what you see is what works
     use(c) {
       const car = c.rec.car, p = c.at; c.face(p.x, p.z);
       c.anim('Push', { up: true });

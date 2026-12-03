@@ -48,7 +48,7 @@ function cinderTex(base, seed) {
     // that never quite matches, chips knocked out of the block corners, a dribble of something down the wall
     { const gr = g.createLinearGradient(0, h * 0.33, 0, h * 0.62); gr.addColorStop(0, 'rgba(60,52,40,0)'); gr.addColorStop(0.5, 'rgba(60,52,40,0.09)'); gr.addColorStop(1, 'rgba(60,52,40,0)'); g.fillStyle = gr; g.fillRect(0, h * 0.33, w, h * 0.29); }
     for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(50,44,36,${0.05 + r() * 0.07})`; g.beginPath(); g.ellipse(r() * w, h * (0.38 + r() * 0.2), 4 + r() * 7, 6 + r() * 9, r(), 0, 7); g.fill(); }   // palm prints
-    for (let i = 0; i < 5; i++) { const x = r() * w, y = r() * h, ww = 30 + r() * 70, hh = 20 + r() * 50; g.fillStyle = rgba(base, 1.03 + r() * 0.05, 0.55); g.fillRect(x, y, ww, hh); }   // touch-up patches
+    for (let i = 0; i < 5; i++) { const x = r() * w, y = r() * h, ww = 30 + r() * 70, hh = 20 + r() * 50; g.fillStyle = rgba(base, 1.02 + r() * 0.03, 0.2); g.fillRect(x, y, ww, hh); }   // touch-up patches [push] faint (they tiled across every wall as pale squares)
     for (let i = 0; i < 40; i++) { const x = ((r() * 7) | 0) * bw + (r() < 0.5 ? bw / 2 : 0), y = ((r() * 12) | 0) * bh, s = 2 + r() * 4; g.fillStyle = 'rgba(120,114,100,0.85)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + s * (r() < 0.5 ? 1 : -1), y + s * 0.3); g.lineTo(x + s * 0.2, y + s); g.fill(); }   // chipped arrises
     for (let i = 0; i < 3; i++) { const x = r() * w, y = h * (0.2 + r() * 0.4), len = 30 + r() * 90, gr = g.createLinearGradient(0, y, 0, y + len); gr.addColorStop(0, 'rgba(90,70,40,0.22)'); gr.addColorStop(1, 'rgba(90,70,40,0)'); g.fillStyle = gr; g.fillRect(x, y, 2 + r() * 3, len); }
   }, null);

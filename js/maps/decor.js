@@ -679,7 +679,7 @@ export function wetGround(K) {   // [gfx]
   }, false);
   const mk = (map, col, env = 1.7) => { const m = new THREE.MeshStandardMaterial({ map, color: col, roughness: 1, roughnessMap: puddleRough, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: env, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); m.userData.noDetail = true; return m; };
   const water = mk(puddleMap('rgba(40,40,40,0.4)', 'rgba(70,72,74,0.92)'), 0xffffff, 3.2);
-  const mud = mk(puddleMap('rgba(52,38,24,0.5)', 'rgba(74,58,38,0.94)'), 0xffffff, 2.6);
+  const mud = mk(puddleMap('rgba(52,38,24,0.5)', 'rgba(62,48,30,0.96)'), 0xffffff, 1.0);   // [push] muddy water mirrors far less (was 2.6: white sky-coloured patches in the shade)
   // stains: oil (a dark, slightly glossy rainbow-less blot) and grime (matte soot / dirt)
   const SB = blobs(99, 9);
   const stainMap = (core) => canvas((g, w, h) => { g.clearRect(0, 0, w, h); paintBlobs(g, w, h, SB, core, core.replace(/[\d.]+\)$/, '0)'), 1.1); const r = rng(3); for (let i = 0; i < N * 2; i++) { g.fillStyle = core.replace(/[\d.]+\)$/, (r() * 0.5).toFixed(2) + ')'); g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); } });

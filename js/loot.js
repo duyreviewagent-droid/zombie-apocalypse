@@ -45,6 +45,17 @@ export const ITEMS = {
   pistol: { name: '9mm pistol', icon: '🔫', cat: 'gun' },
   shotgun: { name: 'Pump shotgun', icon: '🔫', cat: 'gun' },
   sniper: { name: 'Hunting rifle', icon: '🔭', cat: 'gun' },
+  // [armor] the secret swords (js/act/secrets.js hides them) and armour you wear (js/armor.js: raises your max health)
+  katana: { name: 'Katana', icon: '🗡', cat: 'melee' },
+  longsword: { name: 'Longsword', icon: '🗡', cat: 'melee' },
+  sabre: { name: 'Cavalry sabre', icon: '🗡', cat: 'melee' },
+  vestPadded: { name: 'Padded vest', icon: '🦺', cat: 'armor', use: 'Wear' },
+  vestStab: { name: 'Police stab vest', icon: '🦺', cat: 'armor', use: 'Wear' },
+  armorRiot: { name: 'Riot armour', icon: '🛡', cat: 'armor', use: 'Wear' },
+  plateCarrier: { name: 'Plate carrier', icon: '🛡', cat: 'armor', use: 'Wear' },
+  helmetMoto: { name: 'Motorbike helmet', icon: '⛑', cat: 'armor', use: 'Wear' },
+  helmetRiot: { name: 'Riot helmet', icon: '⛑', cat: 'armor', use: 'Wear' },
+  pads: { name: 'Sports pads', icon: '🦵', cat: 'armor', use: 'Wear' },
 };
 // [fix100] on touch there's no keyboard: drop ' (F)'-style key hints from the use labels
 if (DEV.touch) for (const k in ITEMS) if (ITEMS[k].use) ITEMS[k].use = ITEMS[k].use.replace(/\s*\([A-Z0-9]{1,5}\)/g, '');
@@ -57,16 +68,16 @@ const T = {
   medicine: { empty: 0.35, rolls: [1, 2], items: [['bandage', 5, 1, 2], ['pills', 4, 1, 1], ['antibiotics', 2, 1, 1], ['medkit', 1, 1, 1]] },
   nightstand: { empty: 0.45, rolls: [1, 2], items: [['ammo9', 3, 4, 10], ['pistol', 1, 1, 1], ['pills', 3, 1, 1], ['battery', 3, 1, 1], ['flashlight', 1.5, 1, 1], ['bar', 2, 1, 1], ['water', 2, 1, 1]] },
   dresser: { empty: 0.5, rolls: [1, 1], items: [['bandage', 3, 1, 2], ['battery', 2, 1, 1], ['ammo9', 2, 3, 8], ['bar', 2, 1, 1]] },
-  closet: { empty: 0.45, rolls: [1, 2], items: [['bat', 3, 1, 1], ['shells', 2, 2, 5], ['shotgun', 1, 1, 1], ['sniper', 0.6, 1, 1], ['rifleAmmo', 1.2, 3, 6], ['battery', 2, 1, 1], ['bandage', 2, 1, 1]] },
+  closet: { empty: 0.45, rolls: [1, 2], items: [['vestPadded', 0.7, 1, 1], ['pads', 0.5, 1, 1], ['bat', 3, 1, 1], ['shells', 2, 2, 5], ['shotgun', 1, 1, 1], ['sniper', 0.6, 1, 1], ['rifleAmmo', 1.2, 3, 6], ['battery', 2, 1, 1], ['bandage', 2, 1, 1]] },
   cabinet: { empty: 0.55, rolls: [1, 1], items: [['battery', 3, 1, 2], ['chips', 2, 1, 1], ['soda', 2, 1, 1], ['bottle', 2, 1, 1]] },
   shelf: { empty: 0.65, rolls: [1, 1], items: [['battery', 2, 1, 1], ['pills', 1, 1, 1], ['ammo9', 1, 3, 6]] },
   shed: { empty: 0.25, rolls: [1, 2], items: [['crowbar', 4, 1, 1], ['axe', 2, 1, 1], ['machete', 2, 1, 1], ['bat', 2, 1, 1], ['molotov', 2, 1, 2], ['bottle', 3, 1, 3], ['battery', 2, 1, 2], ['shells', 1, 2, 4]] },
-  garage: { empty: 0.25, rolls: [1, 3], items: [['molotov', 3, 1, 2], ['crowbar', 2, 1, 1], ['water', 3, 1, 2], ['chips', 3, 1, 2], ['bar', 3, 1, 2], ['battery', 3, 1, 2], ['flashlight', 1.5, 1, 1], ['lantern', 1, 1, 1]] },
+  garage: { empty: 0.25, rolls: [1, 3], items: [['helmetMoto', 0.9, 1, 1], ['pads', 0.8, 1, 1], ['molotov', 3, 1, 2], ['crowbar', 2, 1, 1], ['water', 3, 1, 2], ['chips', 3, 1, 2], ['bar', 3, 1, 2], ['battery', 3, 1, 2], ['flashlight', 1.5, 1, 1], ['lantern', 1, 1, 1]] },
   bin: { empty: 0.6, rolls: [1, 1], items: [['bottle', 5, 1, 2], ['chips', 1, 1, 1], ['apple', 1, 1, 1], ['battery', 1, 1, 1]] },
-  car: { empty: 0.45, rolls: [1, 2], items: [['flashlight', 1, 1, 1], ['water', 3, 1, 1], ['soda', 2, 1, 1], ['bar', 3, 1, 1], ['bandage', 2, 1, 1], ['ammo9', 2, 4, 10], ['pistol', 0.5, 1, 1], ['battery', 2, 1, 1], ['crowbar', 1, 1, 1], ['bat', 1, 1, 1]] },
-  truck: { empty: 0.4, rolls: [1, 2], items: [['water', 3, 1, 1], ['crowbar', 2, 1, 1], ['shells', 1, 2, 4], ['bottle', 2, 1, 2]] },
-  police: { empty: 0, rolls: [2, 3], items: [['flashlight', 2, 1, 1], ['shotgun', 4, 1, 1], ['shells', 5, 4, 8], ['ammo9', 4, 8, 15], ['pistol', 2, 1, 1], ['bandage', 3, 1, 2], ['medkit', 1, 1, 1]] },
-  ambulance: { empty: 0.05, rolls: [2, 3], items: [['medkit', 4, 1, 1], ['bandage', 5, 1, 3], ['antibiotics', 4, 1, 1], ['pills', 3, 1, 2], ['water', 2, 1, 2]] },
+  car: { empty: 0.45, rolls: [1, 2], items: [['pads', 0.25, 1, 1], ['helmetMoto', 0.2, 1, 1], ['flashlight', 1, 1, 1], ['water', 3, 1, 1], ['soda', 2, 1, 1], ['bar', 3, 1, 1], ['bandage', 2, 1, 1], ['ammo9', 2, 4, 10], ['pistol', 0.5, 1, 1], ['battery', 2, 1, 1], ['crowbar', 1, 1, 1], ['bat', 1, 1, 1]] },
+  truck: { empty: 0.4, rolls: [1, 2], items: [['vestPadded', 0.5, 1, 1], ['water', 3, 1, 1], ['crowbar', 2, 1, 1], ['shells', 1, 2, 4], ['bottle', 2, 1, 2]] },
+  police: { empty: 0, rolls: [2, 3], items: [['vestStab', 2.2, 1, 1], ['helmetRiot', 0.8, 1, 1], ['armorRiot', 0.4, 1, 1], ['plateCarrier', 0.25, 1, 1], ['flashlight', 2, 1, 1], ['shotgun', 4, 1, 1], ['shells', 5, 4, 8], ['ammo9', 4, 8, 15], ['pistol', 2, 1, 1], ['bandage', 3, 1, 2], ['medkit', 1, 1, 1]] },
+  ambulance: { empty: 0.05, rolls: [2, 3], items: [['vestStab', 0.9, 1, 1], ['medkit', 4, 1, 1], ['bandage', 5, 1, 3], ['antibiotics', 4, 1, 1], ['pills', 3, 1, 2], ['water', 2, 1, 2]] },
   store: { empty: 0.3, rolls: [1, 3], items: [['beans', 4, 1, 2], ['soup', 3, 1, 2], ['chips', 4, 1, 2], ['bar', 4, 1, 2], ['cereal', 2, 1, 1], ['battery', 3, 1, 2], ['bottle', 2, 1, 1]] },
   cooler: { empty: 0.2, rolls: [1, 3], items: [['water', 5, 1, 3], ['soda', 5, 1, 2], ['juice', 3, 1, 2]] },
   register: { empty: 0.1, rolls: [1, 2], items: [['pistol', 2, 1, 1], ['ammo9', 4, 6, 12], ['shells', 2, 3, 6], ['battery', 2, 1, 2]] },
@@ -75,7 +86,7 @@ const T = {
   bench: { empty: 0.75, rolls: [1, 1], items: [['bottle', 2, 1, 1], ['soda', 1, 1, 1], ['bar', 1, 1, 1]] },
   corpse: { empty: 0.55, rolls: [1, 1], items: [['ammo9', 2, 2, 6], ['bandage', 2, 1, 1], ['chips', 1, 1, 1], ['bar', 1, 1, 1], ['pills', 1, 1, 1], ['battery', 1, 1, 1], ['water', 1, 1, 1]] },
   // the attic: what people keep up there — camping gear (lanterns, flashlights, batteries), old tools, the odd keepsake
-  attic: { empty: 0.12, rolls: [1, 3], items: [['lantern', 5, 1, 1], ['flashlight', 3, 1, 1], ['battery', 4, 1, 3], ['bat', 1.5, 1, 1], ['machete', 1, 1, 1], ['bandage', 1.5, 1, 2], ['shells', 1, 2, 4], ['rifleAmmo', 0.6, 3, 6], ['sniper', 0.3, 1, 1]] },
+  attic: { empty: 0.12, rolls: [1, 3], items: [['helmetMoto', 0.5, 1, 1], ['vestPadded', 0.4, 1, 1], ['lantern', 5, 1, 1], ['flashlight', 3, 1, 1], ['battery', 4, 1, 3], ['bat', 1.5, 1, 1], ['machete', 1, 1, 1], ['bandage', 1.5, 1, 2], ['shells', 1, 2, 4], ['rifleAmmo', 0.6, 3, 6], ['sniper', 0.3, 1, 1]] },
   atticBox: { empty: 0.25, rolls: [1, 2], items: [['lantern', 3, 1, 1], ['flashlight', 3, 1, 1], ['battery', 5, 1, 4], ['bottle', 2, 1, 2], ['bandage', 1, 1, 1], ['crowbar', 0.8, 1, 1]] },
   atticCase: { empty: 0.35, rolls: [1, 2], items: [['flashlight', 2, 1, 1], ['battery', 3, 1, 2], ['pills', 2, 1, 1], ['bandage', 2, 1, 2], ['bar', 1, 1, 1], ['ammo9', 1, 3, 8]] },
   // market stalls: fresh produce, bread, dates, bottled water (the desert town's market square)
@@ -96,7 +107,7 @@ export function rollLoot(kind, r = Math.random) {
   for (let i = 0; i < n; i++) {
     const [id, , a, b] = pickW(t.items, r);
     const k = Math.max(1, Math.round((a + Math.floor(r() * (b - a + 1))) * mul));
-    if (ITEMS[id].cat === 'melee' || ITEMS[id].cat === 'gun' || ITEMS[id].one) out.set(id, 1); else out.set(id, (out.get(id) || 0) + k);
+    if (ITEMS[id].cat === 'melee' || ITEMS[id].cat === 'gun' || ITEMS[id].cat === 'armor' || ITEMS[id].one) out.set(id, 1); else out.set(id, (out.get(id) || 0) + k);
   }
   return [...out.entries()];
 }

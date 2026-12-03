@@ -15,6 +15,7 @@ const ITEMS = LOOT.ITEMS || {}, LOOT_PANEL = !!(LOOT.LOOT_KINDS && LOOT.LOOT_KIN
 import { makeMatch } from './stadium.match.js';
 import { makeEvac } from './stadium.evac.js';
 import { Soldier } from '../soldier.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';   // [push]
 import * as LOOKS from '../looks.js';
 import { addWorldShader, gfxOff } from './decor.js';   // [gfx] the pitch's mowing sheen, the floodlight beams
 import { textures, signAtlas, barsTexture, geos, builder, rng, bakePerson, personSource, HOME, AWAY, stadiumDecor } from './stadium.kit.js';
@@ -1064,13 +1065,16 @@ export function buildMap(K) {
   const FADE = 0.3;   // [fix100] (a fast cross-fade)
   const SWAP_V = `attribute float aSwap; varying float vRV;`, SWAP_VM = `vRV = aSwap > 0.0 ? clamp((cT + 1.0 - aSwap) / ${FADE.toFixed(2)}, 0.0, 1.0) : aSwap < 0.0 ? 1.0 - clamp((cT + 1.0 + aSwap) / ${FADE.toFixed(2)}, 0.0, 1.0) : 0.0;`;
   const IGN = `float cIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));`;
-  const crowdMat = (rough, kind = '') => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough }); m.onBeforeCompile = sh => { Object.assign(sh.uniforms, crowdUni); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRV;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-      if (vRV > 0.0) { ${IGN} if (cIgn < vRV) discard; }`); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float cT, cCheer, cKeep, eT; attribute float aRank; ' + SWAP_V + (kind === 'walk' ? ' attribute vec2 aWalk;' : kind === 'seat' ? ' attribute float aGo;' : '')).replace('#include <begin_vertex>', `#include <begin_vertex>
+  // [push] crowdMat: vertexColors (the figures' shading and faces); aSex per vertex (1 hers only, -1 his only) against
+  // the fan's aFem: her long hair and bare arms, his sleeves; and she's a little slighter. hairP: both sides (the hair shells)
+  const crowdMat = (rough, kind = '', hairP = false) => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: rough, vertexColors: true, side: hairP ? THREE.DoubleSide : THREE.FrontSide }); m.onBeforeCompile = sh => { Object.assign(sh.uniforms, crowdUni); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRV;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (vRV > 0.0) { ${IGN} if (cIgn < vRV) discard; }`); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float cT, cCheer, cKeep, eT; attribute float aRank; ' + SWAP_V + (kind === 'walk' ? ' attribute vec2 aWalk;' : kind === 'seat' ? ' attribute float aGo;' : '') + ' attribute float aSex, aFem;').replace('#include <project_vertex>', 'transformed.x *= 1.0 - 0.07 * aFem;\n#include <project_vertex>').replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed *= aSex > 0.5 ? aFem : aSex < -0.5 ? 1.0 - aFem : 1.0;
       ${SWAP_VM}
       { vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]); float ph = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453);
         float b = max(0.0, sin(cT * (5.0 + ph * 3.0) + ph * 40.0)); transformed.y += b * b * cCheer${kind === 'walk' ? ' * (1.0 - step(0.001, aWalk.y))' : ''} * smoothstep(0.3, 0.9, position.y);
         transformed.x += sin(cT * 1.3 + ph * 20.0) * 0.03 * smoothstep(0.6, 1.3, position.y);${kind === 'walk' ? WALK_GLSL : ''}
-        transformed *= step(aRank, cKeep)${kind === 'seat' ? ' * step(eT, aGo)' : ''}; }`); }; m.customProgramCacheKey = () => 'sdCrowd' + rough + kind; return m; };
+        transformed *= step(aRank, cKeep)${kind === 'seat' ? ' * step(eT, aGo)' : ''}; }`); }; m.customProgramCacheKey = () => 'sdCrowd3' + rough + kind + (hairP ? 'h' : ''); return m; };
   // three instanced parts per person, far off: shirt + arms (team colours), trousers + shoes, skin (head, neck, hands),
   // hair / hat. Up close (see "real people" below) they're the game's own character models.
   const LT = tier(), sg = LT > 1 ? 5 : 7;
@@ -1083,41 +1087,85 @@ export function buildMap(K) {
   const hairK = (y, z) => [Sph(0.106, 9, 4, 0, Math.PI * 0.5).scale(0.9, 1.08, 1.02).translate(0, y + 0.012, z - 0.006), Sph(0.104, 8, 3, Math.PI * 0.5, Math.PI * 0.22).scale(0.9, 1.08, 1.0).translate(0, y + 0.012, z - 0.012)];
   const C3o = (rt, rb, h, seg) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, true);   // (open-ended: the ends are hidden anyway)
   const ARM_SEG = LT ? 4 : 6;   // [realism] (round arms on desktop, not square tubes; phones keep 4 sides)
-  const SEAT = {   // (sitting: hips on the seat pan, thighs forward, hands on the knees; thousands of them, all far off: ~240 triangles)
-    top: G.merge([C3o(0.185, 0.145, 0.5, 6).scale(1, 1, 0.6).translate(0, 0.84, -0.06), Sph(0.185, 6, 2, 0, Math.PI / 2).scale(1.08, 0.42, 0.62).translate(0, 1.09, -0.06),
-      C3o(0.055, 0.047, 0.28, ARM_SEG).rotateX(-0.25).translate(-0.215, 0.95, -0.03), C3o(0.055, 0.047, 0.28, ARM_SEG).rotateX(-0.25).translate(0.215, 0.95, -0.03),
-      C3o(0.047, 0.04, 0.26, ARM_SEG).rotateX(-1.3).translate(-0.2, 0.79, 0.09), C3o(0.047, 0.04, 0.26, ARM_SEG).rotateX(-1.3).translate(0.2, 0.79, 0.09)]),
-    legs: G.merge([C3o(0.155, 0.15, 0.16, 6).scale(1, 1, 0.72).translate(0, 0.53, -0.04), C3o(0.082, 0.068, 0.46, 4).rotateX(Math.PI / 2).translate(-0.095, 0.5, 0.17), C3o(0.082, 0.068, 0.46, 4).rotateX(Math.PI / 2).translate(0.095, 0.5, 0.17),
-      C3o(0.06, 0.048, 0.44, 4).translate(-0.095, 0.26, 0.38), C3o(0.06, 0.048, 0.44, 4).translate(0.095, 0.26, 0.38)]),
-    head: G.merge([C3o(0.048, 0.055, 0.12, 5).translate(0, 1.14, -0.05), Sph(0.1, 7, 5).scale(0.86, 1.1, 0.97).translate(0, 1.27, -0.05),
-      Sph(0.042, 4, 3).scale(0.85, 0.6, 1.3).translate(-0.17, 0.7, 0.21), Sph(0.042, 4, 3).scale(0.85, 0.6, 1.3).translate(0.17, 0.7, 0.21)]),
-    hair: G.merge([Sph(0.106, 7, 3, 0, Math.PI * 0.55).scale(0.9, 1.08, 1.02).translate(0, 1.282, -0.056)]),
+  // [push] far figures shaped like the real people they hand over to: a waisted chest with rounded shoulders, arms
+  // jointed at the elbow (sat: hands on the thighs, as the baked pose; stood: hanging by the sides), hands, a neck, a
+  // head with eye sockets, brows, nose, mouth and ears (dark vertex shading in the skin), hair over the top AND the back
+  // of the head, and on the women hair down to the shoulders and bare arms (aSex: see crowdMat). Vertex
+  // shading (darker underneath) stands in for the folds and the occlusion the real ones have.
+  const FS = LT > 1 ? 5 : 6;   // (round sections: fewer on phones)
+  const Up = new THREE.Vector3(0, 1, 0), qL = new THREE.Quaternion();
+  const shade = (g, k = 1, sex = 0) => {   // non-indexed, colour = occlusion by facing (× k), aSex
+    g = g.index ? g.toNonIndexed() : g; for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
+    const n = g.attributes.normal, c = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { const v = k * (0.74 + 0.26 * (0.5 + 0.5 * n.getY(i))); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('aSex', new THREE.BufferAttribute(new Float32Array(n.count).fill(sex), 1)); return g;
   };
-  const STAND = {
-    top: G.merge([...torso(1.21, 0), C3(0.055, 0.047, 0.3).rotateZ(0.06).translate(-0.218, 1.3, 0), C3(0.055, 0.047, 0.3).rotateZ(-0.06).translate(0.218, 1.3, 0),
-      C3(0.047, 0.04, 0.27).rotateZ(0.03).translate(-0.228, 1.02, 0.01), C3(0.047, 0.04, 0.27).rotateZ(-0.03).translate(0.228, 1.02, 0.01)]),
-    legs: G.merge([C3(0.155, 0.15, 0.16, 8).scale(1, 1, 0.68).translate(0, 0.92, 0), C3(0.082, 0.056, 0.86).translate(-0.095, 0.5, 0), C3(0.082, 0.056, 0.86).translate(0.095, 0.5, 0),
-      Bx(0.1, 0.07, 0.25).translate(-0.095, 0.035, 0.04), Bx(0.1, 0.07, 0.25).translate(0.095, 0.035, 0.04)]),
-    head: G.merge([...headK(1.63, 0.01), Sph(0.042, 5, 4).scale(0.75, 1.3, 0.6).translate(-0.232, 0.84, 0.02), Sph(0.042, 5, 4).scale(0.75, 1.3, 0.6).translate(0.232, 0.84, 0.02)]),
-    hair: G.merge(hairK(1.63, 0.01)),
+  const mergeF = parts => { const g = mergeGeometries(parts.map(p => Array.isArray(p) ? shade(...p) : shade(p))); g.computeBoundingSphere(); return g; };
+  const limb = (a, b, r0, r1, seg = Math.max(4, FS - 2)) => {   // a tapered tube from a to b (open: the joints cover the ends)
+    const d = new THREE.Vector3().subVectors(b, a), L = d.length();
+    return new THREE.CylinderGeometry(r1, r0, L, seg, 1, true).translate(0, L / 2, 0).applyQuaternion(qL.setFromUnitVectors(Up, d.normalize())).translate(a.x, a.y, a.z);
   };
+  const ball = (r, p, sx = 1, sy = 1, sz = 1, ws = 4, hs = 3) => new THREE.SphereGeometry(r, ws, hs).scale(sx, sy, sz).translate(p.x, p.y, p.z);
+  const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const chest = (y0, z, lean = 0) => {   // waist → chest → rounded shoulders → collar, flattened front to back
+    const P = [[0.142, 0.0], [0.162, 0.17], [0.19, 0.38], [0.178, 0.452], [0.122, 0.503], [0.05, 0.53]].map(([r, y]) => new THREE.Vector2(r, y));
+    return new THREE.LatheGeometry(P, FS + 1).scale(1.12, 1, 0.6).rotateX(lean).translate(0, y0, z);
+  };
+  const flat = (w, h, x, y, z, ry = 0) => new THREE.PlaneGeometry(w, h).rotateY(ry).translate(x, y, z);
+  const head = (y, z) => [ball(0.1, v3(0, y, z), 0.84, 1.08, 0.97, FS + 1, FS - 1), [new THREE.CylinderGeometry(0.046, 0.054, 0.13, Math.max(4, FS - 2), 1, true).translate(0, y - 0.13, z - 0.012)],
+    [new THREE.BoxGeometry(0.024, 0.042, 0.035).translate(0, y - 0.012, z + 0.094), 0.92],   // the nose
+    [flat(0.03, 0.016, -0.034, y + 0.012, z + 0.091, -0.38), 0.3], [flat(0.03, 0.016, 0.034, y + 0.012, z + 0.091, 0.38), 0.3],   // eye sockets
+    [flat(0.032, 0.008, -0.035, y + 0.036, z + 0.087, -0.38), 0.38], [flat(0.032, 0.008, 0.035, y + 0.036, z + 0.087, 0.38), 0.38],   // brows
+    [flat(0.036, 0.008, 0, y - 0.052, z + 0.089), 0.5],   // the mouth
+    ...(LT > 1 ? [] : [ball(0.022, v3(-0.085, y, z - 0.005), 0.55, 1, 0.8), ball(0.022, v3(0.085, y, z - 0.005), 0.55, 1, 0.8)])];   // (ears: not on phones)
+  const hair = (y, z) => [Sph(0.106, FS + 1, 3, 0, Math.PI * 0.32).scale(0.88, 1.08, 1.0).translate(0, y + 0.006, z - 0.004),
+    // the back of the head down to the nape (no bare skull from behind), and the sides over the ears' tops
+    new THREE.SphereGeometry(0.106, FS, 4, Math.PI * 0.86, Math.PI * 1.28, Math.PI * 0.3, Math.PI * 0.48).scale(0.88, 1.08, 1.0).translate(0, y + 0.006, z - 0.006),
+    // hers: fuller over the back and sides, and down past the nape to the shoulders
+    [new THREE.LatheGeometry((LT ? [[0.0, 0.122], [0.09, 0.08], [0.106, 0.0], [0.097, -0.1], [0.112, -0.205]] : [[0.0, 0.122], [0.055, 0.112], [0.09, 0.08], [0.108, 0.03], [0.104, -0.03], [0.097, -0.09], [0.1, -0.15], [0.112, -0.205]]).map(([r, h]) => new THREE.Vector2(r, h)), FS + 1, Math.PI * 0.36, Math.PI * 1.28)
+      .scale(0.93, 1, 0.94).translate(0, y + 0.004, z - 0.012), 1, 1]];   // (one smooth shell, crown to shoulders, round the back and sides)
+  const arms = (sh, el, wr, k, sex) => [0, 1].flatMap(i => [...(LT > 1 ? [] : [[ball(0.06 * k, sh[i], 1, 1, 1, LT ? 4 : 5, LT ? 3 : 4), 1, sex]]), [limb(sh[i], el[i], 0.056 * k, 0.047 * k), 1, sex], ...(LT ? [] : [[ball(0.047 * k, el[i]), 1, sex]]), [limb(el[i], wr[i], 0.046 * k, 0.036 * k), 1, sex]]);   // (tablets / phones: no elbow caps; phones: no shoulder caps either — the chest's own shoulders are round)   // [push] (his in sleeves, hers bare)
+  const SEAT = (() => {   // sat: hips on the seat pan (0.5 up), thighs forward, hands on the thighs (as bakePerson's 'sit')
+    const sh = [-1, 1].map(k => v3(k * 0.2, 1.0, -0.075)), el = [-1, 1].map(k => v3(k * 0.225, 0.77, -0.02)), wr = [-1, 1].map(k => v3(k * 0.175, 0.66, 0.25));
+    const hp = [-1, 1].map(k => v3(k * 0.095, 0.53, -0.01)), kn = [-1, 1].map(k => v3(k * 0.105, 0.54, 0.42)), an = [-1, 1].map(k => v3(k * 0.11, 0.09, 0.47));
+    return {
+      top: mergeF([chest(0.56, -0.06, -0.05), ...arms(sh, el, wr, 1, -1)]),
+      legs: mergeF([new THREE.CylinderGeometry(0.16, 0.15, 0.17, FS, 1, true).scale(1, 1, 0.72).translate(0, 0.56, -0.03), Sph(0.16, FS, 2, Math.PI * 0.5, Math.PI * 0.5).scale(1, 0.4, 0.72).translate(0, 0.475, -0.03),
+        ...[0, 1].flatMap(i => [limb(hp[i], kn[i], 0.088, 0.068), ball(0.066, kn[i]), limb(kn[i], an[i], 0.062, 0.045), [new THREE.BoxGeometry(0.095, 0.075, 0.24).translate(an[i].x, 0.04, an[i].z + 0.06), 0.8]])]),
+      head: mergeF([...head(1.27, -0.045), ...[0, 1].map(i => ball(0.042, v3(wr[i].x * 0.97, 0.645, 0.3), 0.85, 0.55, 1.45)), ...arms(sh, el, wr, 0.86, 1)]),
+      hair: mergeF(hair(1.27, -0.045)),
+    };
+  })();
+  const STAND = (() => {   // stood: the idle (arms by the sides, a slight bend at the elbow); walk shader: arms |x| > 0.19, pivot 1.43; legs below 0.9
+    const sh = [-1, 1].map(k => v3(k * 0.205, 1.42, 0)), el = [-1, 1].map(k => v3(k * 0.235, 1.15, -0.02)), wr = [-1, 1].map(k => v3(k * 0.24, 0.9, 0.035));
+    const hp = [-1, 1].map(k => v3(k * 0.095, 0.93, 0)), kn = [-1, 1].map(k => v3(k * 0.1, 0.5, 0.01)), an = [-1, 1].map(k => v3(k * 0.1, 0.09, -0.01));
+    return {
+      top: mergeF([chest(0.95, 0), ...arms(sh, el, wr, 1, -1)]),
+      legs: mergeF([new THREE.CylinderGeometry(0.158, 0.152, 0.16, FS, 1, true).scale(1, 1, 0.68).translate(0, 0.96, 0), Sph(0.158, FS, 2, Math.PI * 0.5, Math.PI * 0.5).scale(1, 0.4, 0.68).translate(0, 0.88, 0),
+        ...[0, 1].flatMap(i => [limb(hp[i], kn[i], 0.086, 0.062), ball(0.06, kn[i]), limb(kn[i], an[i], 0.058, 0.043), [new THREE.BoxGeometry(0.1, 0.075, 0.26).translate(an[i].x, 0.037, 0.045), 0.8]])]),
+      head: mergeF([...head(1.63, 0.01), ...[0, 1].map(i => ball(0.042, v3(wr[i].x, 0.845, 0.04), 0.7, 1.35, 0.6)), ...arms(sh, el, wr, 0.86, 1)]),
+      hair: mergeF(hair(1.63, 0.01)),
+    };
+  })();
   const SHIRT = [new THREE.Color(HOME.col), new THREE.Color(HOME.col2), new THREE.Color(0xd8b020), new THREE.Color(0x2a2c30), new THREE.Color(0x4a5a6a), new THREE.Color(0xe8e4dc)];
   const SKIN = [0xf0c8a8, 0xd8a880, 0xa87050, 0x6a4430, 0xe8b898, 0xc89070].map(c => new THREE.Color(c));
   const JEANS = [0x2a3448, 0x1c1e22, 0x3a3a3c, 0x4a4030, 0x2a3a5a, 0x5a5448].map(c => new THREE.Color(c));
   const HAIR = [0x1a1410, 0x3a2414, 0x6a4a2a, 0xb89060, 0x8a8a88, 0x2a1a10, 0x101010].map(c => new THREE.Color(c));
   // everybody's look, picked once (its own random sequence: the layout's stays as it was)
   const CR = rng(909), pick = a => a[Math.floor(CR() * a.length)];
+  const KIND_IDS0 = (() => { const K0 = globalThis.ZA && globalThis.ZA.KINDS; return K0 ? ['butler', 'coach', 'michelle'].filter(k => K0[k] && K0[k].root) : []; })();   // [push] (as KIND_IDS below)
+  const femOf = kd => KIND_IDS0.length ? KIND_IDS0[Math.min(KIND_IDS0.length - 1, Math.floor(kd * KIND_IDS0.length))] === 'michelle' : kd >= 2 / 3;   // [push]
   const dress = (list, seated) => list.map((f, idx) => {
     const [x, y, z, yaw, ci] = seated ? f : [f[0], 0, f[1], f[2], f[3]], hair = pick(HAIR), dense = !seated && !!f[4];
     return { x, y, z, yaw, s: 0.9 + CR() * 0.18, shirt: (CR() < 0.2 ? SHIRT[3 + Math.floor(CR() * 3)] : SHIRT[ci]).clone().multiplyScalar(0.8 + CR() * 0.3),
-      legs: pick(JEANS), skin: pick(SKIN), hair, hat: CR() < 0.3 ? SHIRT[ci] : hair, kind: (CR(), (idx * 0.381966) % 1), near: false, rank: CR(), dense, m: seated ? f.slice(5) : null };   // (rank: who's still there as the crowd thins — the shader and the collision go by the same number)
+      legs: pick(JEANS), skin: pick(SKIN), hair, hat: CR() < 0.3 ? SHIRT[ci] : hair, kind: (CR(), (idx * 0.381966) % 1), near: false, rank: CR(), dense, m: seated ? f.slice(5) : null };
+  }).map(f => { f.fem = femOf(f.kind); if (f.fem) f.hat = f.hair; return f;   // [push] the women (Michelle's body when near): long hair, no bobble hat over it   // (rank: who's still there as the crowd thins — the shader and the collision go by the same number)
   });
   const mtx = new THREE.Matrix4(), qY = new THREE.Quaternion(), vS = new THREE.Vector3(), vP = new THREE.Vector3(), AY = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const place = f => mtx.compose(vP.set(f.x, f.y, f.z), qY.setFromAxisAngle(AY, f.yaw), vS.setScalar(f.s));
   const shareGeo = g => { const o = new THREE.BufferGeometry(); o.index = g.index; for (const a in g.attributes) o.setAttribute(a, g.attributes[a]); o.boundingSphere = g.boundingSphere; return o; };   // [crowdfade] (its own per-fan attributes; the same vertices)
   const START_PTS = [SPOTS.start, SPOTS.burgerVan].filter(Boolean), nearStart = f => START_PTS.some(q => Math.hypot(f.x - q.x, f.z - q.z) < 12);   // [fix100] (no solid fans within 12 m of a start spot: you never spawn boxed in)
   const people = (list, kit, seated, hidden = false) => {
-    const n = list.length, parts = ['top', 'legs', 'head', 'hair'].map(k => new THREE.InstancedMesh(hidden ? shareGeo(kit[k]) : kit[k], crowdMat(k === 'head' ? 0.6 : 0.85, seated ? 'seat' : 'walk'), n));
+    const n = list.length, parts = ['top', 'legs', 'head', 'hair'].map(k => new THREE.InstancedMesh(shareGeo(kit[k]), crowdMat(k === 'head' ? 0.6 : 0.85, seated ? 'seat' : 'walk', k === 'hair'), n));   // [push] (shareGeo: each list its own aFem)
     list.forEach((f, i) => {
       if (hidden) parts[0].setMatrixAt(i, ZERO); else { place(f); parts[0].setMatrixAt(i, mtx); }
       parts[0].setColorAt(i, f.shirt); parts[1].setColorAt(i, f.legs); parts[2].setColorAt(i, f.skin); parts[3].setColorAt(i, f.hat);   // (a third of them in a bobble hat)
@@ -1128,6 +1176,7 @@ export function buildMap(K) {
     const aRank = new THREE.InstancedBufferAttribute(rk, 1), extra = seated ? new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1e6), 1) : new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
     extra.setUsage(THREE.DynamicDrawUsage); parts[0].instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const aSwap = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); aSwap.setUsage(THREE.DynamicDrawUsage);
+    { const aFem = new THREE.InstancedBufferAttribute(Float32Array.from(list, f => f.fem ? 1 : 0), 1); for (const im of parts) im.geometry.setAttribute('aFem', aFem); }   // [push] (hers: see crowdMat)
     for (const im of parts) { im.geometry.setAttribute('aRank', aRank); im.geometry.setAttribute('aSwap', aSwap); im.geometry.setAttribute(seated ? 'aGo' : 'aWalk', extra); im.castShadow = !seated && !hidden; im.receiveShadow = true; im.computeBoundingSphere(); crowd.add(im); }
     // the standing crowd is solid (you can't walk through the queue); a fan who's gone takes his box with him
     if (!seated && !hidden) for (const f of list) if (!f.dense && !nearStart(f)) f.box = K.solid(f.x, f.z, 0.2 * f.s, 0.2 * f.s, 0, 1.75 * f.s, 'wood', 0, { navSkip: true, fan: true });
@@ -1149,7 +1198,7 @@ export function buildMap(K) {
   const KINDS = (globalThis.ZA && globalThis.ZA.KINDS) || null;
   const REAL = [];   // { pose, kind, im, attrs }
   const realMat = (md, pose) => {
-    const m = new THREE.MeshStandardMaterial({ map: md.map, color: md.color, roughness: 0.8, transparent: md.transparent, alphaTest: md.alphaTest });
+    const m = new THREE.MeshStandardMaterial({ map: md.map, color: md.color, roughness: md.part === 4 ? 0.6 : 0.8, transparent: md.transparent, alphaTest: md.alphaTest, side: md.side ?? THREE.FrontSide });   // [push] (her baked hair: both sides, feathered ends)
     m.defines = { CPART: md.part };
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, crowdUni, { cNorm: { value: md.norm }, cMix: { value: md.part === 3 ? 0.7 : 1 }, cTorso: { value: new THREE.Vector2(...(pose === 'sit' ? [0.62, 1.08] : [0.98, 1.45])) } });
@@ -1215,6 +1264,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
   // The pool is built a body at a time after the bakes; a hand-over is at most two new people a tick.
   const SOL = { per: LT > 1 ? 1 : LT ? 2 : 4, pool: [], fail: 0 };   // [mob] (phones: one rigged body per kind)
   STADIUM.sol = SOL;   // (test hook)
+  STADIUM.crowdT = { farSeat, farStand, farUp, REAL, NEAR, KIND_IDS };   // [push] (test hook: the crowd's lists)
   const ckey = (far, i) => 'sdcrowd:' + (far.seated ? 's' : 'p') + i;
   const hx = c => { tmpCol.copy(c); return tmpCol.getHex(); }, tmpCol = new THREE.Color();
   const nearIdx = (list, hex, rgbOf) => { const r = hex >> 16 & 255, g = hex >> 8 & 255, b = hex & 255; let bi = 0, bd = 1e9; list.forEach((c, k) => { const [r2, g2, b2] = rgbOf(c), d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2; if (d < bd) { bd = d; bi = k; } }); return bi; };
@@ -1246,7 +1296,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
   function solTake(w, far, i) {
     const f = far.list[i], s = w.s;
     const L0 = LOOKS.lookFor(ckey(far, i), w.body);
-    const L = { ...L0, tone: nearIdx(LOOKS.TONES, hx(f.skin), c => c), hairCol: nearIdx(LOOKS.HAIRC, hx(f.hair), c => [c >> 16 & 255, c >> 8 & 255, c & 255]), hat: L0.hat === 'cowboy' ? 'none' : L0.hat };
+    const L = { ...L0, tone: nearIdx(LOOKS.TONES, hx(f.skin), c => c), hairCol: nearIdx(LOOKS.HAIRC, hx(f.hair), c => [c >> 16 & 255, c >> 8 & 255, c & 255]), hat: L0.hat === 'cowboy' ? 'none' : L0.hat, ...(w.body === 'michelle' ? { hair: 'shoulder' } : {}) };   // [push] (her hair as her baked self's: no change of style at the hand-over)
     LOOKS.applyLook(s, L);
     let top = hx(f.shirt); const yt = youTop();
     if (yt != null) { const d = Math.abs((top >> 16) - (yt >> 16)) + Math.abs((top >> 8 & 255) - (yt >> 8 & 255)) + Math.abs((top & 255) - (yt & 255)); if (d < 90) top = 0x4a5a6a; }   // (never your colours)

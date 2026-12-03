@@ -1078,6 +1078,44 @@ body.touch.phone.tcBig #prompt { opacity: 0 !important; pointer-events: none !im
   html body.touch.phone #prompt .tx { max-height: 3.4em; overflow: hidden; }
   html body.touch.phone #prompt .sm { font-size: 10px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 }
+/* =============================== [push] UI polish: whole words everywhere, one look for every panel, HUD readable on bright and dark =============================== */
+/* [push] difficulty cards: the full name always shows; the skulls drop under it when the card is narrow (was MEDI… / APOC… / ZOMB… on iPhone + iPad) */
+#diffList .dbtn .top { flex-wrap: wrap; row-gap: 4px; }   /* [push] */
+#diffList .dbtn .top b { overflow: visible !important; text-overflow: clip !important; white-space: normal !important; overflow-wrap: normal !important; line-height: 1.05; }   /* [push] */
+/* [push] map blurbs on touch: the whole sentence, wrapped small (was one ellipsised line) */
+html.touch #mapList .dbtn small { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.3 !important; }   /* [push] */
+/* [push] short phones: a slimmer sticky button bar, so the list above gets the room */
+@media (max-height: 400px) {
+  html.touch .screen:is(#diff, #who, #shop, #mp, #result, #_p) .center-panel .btns { padding-top: 6px !important; padding-bottom: max(6px, env(safe-area-inset-bottom)) !important; margin-top: 8px !important; }   /* [push] */
+  html.touch .screen:is(#diff, #who, #shop, #mp, #result, #_p) .center-panel .btns button.m { min-height: 40px; padding: 8px !important; }   /* [push] */
+}
+/* [push] toggles: every on/off option is one gold switch (was a bare white iOS box in pause / accessibility) */
+.center-panel input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 42px !important; height: 24px !important; margin: 0; flex: none; position: relative; cursor: pointer; border-radius: 12px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24); box-sizing: border-box; transition: background .18s, border-color .18s; }   /* [push] */
+.center-panel input[type=checkbox]::after { content: ''; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #cfc8ba; box-shadow: 0 1px 3px rgba(0,0,0,.55); transition: transform .18s, background .18s; }   /* [push] */
+.center-panel input[type=checkbox]:checked { background: #c9a24a; border-color: #e6c170; }   /* [push] */
+.center-panel input[type=checkbox]:checked::after { transform: translateX(18px); background: #fff; }   /* [push] */
+.center-panel input[type=checkbox]:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }   /* [push] */
+/* [push] the game's thoughts / subtitles never float over a menu (a thought fired on the title screen) */
+body:has(:is(#title, #diff, #who, #howto, #saveSlots, #ach, #shop, #mp, #pause).show) #caption { opacity: 0 !important; }   /* [push] */
+/* [push] HUD panels: darker behind the words, so they read over a white wall, snow or noon sand as well as at night */
+#obj { background: linear-gradient(90deg, rgba(8,8,7,.8), rgba(8,8,7,.55) 65%, rgba(8,8,7,.12)) !important; }   /* [push] */
+#vitals { background: linear-gradient(90deg, rgba(8,8,7,.8), rgba(8,8,7,.5) 70%, rgba(8,8,7,.2)) !important; }   /* [push] */
+#weapon { background: linear-gradient(270deg, rgba(8,8,7,.8), rgba(8,8,7,.5) 70%, rgba(8,8,7,.2)) !important; }   /* [push] */
+.hud { text-shadow: 0 0 4px rgba(0,0,0,.85), 0 1px 2px #000 !important; }   /* [push] */
+#compass span { text-shadow: 0 0 4px #000, 0 1px 2px #000; }   /* [push] */
+.slot.none { opacity: 1 !important; } .slot.none > * { opacity: .38; }   /* [push] empty slots: dim icon, the dark tile stays (was see-through over bright scenes) */
+#prompt:not(:empty) { background: linear-gradient(90deg, rgba(8,8,7,.88), rgba(8,8,7,.7)) !important; }   /* [push] */
+/* [push] phone held upright (menus still work): one column of people, grid columns that may shrink, the buttons two by two */
+#diffList, #whoList { grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* [push] (1fr 1fr let a long name push the card off screen) */
+@media (max-width: 560px) {
+  #whoList { grid-template-columns: minmax(0, 1fr) !important; }   /* [push] */
+  #whoList .dbtn { min-width: 0; }   /* [push] */
+  #who .center-panel .btns { flex-wrap: wrap; }   /* [push] */
+  #who .btns.sticky button.m { flex: 1 1 calc(33% - 10px) !important; min-width: 0; letter-spacing: .06em !important; padding: 10px 4px !important; }   /* [push] */
+  #who .center-panel .btns { gap: 8px !important; }   /* [push] */
+  #who .btns.sticky #whoStart { flex-basis: 100% !important; order: 9; margin-left: 0 !important; }   /* [push] */
+  html.touch #diffList, #diffList { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }   /* [push] */
+}
 </style>
 </head>
 <body>

@@ -11,6 +11,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { makeMeleeMesh } from './melee.js';
 import { makeWeaponMesh } from './weapons.js';
 import * as SND from './audio.js';
+import { ARMOR_DEF, armorModel } from './armor.js';   // [armor]
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
@@ -210,10 +211,11 @@ export function itemModel(id) {
   else if (id === 'note') { add(new THREE.PlaneGeometry(0.15, 0.2), m.paper); r = 0.005; }
   else if (MELEEISH[id]) { const w = makeMeleeMesh(id); w.position.y = -0.0; g.add(w); r = 0.016; g.userData.weapon = true; }
   else if (GUNISH[id]) { const w = makeWeaponMesh(id); g.add(w); r = 0.02; g.userData.gun = true; }
+  else if (ARMOR_DEF[id]) { const w = armorModel(id); g.add(w); r = 0.03; }   // [armor] a vest, a helmet, pads: held by an edge
   else { add(new THREE.BoxGeometry(0.06, 0.08, 0.03), m.white); r = 0.016; }
   g.userData.r = r; return g;
 }
-const MELEEISH = { knife: 1, bat: 1, crowbar: 1, machete: 1, axe: 1 }, GUNISH = { pistol: 1, shotgun: 1, sniper: 1 };
+const MELEEISH = { knife: 1, bat: 1, crowbar: 1, machete: 1, axe: 1, katana: 1, longsword: 1, sabre: 1 }, GUNISH = { pistol: 1, shotgun: 1, sniper: 1 };
 // a copy of a real prop off a shelf (the instanced can, bottle or box) — the very one you grabbed
 export function propModel(it) {
   let src = null;
@@ -294,6 +296,14 @@ function measure(sol) {
   const front = (s, y) => ext(s > 0 ? 0.07 : -0.13, s > 0 ? 0.13 : -0.07, y - 0.03, y + 0.03, 1) ?? 0.12;
   const side = (s, y) => { let best = 0; for (let i = 0; i < pts.length; i += 3) { const x = pts[i], yy = pts[i + 1], z = pts[i + 2]; if (Math.abs(yy - y) > 0.03 || Math.abs(z) > 0.06 || Math.abs(x) > halfW - 0.02) continue; if (x * s > best) best = x * s; } return best || halfW * 0.8; };
   const F = { top, bottom, back, halfW, sh: { 1: shTop(1), '-1': shTop(-1) } };
+  // [armor] the torso's own cross-sections from the hips to the base of the neck (js/armor.js fits a vest to them):
+  // the chest's front and the back (in the middle 22 cm) and the half width at the sides (arms left out)
+  F.hipsY = hips.y; F.prof = [];
+  for (let y = hips.y - 0.02; y <= neck.y + 0.001; y += 0.03) {
+    const fr = ext(-0.11, 0.11, y - 0.02, y + 0.02, 1), bk = ext(-0.11, 0.11, y - 0.02, y + 0.02, -1);
+    let sd = 0; for (let i = 0; i < pts.length; i += 3) { const x = pts[i], yy = pts[i + 1], z = pts[i + 2]; if (Math.abs(yy - y) > 0.02 || Math.abs(x) > halfW - 0.02 || z > (fr ?? 0.1) || z < (bk ?? -0.1)) continue; sd = Math.max(sd, Math.abs(x)); }
+    F.prof.push({ y, f: fr ?? 0.1, b: bk ?? -0.1, s: sd || halfW * 0.8 });
+  }
   F.strap = {};
   for (const s of [1, -1]) {
     const sy = F.sh[s], yA = sy - 0.1, yB = Math.max(bottom + 0.2, -0.08), yC = Math.max(bottom + 0.12, -0.16);
@@ -355,6 +365,16 @@ export class Pack {
         new V3(s * (W / 2 * this.k - 0.03), this.base.y - pk + 0.06, F.back - 0.03),
       ];
     }
+    this.wornPts0 = { 1: this.wornPts[1].map(p => p.clone()), '-1': this.wornPts[-1].map(p => p.clone()) };   // [armor]
+    if (this.armorFit) this.setArmorFit(this.armorFit.f, this.armorFit.b, true);
+    this.strapDirty = true;
+  }
+  // [armor] a vest under the pack: the pack sits out by the vest's thickness at the back, the straps lie over its front
+  setArmorFit(f = 0, b = 0, force = false) {
+    const A = this.armorFit || { f: 0, b: 0 }; if (!force && Math.abs(A.f - f) < 1e-4 && Math.abs(A.b - b) < 1e-4) return;
+    this.armorFit = { f, b }; this.armorZ = b;
+    if (!this.wornPts0) return;
+    for (const s of [1, -1]) this.wornPts[s] = this.wornPts0[s].map((p, i) => { const q = p.clone(); if (i === 0 || i === 8) q.z -= b; else if (i === 1) { q.z -= b * 0.6; q.y += f * 0.6; } else if (i === 2) q.y += f; else if (i === 3) { q.z += f; q.y += f * 0.5; } else if (i === 7) { q.x += s * f * 0.9; q.z -= b * 0.3; } else q.z += f; return q; });
     this.strapDirty = true;
   }
   detach() { this.holder.removeFromParent(); this.sol = null; }
@@ -432,13 +452,13 @@ export class Pack {
     P.body.scale.set(sx, 1, sz);
     // the swing round from your back to your front (round your right side), and tipped toward you to look in
     // eased: it starts slow off the shoulder, swings fast round your side and slows into your hands (no robot turn)
-    const s = this.swing, se = s * s * (3 - 2 * s), a = se * Math.PI, rBack = -this.base.z, rFront = 0.36;
+    const s = this.swing, se = s * s * (3 - 2 * s), a = se * Math.PI, rBack = -(this.base.z - (this.armorZ || 0)), rFront = 0.36;
     const r = lerp(rBack, rFront, smooth(0, 1, se)), y = lerp(this.base.y, -0.3, smooth(0.1, 0.9, se));
     P.root.position.set(-Math.sin(a) * r * 1.05, y + Math.sin(a) * 0.06, -Math.cos(a) * r);
     // a small settle as it lands in front of you (weight swinging on in your hands)
     const settle = Math.sin(clamp((s - 0.85) / 0.15, 0, 1) * Math.PI) * 0.06;
     P.root.rotation.set(0, a, settle); P.root.rotateX(-0.42 * smooth(0.6, 1, se));
-    if (s < 0.001) P.root.position.z = this.base.z;
+    if (s < 0.001) P.root.position.z = this.base.z - (this.armorZ || 0);   // [armor]
     // the zip: pull A runs from the right side round the front to the left; the lid falls open behind it
     const zu = this.zip;
     P.pullA.position.copy(P.seam.getPoint(lerp(0.96, 0.05, zu))); P.pullA.rotation.set(0.15, 0, 0);

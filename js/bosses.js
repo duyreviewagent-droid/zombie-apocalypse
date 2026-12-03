@@ -319,7 +319,9 @@ function giantThink(u, dt, P, G) {
     while (Zb.gpI < p.length - 1 && Math.hypot(p[Zb.gpI][0] - S.pos.x, p[Zb.gpI][1] - S.pos.z) < 2.6) Zb.gpI++;
     dir = Math.atan2(p[Zb.gpI][0] - S.pos.x, p[Zb.gpI][1] - S.pos.z);
   }
-  if (pd > 3.8 && !Zb.stomp) { cmd.move = dir; cmd.speed = u.walkSpeed; }
+  // [push] something that size can't snap round: its heading swings over to the path's next leg (no jerk at every corner)
+  { const wp = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b)); if (Zb.gDir == null) Zb.gDir = dir; else { const d = wp(dir, Zb.gDir); Zb.gDir = wp(Zb.gDir + d * (1 - Math.exp(-dt * (Math.abs(d) > 1.4 ? 4 : 2.2))), 0); } dir = Zb.gDir; }   // [push]
+  if (pd > 3.8 && !Zb.stomp) { cmd.move = dir; cmd.speed = u.walkSpeed * clamp((pd - 3.8) / 2.5 + 0.35, 0.35, 1); }   // [push] it slows into its last steps, no dead stop
   cmd.face = pd < 14 ? Math.atan2(T.s.pos.x - S.pos.x, T.s.pos.z - S.pos.z) : dir;
   // the stomp: its arms come down and its foot with them
   Zb.atkT -= dt;

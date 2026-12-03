@@ -125,6 +125,8 @@ export function prepareKind(gltf, motion, moves) {
       const p = root.worldToLocal(B.Hips.getWorldPosition(new THREE.Vector3())); a.stop(); return p;
     };
     info.ddEnd = at(ac.Death_D, ac.Death_D.duration - 0.05); info.layStart = at(ac.LayToIdle, 0);
+    // [push] ankle / ball-of-foot heights standing in the idle (foot planting: how high each sits when it's down)
+    if (B.LeftToeBase) { const a = mixer.clipAction(clips.idle); a.play(); mixer.setTime(0); root.updateMatrixWorld(true); const y = o => o.getWorldPosition(new THREE.Vector3()).y / (root.scale.y || 1); info.footRest = { a: Math.min(y(B.LeftFoot), y(B.RightFoot)), t: Math.min(y(B.LeftToeBase), y(B.RightToeBase)) }; a.stop(); }
     // [extra] a second captured death: blown flat on the back (the knock-back cut at the moment the hips hit the floor;
     // its slide across the room was on the root bone, which the retarget drops, so it goes down on the spot)
     const kb = ac.Hit_Knockback_RM;
@@ -139,7 +141,7 @@ export function prepareKind(gltf, motion, moves) {
   root.updateMatrixWorld(true);
   const hipY = B.Hips.getWorldPosition(new THREE.Vector3()).y;
   return {
-    root, clips: { ...clips, ...ac }, upper, info, hipY, release,
+    root, clips: { ...clips, ...ac }, upper, info, hipY, release, footRest: info.footRest,   // [push] footRest
     vw: info.walk.speed, vr: info.run.speed, vc: info.crouch.speed,
     offW: info.walk.strike / info.walk.duration, offR: info.run.strike / info.run.duration, offC: info.crouch.strike / info.crouch.duration,
   };
@@ -235,6 +237,7 @@ export class Soldier {
     this.jump.st = 'ground'; this.jump.y = 0; this.jump.w = 0; this.jump.fall = false; this.fallYaw = null;
     this.gy = null; this.gyT = y; this.pos.gy = y; this.mant = null;
     this.pivot.rotation.set(0, yaw, 0);
+    this.fl = null;   // [push] (a teleport: the planted feet let go)
   }
   // put the feet on a floor at height y right now (no fall, no smoothing)
   setGround(y) { this.gy = this.gyT = y; this.pos.gy = y; this.jump.y = 0; this.jump.fall = false; if (this.jump.st === 'air') this.jump.st = 'ground'; }
@@ -580,6 +583,7 @@ export class Soldier {
         this.legIK('Left', I.l - drop); this.legIK('Right', I.r - drop);
       } else if (this.root.position.y !== 0) this.root.position.y = 0;
     }
+    this.plantFeet(dt, lying, actTotal, J);   // [push]
     if (lying) {   // how far would the lowest part of the body be under the floor?  [corpse] (on the finished pose; used next frame)
       const k = this.root.scale.y; let need = 0;
       for (const [n, r] of BODY_R) { const bn = this.B[n]; if (!bn) continue; bn.getWorldPosition(vLift); need = Math.max(need, r * k - (vLift.y - this.pivot.position.y + J.y)); }
@@ -739,15 +743,55 @@ export class Soldier {
     const th = B[P + 'HandThumb2'];
     if (th) turnInHand(th, hand, X.f, 0.3 * curl * w);
   }
+  // [push] foot planting: a foot on the floor stays where it was put. The captured stride, played faster or slower than it
+  // was captured, blended walk -> run, started, stopped or turned on the spot, moves a planted foot a little across the
+  // ground (skating). Each frame the part of the foot carrying the weight (heel or ball) is checked: whatever it moved
+  // while down is taken back out (leg IK); once it lifts, the correction melts away over the swing. Also keeps toes out of
+  // the floor (crouching, landing). Only for people near the camera (14 m; phones / tablets 10 m), alive and on their feet.
+  plantFeet(dt, lying, actTotal, J) {
+    const B = this.B, R = this.kind.footRest;
+    const near = R && !this.kind.zombie && !lying && !this.dead && !this.mant && !this.fly && (this.camD2 ?? 0) < (tier() ? 100 : 196) && B.LeftToeBase && B.RightToeBase;
+    const on = near && J.st !== 'air' && J.st !== 'prep';
+    if (!on && this.fl) { this.fl.ok = false; for (const F of this.fl.f) { F.ox = damp(F.ox, 0, 12, dt); F.oz = damp(F.oz, 0, 12, dt); F.ca = F.ct = 0; } }
+    const L = this.fl ||= { ok: false, f: [0, 1].map(() => ({ a: new THREE.Vector3(), t: new THREE.Vector3(), ox: 0, oz: 0, w: 0 })) };
+    const sc = this.root.scale.y, ra = R ? R.a * sc : 0, rt = R ? R.t * sc : 0, I = this.ik;
+    const gain = on ? (1 - actTotal) * (1 - J.w * 0.5) : 0;
+    for (let k = 0; k < 2; k++) {
+      const F = L.f[k], P = k ? 'Right' : 'Left';
+      if (near) {
+        const ft = B[P + 'Foot'], toe = B[P + 'ToeBase'];
+        ft.getWorldPosition(pa); toe.getWorldPosition(pb);
+        const floor = (this.gy ?? 0) + this.liftK + (I ? (k ? I.r : I.l) : 0);
+        const ha = pa.y - floor - ra, ht = pb.y - floor - rt;
+        const ca0 = 1 - smooth(0.018, 0.045, ha), ct0 = 1 - smooth(0.018, 0.045, ht);
+        const ca = Math.min(ca0, F.ca ?? 0), ct = Math.min(ct0, F.ct ?? 0), c = Math.max(ca, ct) * gain;   // down this frame AND the last (a foot still coming down isn't skating)
+        F.ca = ca0; F.ct = ct0;
+        if (on && L.ok && c > 0.01) {
+          // how far the weight-bearing point moved since last frame (heel and ball weighted by how firmly each is down)
+          const sx = ((pa.x - F.a.x) * ca + (pb.x - F.t.x) * ct) / (ca + ct), sz = ((pa.z - F.a.z) * ca + (pb.z - F.t.z) * ct) / (ca + ct);
+          if (sx * sx + sz * sz < 0.09) { F.ox -= sx * c; F.oz -= sz * c; }
+        }
+        const rel = on ? 1 - Math.max(ca0, ct0) * gain : 0;   // lifting: let the correction go (fully gone by mid-swing)
+        if (rel > 0.01) { const e = Math.exp(-14 * rel * dt); F.ox *= e; F.oz *= e; }
+        const m = Math.hypot(F.ox, F.oz), mx = 0.16 * sc; if (m > mx) { F.ox *= mx / m; F.oz *= mx / m; }
+        F.a.copy(pa); F.t.copy(pb);
+        // toes / heel never sink into the floor
+        F.up = Math.max(0, -ht - 0.004, -ha - 0.004) * (1 - actTotal);
+      } else F.up = 0;
+      if (Math.abs(F.ox) > 0.002 || Math.abs(F.oz) > 0.002 || F.up > 0.002) this.legIK(P, F.up, F.ox, F.oz);
+    }
+    L.ok = !!on;
+  }
   // [fix100] two-bone leg IK: lift this foot by r metres (world up), knee keeps its own bend direction, foot stays level
-  legIK(P, r) {
-    if (r < 0.003) return;
+  // [push] (dx, dz: also move it across the floor — the planted-foot correction)
+  legIK(P, r, dx = 0, dz = 0) {
+    if (r < 0.003 && Math.abs(dx) < 0.002 && Math.abs(dz) < 0.002) return;
     const B = this.B, up = B[P + 'UpLeg'], lo = B[P + 'Leg'], ft = B[P + 'Foot'];
     if (!up || !lo || !ft) return;
     ft.getWorldQuaternion(qF1);
     up.getWorldPosition(pa); lo.getWorldPosition(pb); ft.getWorldPosition(pc);
     const l1 = pa.distanceTo(pb), l2 = pb.distanceTo(pc);
-    const tgt = pf.copy(pc); tgt.y += r;
+    const tgt = pf.copy(pc); tgt.y += Math.max(0, r); tgt.x += dx; tgt.z += dz;   // [push]
     const dn = pd.copy(tgt).sub(pa); let dist = dn.length(); if (dist < 1e-4) return;
     dn.divideScalar(dist); dist = clamp(dist, Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.999);
     const cosA = clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);

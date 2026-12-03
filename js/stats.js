@@ -8,9 +8,9 @@
 // if the page closes mid-run, folded in as 'abandoned' next launch (nothing you did is lost).
 import { icon } from './icons.js';
 
-export const WEAPONS = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe', 'pistol', 'shotgun', 'sniper', 'rpg', 'molotov', 'car', 'other'];   // [fix100] +rpg
-const W_NAME = { fists: 'Fists', knife: 'Knife', bat: 'Bat', crowbar: 'Crowbar', machete: 'Machete', axe: 'Axe', pistol: 'Pistol', shotgun: 'Shotgun', sniper: 'Rifle', rpg: 'RPG', molotov: 'Molotov', car: 'Vehicle', other: 'Other' };
-const W_ICON = { fists: 'fist', knife: 'knife', bat: 'bat', crowbar: 'crowbar', machete: 'machete', axe: 'axe', pistol: 'pistol', shotgun: 'shotgun', sniper: 'rifle', rpg: 'dmg', molotov: 'flame', car: 'keys', other: 'dmg' };
+export const WEAPONS = ['fists', 'knife', 'bat', 'crowbar', 'machete', 'axe', 'katana', 'longsword', 'sabre', 'pistol', 'shotgun', 'sniper', 'rpg', 'molotov', 'car', 'other'];   // [fix100] +rpg
+const W_NAME = { fists: 'Fists', knife: 'Knife', bat: 'Bat', crowbar: 'Crowbar', machete: 'Machete', axe: 'Axe', katana: 'Katana', longsword: 'Longsword', sabre: 'Sabre', pistol: 'Pistol', shotgun: 'Shotgun', sniper: 'Rifle', rpg: 'RPG', molotov: 'Molotov', car: 'Vehicle', other: 'Other' };
+const W_ICON = { fists: 'fist', knife: 'knife', bat: 'bat', crowbar: 'crowbar', machete: 'machete', axe: 'axe', katana: 'katana', longsword: 'longsword', sabre: 'sabre', pistol: 'pistol', shotgun: 'shotgun', sniper: 'rifle', rpg: 'dmg', molotov: 'flame', car: 'keys', other: 'dmg' };
 export const CAUSES = ['eaten', 'turned', 'bled', 'starved', 'thirst', 'burned', 'fall', 'crash', 'other'];
 const C_NAME = { eaten: 'Eaten', turned: 'Turned', bled: 'Bled out', starved: 'Starved', thirst: 'Thirst', burned: 'Burned', fall: 'Fell', crash: 'Crashed', other: 'Other' };
 const C_ICON = { eaten: 'zombie', turned: 'bio', bled: 'blood', starved: 'food', thirst: 'water', burned: 'flame', fall: 'speed', crash: 'keys', other: 'skull' };

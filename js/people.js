@@ -42,6 +42,71 @@ const pend = [];
 const FEM_OUT = [[0x7a1f2b, 0x7a1f2b], [0xe08a7a, 0x34496e], [0x2a3f6a, 0x2a3f6a], [0xd8b04a, 0x232323], [0x8c7fa8, 0x9a9a98], [0x2e5a48, 0x2e5a48],
   [0xf0ece2, 0x5a2a2a], [0x2f8a8a, 0xb8a888], [0xc85a8a, 0x1f2a44], [0x1e1e22, 0x1e1e22], [0x6f8a5a, 0xe2dccb], [0xb4602a, 0x2a2f45], [0xa83232, 0x232323], [0x9ab8d8, 0x4a4a4e]];
 let FEM_N = 0;
+// [push] every map its own faces: a body borrowed for the desert's priest isn't the prison warden's twin. Looks are keyed
+// by map + who they are (looks.js keeps every look apart from every other), and the job shows in the clothes: inmates
+// in orange, guards in grey, stewards in hi-vis, a nurse in scrubs, the captain in the club's claret. A uniform shade
+// is nudged per person (a little faded, a little newer), so no two in the same uniform are one colour either.
+const FITS = [   // [push] [what they do / wear, [top, bottom], extras]
+  [/orange jumpsuit|inmate/, [0xf0761a, 0xf0761a], { glasses: 'none' }],
+  [/warden|navy suit/, [0x1d2740, 0x1d2740], { hat: 'none', facial: 'none' }],
+  [/police/, [0xc8d22a, 0x161a26], { hat: 'cap', hatCol: 0, glasses: 'none' }],
+  [/steward|hi-vis/, [0xd6e01e, 0x22252a], { hat: 'cap', hatCol: 0 }],
+  [/guard|sergeant|grey uniform|officer/, [0x5b6672, 0x252a31], { hat: 'none' }],
+  [/paramedic|first-aider/, [0x2f6a3a, 0x2f6a3a]],
+  [/captain|footballer|claret kit|\bkit\b(?! bag)/, [0x7a1f2b, 0xecebe6], { hat: 'none', glasses: 'none', hair: 'buzz' }],
+  [/doctor|white coat|lab coat/, [0xeceae4, 0x4f8a90]],
+  [/scrubs|nurse/, [0x8fb8d4, 0x8fb8d4]],
+  [/cassock|chapel|priest/, [0x16161a, 0x16161a], { facial: 'none' }],
+  [/green overalls|groundsman/, [0x3c5a2c, 0x3c5a2c]],
+  [/overalls|mechanic/, [0x2a2c30, 0x2a2c30]],
+  [/robe|well-keeper/, [0xe2dac6, 0xe2dac6], { facial: 'full', hairCol: 13, hair: 'balding', glasses: 'none' }],
+  [/flight jacket|pilot/, [0x5e3e24, 0x55603a]],
+  [/spice|headscarf|stall/, [0x2e3a78, 0x7a4a2a]],
+  [/ranger/, [0x4f5a34, 0x3e3a2a], { hat: 'cowboy', hatCol: 3 }],
+  [/khaki|virologist/, [0xb8a878, 0x6a5a48]],
+  [/skipper|boat/, [0x4f6f8f, 0x2a3450], { hat: 'cap', hatCol: 1 }],
+  [/guide|rain jacket/, [0x3a6a3a, 0x4a4a32]],
+  [/field vest|geochemist/, [0x8a7a55, 0x4a4a32]],
+  [/programme|club fleece/, [0x7a1f2b, 0x2a2f45], { glasses: 'round' }],
+  [/scarf|bobble|cousin|\bfan\b/, [0x22304e, 0x34496e], { hat: 'beanie', hatCol: 2 }],
+  [/villager|porter/, null],
+];
+const hashS = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+function shade(hex, k) { const c = new THREE.Color(hex); c.multiplyScalar(k); return c.getHex(); }
+function fitFor(text, key) {   // [push] [top, bottom] for this job (null: their own clothes), shaded a touch per person
+  const t = String(text || '').toLowerCase();
+  for (const [re, f, acc] of FITS) if (re.test(t)) {
+    if (!f) return { fit: null, acc };
+    const h = hashS(key), k1 = 0.9 + (h % 17) / 80, k2 = 0.9 + ((h >> 5) % 17) / 80;
+    return { fit: f[0] === f[1] ? [shade(f[0], k1), shade(f[0], k1)] : [shade(f[0], k1), shade(f[1], k2)], acc };
+  }
+  return { fit: null, acc: null };
+}
+function accessorize(L, text, acc) {   // [push] what the story says they wear: glasses, a cap, a straw hat, a white beard
+  const t = String(text || '').toLowerCase(), fem = L.body === 'michelle';
+  if (/aviator|sunglass/.test(t)) L.glasses = 'sun';
+  else if (/glasses|reading/.test(t)) { if (L.glasses === 'none' || L.glasses === 'sun') L.glasses = 'square'; }
+  if (acc) for (const k in acc) if (!(fem && /^(hat|facial)$/.test(k))) L[k] = acc[k];
+  if (!fem) {
+    if (/straw hat|wide hat|sun hat|cowboy/.test(t)) L.hat = 'cowboy';
+    else if (/\bcap\b/.test(t) && !(acc && acc.hat)) L.hat = 'cap';
+    else if (/bobble|beanie/.test(t)) L.hat = 'beanie';
+    if (/beard/.test(t)) L.facial = 'full';
+    if (/white beard|\bold\b/.test(t)) L.hairCol = 13;
+    if (/forearms like hams|\bbig\b/.test(t)) { L.w = Math.max(L.w, 1.06) * 1.05; L.d = Math.max(L.d, 1.03); }
+    if (L.hat === 'cowboy' && L.hair === 'curly') L.hair = 'crop';
+  }
+  if (L.hat !== 'none' && L.hat === 'cap' && /\bkit\b|captain/.test(t)) L.hat = 'none';
+}
+// [push] a different look on this body (the same key always gives the same person back; nothing is rebuilt twice)
+function dress(u, key, text = '', acc = null) {
+  if (u.lookKey === key) return;
+  const L = LOOKS.lookFor(key, u.body);
+  if (!L.dressed && (text || acc)) { accessorize(L, text, acc); L.sig = LOOKS.sigOf(L); }
+  L.dressed = true;
+  u.look = LOOKS.applyLook(u.s, L); u.lookKey = key;
+  u.scl.set(L.w, L.h, L.w * L.d); u.sizeK = (L.h + L.w) / 2; u.s.root.scale.copy(u.scl);
+}
 // ---------------------------------------------------------------- making them (once, while loading)
 // who's who: Dale, Gary, Raj, Linda, Deb, Tom, Jesse, Morgan, the couple on the lawn, the gardener, then the walkers
 const BODIES = ['coach', 'butler', 'human', 'michelle', 'michelle', 'coach', 'butler', 'michelle', 'michelle', 'butler', 'michelle', 'michelle', 'coach', 'michelle', 'human', 'michelle', 'butler', 'michelle', 'coach'];
@@ -70,7 +135,7 @@ function makeOne(i, body = BODIES[i % BODIES.length]) {
   const hk = L.h, bk = L.w, scl = V(bk, hk, bk * L.d);
   s.root.scale.copy(scl);
   // team 3: not the player's side, so a stray shot or a blast of yours really hurts them (and they react to it)
-  const u = { femOut, s, npc: true, team: 3, scl, sizeK: (hk + bk) / 2, id: 9000 + i, i, body, kind0: kind, look, hp: 100, maxHp: 100, alive: false, active: false, hidden: true, kills: 0, deaths: 0, name: '', role: 'walker', st: 'off', doorsOpen: [] };
+  const u = { femOut, femOut0: femOut, lookKey: 'p' + i, s, npc: true,   /* [push] femOut0/lookKey: their Maple look, to come back to */ team: 3, scl, sizeK: (hk + bk) / 2, id: 9000 + i, i, body, kind0: kind, look, hp: 100, maxHp: 100, alive: false, active: false, hidden: true, kills: 0, deaths: 0, name: '', role: 'walker', st: 'off', doorsOpen: [] };
   u.pers = persona(i); PPL.list.push(u); sayOn(u); u.pace = pace;
   return u;
 }
@@ -118,6 +183,7 @@ function reset(u, role, name, x, z, yaw, st, extra = {}) {
   restore(u);
   if (u.inHouse) { if (u.inHouse.occupied === u) u.inHouse.occupied = null; u.inHouse = null; }
   Object.assign(u, { role, name, st, alive: true, active: true, hidden: false, gone: false, hp: 100, maxHp: 100, hpSeen: 100, lastHitT: null, hitSeenT: null, downAt: 0, turnAt: 0, doomed: false, bubble: null, greetT: 0, talkI: 0, t: rnd(0.5, 4), path: null, pi: 0, goal: null, home: null, threat: null, safe: null, swingT: 0, weapon: null, found: 0, stuckT: 0, lastP: V(x, 0, z), side: null, lineT: 0, enter: null, exit: null, inHouse: null, doorsOpen: [], visitT: 0, errand: null, group: null, partner: null, trip: null, holdT: 0, held: null, plan: null, prey: false, chased: false, infectAt: 0, sickSaid: false, amb: null, rode: false, called: false, med: null, target: null, hostile: false, revenge: false, distrust: false, hitByMe: 0, angry: 0, left: false, limp: 0, bleed: 0, stag: null, stagT: 0, koUp: false, heli: null, boarded: false, fistsOnly: false, cornered: 0, massK: 1, kneelAt: null, lines: null, short: null }, extra);   // [fix100] cornered/massK/kneelAt/lines/short
+  u.roam = extra.roam || null; u.mvA = null; u.work = extra.work || null;   // [push] roam: a patch of ground of their own to wander; mvA: the smoothed heading
   u.pers = { ...persona(u.i), ...(CAST_P[name] || {}) }; u.h = null; u.paceK = 0; u.runK = 0; u.flock = null; u.flockF = null; u.bonds = []; u.said = null;
   u.s.place(x, z, yaw); u.s.setVisible(true);
   if (role === 'bro') uniformOn(u, BEN_TOP, BEN_BOT);
@@ -175,6 +241,7 @@ function clearProps() { PPL.camOn = null; for (const k of ['burger', 'spatula', 
 // everybody in their place, 10:30 on a Saturday morning
 export function castCalm() {
   const W = X.world, L = PPL.list; PPL.mapCast = false;   // [fix100]
+  for (const u of L) if (u.lookKey !== 'p' + u.i) { dress(u, 'p' + u.i); u.femOut = u.femOut0; }   // [push] back from another map: their own Maple faces and clothes
   for (const u of L) { restore(u); u.active = false; u.alive = false; u.hidden = true; u.gone = true; u.s.setVisible(false); }
   for (const h of W.houses) h.occupied = null;
   for (const D of W.doors) D.locked = false;
@@ -183,7 +250,7 @@ export function castCalm() {
   let k = 0; const next = () => L[k++];
   // Dale, washing his pickup on the driveway of 68 Main
   const T = W.truck;
-  { const u = next(); reset(u, 'dale', 'DALE', T.x + 1.45, T.z + 0.4, -Math.PI / 2, 'kneel'); PPL.cast.dale = u; }
+  { const u = next(); reset(u, 'dale', 'DALE', T.x + 1.45, T.z + 0.4, -Math.PI / 2, 'kneel'); PPL.cast.dale = u; if (u.daleBody) vestOn(u.s); }   // [push] (vestOn: his orange work vest, back on after restore())
   // at the Quick Stop: Raj inside at his grill with two in line for a burger (Jesse and Morgan); out front, Gary with his
   // burger, his wife Linda, Tom and Deb, stood round talking
   const mk = (role, name, x, z, yaw, st, extra) => { const u = next(); reset(u, role, name, x, z, yaw, st, extra); PPL.cast[name.toLowerCase()] = u; return u; };
@@ -232,24 +299,69 @@ export function castMap(cast, spots) {
   clearProps(); pend.length = 0;
   PPL.cast = {}; PPL.phase = 'calm'; PPL.talker = null; PPL.talkT = 0; PPL.flockAt = 0; PPL.marketOn = false; PPL.mapCast = true;
   const pb = (X.P() && X.P().body) || '', used = new Set();
+  const mapK = W.mapId || (cast || []).map(c => c && c.id).join('');   // [push] whose faces: this map's
   for (const c of cast || []) {
     if (!c || !c.name || !c.lines || !c.lines.length || /missing|patient zero|kids|twins/i.test((c.role || '') + ' ' + c.name)) continue;
-    const sp = spots && spots[c.at]; if (!sp || sp.x == null) continue;
+    const sp = spots && (spots[c.at] || spots.start); if (!sp || sp.x == null) continue;   // [push] (a spot the map doesn't have: by where you start)
     const nick = /"([^"]+)"/.exec(c.name), w = c.name.replace(/"[^"]*"\s*/, '').split(/\s+/).filter(x => !/^(sgt\.?|dr\.?|officer|warden|mr\.?|mrs\.?)$/i.test(x));
     const short = nick ? nick[1] : /^(father|old|big)$/i.test(w[0]) && w[1] ? w[0] + ' ' + w[1] : w[0];
     const fem = FEM_NAMES.test(short.normalize('NFD').replace(/[̀-ͯ]/g, '')) || FEM_NAMES.test(short);
     const ok = v => !used.has(v) && !v.boarded && (v.body === 'michelle') === fem;
     const u = L.find(v => ok(v) && v.body !== pb) || L.find(ok); if (!u) continue;
     used.add(u);
+    { const txt = (c.role || '') + ' ' + (c.look || ''), key = mapK + ':' + c.id, F = fitFor(txt, key); dress(u, key, txt, F.acc); u.femOut = F.fit; }   // [push] their own face on this map, in their work clothes
     // a step off the spot itself (that's where the story's marker and notes are), on open ground
     let x = sp.x, z = sp.z;
     for (let k = 0; k < 8; k++) { const a = (k / 8) * 6.283 + u.i, tx = sp.x + Math.sin(a) * 1.4, tz = sp.z + Math.cos(a) * 1.4; if (W.walkable(tx, tz)) { x = tx; z = tz; break; } }
-    reset(u, 'cast', short.toUpperCase(), x, z, sp.yaw ?? Math.atan2(sp.x - x, sp.z - z) + Math.PI, 'stand', { lines: c.lines.map(l => String(l).replace(/^"|"$/g, '')), short, castId: c.id });
+    reset(u, 'cast', short.toUpperCase(), x, z, sp.yaw ?? Math.atan2(sp.x - x, sp.z - z) + Math.PI, 'stand', { lines: c.lines.map(l => String(l).replace(/^"|"$/g, '')), short, castId: c.id, roam: sp.y != null ? null : { x, z, r: 1.6, yaw0: null }, work: WORK.test((c.role || '') + ' ' + (c.look || '')) });   // [push] roam/work
     if (sp.y != null) u.s.place(x, z, u.s.yaw, sp.y);
     PPL.cast[c.id] = u;
   }
+  extrasFor(W.mapId, spots, used, mapK, pb);   // [push] the rest of the place: inmates in the yard, villagers, stewards...
   syncList();
 }
+// [push] the people who fill a map out round the story's cast, each in their job's clothes, wandering their own patch:
+// [spot, count on a computer, count on a phone, who (FITS text), lines, roam radius, men only]
+const WORK = /mechanic|stall|cook|kitchen|laundry|groundsman|nurse|doctor|seller|programme|first-aider|well-keeper|skipper/i;
+const EXTRAS = {
+  prison: [['yard', 5, 2, 'inmate', ['What you looking at?', 'Yard\'s got twenty minutes. Make it count.', 'Heard they brought a new guy in sick. Real sick.', 'Keep walking.'], 9, true],
+    ['yard', 1, 1, 'guard', ['Keep it moving.', 'Count\'s at one. Don\'t be late for it.', 'Stay off the fence line.'], 6, false]],
+  desert: [['market', 2, 1, 'villager', ['Hot one today.', 'Amira\'s paprika is the best in the valley.', 'The mail plane\'s late again.'], 6, false],
+    ['square', 1, 1, 'villager', ['Father Tomás rings that bell at noon. Forty years, never missed.', 'You want water, go early. The well runs slow by noon.'], 6, false],
+    ['well', 1, 0, 'villager', ['Old Omar always drinks first. Nobody argues.'], 4, false]],
+  jungle: [['ranger', 1, 1, 'ranger', ['This valley is a reserve. Stay on the trails.', 'The monkeys went quiet two days ago. They never go quiet.'], 5, false],
+    ['beachCamp', 2, 1, 'porter', ['The crates for the cave lab go up tomorrow.', 'Doctora Ruiz says nobody crosses the river alone.'], 6, true]],
+  stadium: [['concourseN', 1, 1, 'steward hi-vis', ['Tickets ready, please.', 'No re-entry once you\'re in.'], 5, false],
+    ['ticketOffice', 1, 0, 'steward hi-vis', ['Collections on the left, ticket sales on the right.'], 4, false],
+    ['tunnel', 2, 1, 'footballer kit', ['Can\'t stop. Warm-up.', 'Big night. Make some noise for us!'], 3, true],
+    ['statue', 2, 0, 'fan scarf', ['Come on you Harbor!', 'Thirty-one years we\'ve waited for this.'], 6, false]],
+};
+function extrasFor(id, spots, used, mapK, pb) {
+  const W = X.world, L = PPL.list, mob = tier() > 0;
+  let k = 0;
+  for (const [at, nD, nM, who, lines, r, men] of EXTRAS[id] || []) {
+    const sp = spots && spots[at]; if (!sp || sp.x == null || sp.y) continue;
+    for (let n = 0; n < (mob ? nM : nD); n++, k++) {
+      const ok = v => !used.has(v) && !v.boarded && !v.daleBody && (!men || v.body !== 'michelle');
+      const u = L.find(v => ok(v) && v.body !== pb) || L.find(ok); if (!u) return;
+      // a place of their own on open ground, not on top of anybody else
+      let x = null, z = null;
+      for (let t = 0; t < 14 && x == null; t++) {
+        const a = hashS(mapK + at + n + t) / 4294967296 * 6.283, d = 1.6 + ((t * 0.37 + n * 0.61) % 1) * (r * 0.7), tx = sp.x + Math.sin(a) * d, tz = sp.z + Math.cos(a) * d;
+        if (W.walkable(tx, tz) && ![...used].some(v => Math.hypot(v.s.pos.x - tx, v.s.pos.z - tz) < 1.3)) { x = tx; z = tz; }
+      }
+      if (x == null) continue;
+      used.add(u);
+      const key = mapK + ':x' + k, F = fitFor(who, key);
+      dress(u, key, who, F.acc);
+      u.femOut = F.fit || (EARTH[id] ? EARTH[id][hashS(key) % EARTH[id].length] : null);
+      reset(u, 'cast', '', x, z, rnd(-3.1, 3.1), 'stand', { lines, roam: { x: sp.x, z: sp.z, r, yaw0: null }, work: false });
+    }
+  }
+}
+// [push] what a village wears on a hot day (the desert), what a camp crew wears in the jungle: their own clothes, in these
+const EARTH = { desert: [[0xe4dccb, 0x8a6a48], [0xb08a5a, 0x4a3a2a], [0x9a4a2a, 0xd8cfb8], [0x5a6a7a, 0xe6e0d0], [0xd8b48a, 0x5a4a3a], [0x2e5a6a, 0xc8b898]],
+  jungle: [[0x6a7a4a, 0x4a4a32], [0x8a7a55, 0x3e3a2a], [0x4a5a3a, 0x6a5a48]] };
 // who's out there (C.npcs, for the dead to find), and who a bullet can hit (C.units)
 function syncList() {
   C.npcs = PPL.list.filter(u => u.active && u.alive && !u.gone);
@@ -1804,6 +1916,7 @@ export function peopleStep(dt, focus) {
       if (C.t > (u.sickT || 0)) { u.sickT = C.t + rnd(1.5, 2.5); if (!S.up) S.playUp('Hit_Chest', { rate: 0.45, fade: 0.3, fadeAt: 1.2, fadeOut: 0.5 }); }
       S.talkT = Math.max(S.talkT || 0, 0.3); S.talkK = 0.45;
     }
+    smoothMove(u, cmd, ddt);   // [push]
     const ox = S.pos.x, oz = S.pos.z;
     S.update(ddt, cmd);
     if (S.speed > 0.2 && C.npcs && !u.sitting) for (const v of C.npcs) {   // [extra] two people on the move never walk through each other
@@ -1852,10 +1965,10 @@ function deepBlocked(x, z) {
   return at(x, z) && at(x + 0.3, z) && at(x - 0.3, z) && at(x, z + 0.3) && at(x, z - 0.3);
 }
 const sideOf = (D, x, z) => (x - D.x) * Math.sin(D.yaw) + (z - D.z) * Math.cos(D.yaw);
-function steer(u, gx, gz, speed, cmd, dt = 1 / 60) {
+function steer(u, gx, gz, speed, cmd, dt = 1 / 60, thru = false) {
   const S = u.s, dx = gx - S.pos.x, dz = gz - S.pos.z, d = Math.hypot(dx, dz);
   if (d < 0.35) return true;
-  cmd.move = Math.atan2(dx, dz); cmd.speed = speed * clamp(d / 1.2, 0.45, 1);
+  cmd.move = Math.atan2(dx, dz); cmd.speed = thru ? speed : speed * clamp(d / 1.2, 0.45, 1);   // [push] thru: a corner on the way, not the end of it (no slowing at every turn)
   // somebody in the way, coming at you: keep to the right and pass them (not shove through)
   const fx = Math.sin(cmd.move), fz = Math.cos(cmd.move), P = X.P(), x = S.pos.x, z = S.pos.z;
   let dodge = 0;
@@ -1875,7 +1988,7 @@ function steer(u, gx, gz, speed, cmd, dt = 1 / 60) {
     if ((-ox * hx - oz * hz) / od < 0.55) continue;   // not heading at them
     const lat = Math.abs(ox * hz - oz * hx); if (lat > 2.4) continue;   // it'll pass by
     const side = (ox * hz - oz * hx) > 0 ? -1 : 1;   // away from its line
-    cmd.move = Math.atan2(side * hz, -side * hx); cmd.speed = Math.max(cmd.speed, speed); dodge = 0; break;
+    cmd.move = Math.atan2(side * hz, -side * hx); cmd.speed = Math.max(cmd.speed, speed); cmd.urgent = true; dodge = 0; break;   // [push] urgent: no easing round out of a car's way
   }
   cmd.move += dodge;
   // stuck: no headway toward where they're going for a second and a half: try sideways; three seconds: a new route
@@ -1903,6 +2016,21 @@ function steer(u, gx, gz, speed, cmd, dt = 1 / 60) {
   }
   return false;
 }
+// [push] on foot without hurry, people turn the way they're going in an arc, not on a pin: the heading eases round, and
+// a turn of more than a right angle slows them to a turning step first (no walking sideways, no feet skating). Anyone
+// running for it, fighting, or getting out of a car's way turns as sharp as they like.
+const URGENT = new Set(['flee', 'panic', 'run', 'escape', 'runto', 'home', 'lockup', 'search', 'holeup', 'fight']);
+function smoothMove(u, cmd, dt) {
+  const S = u.s;
+  if (cmd.move == null || !(cmd.speed > 0)) { u.mvA = null; return; }
+  if (u.mvA == null) u.mvA = S.speed > 0.3 ? S.moveA : S.yaw;
+  if (cmd.speed <= 0.8 || cmd.urgent || URGENT.has(u.st) || u.hostile || u.heli || u.amb || u.trip || u.exit || (u.enter && u.enter.ph > 0) || u.role === 'surv' || u.role === 'medic' || cmd.speed > S.vw * 1.3 || PPL.phase !== 'calm') { u.mvA = cmd.move; return; }   // (a shuffle out of someone's way: a step, not a turn)
+  const d = wrapPi(cmd.move - u.mvA), r = Math.min(Math.abs(d) * 6, 3.6) * dt;
+  u.mvA = wrapPi(u.mvA + clamp(d, -r, r));
+  cmd.move = u.mvA;
+  const off = Math.abs(wrapPi(cmd.move - S.yaw));
+  if (off > 1.0) { cmd.speed *= clamp((2.1 - off) / 1.1, 0.18, 1); cmd.face = cmd.move; }   // facing well away from it: turn first, then go
+}
 // through a door they opened: pull it shut behind them (unless they're running for their life, or someone's in the doorway)
 function closeBehind(u) {
   const S = u.s;
@@ -1924,8 +2052,11 @@ function follow(u, speed, cmd, dt = 1 / 60) {
     return false;
   }
   if (!u.path || !u.path.length) return true;
-  const p = u.path[0];
-  if (steer(u, p[0], p[1], speed, cmd, dt)) { u.path.shift(); if (p[2] === 'look') { u.pauseT = 1.4; u.look0 = u.path.length ? Math.atan2(u.path[0][0] - u.s.pos.x, u.path[0][1] - u.s.pos.z) : u.s.yaw; } if (!u.path.length) return true; }
+  let p = u.path[0];
+  // [push] a corner on the way: round it, not to it — on to the next point once this one's close (never a kerb to look from)
+  if (u.path.length > 1 && p[2] !== 'look' && !u.enter && Math.hypot(p[0] - u.s.pos.x, p[1] - u.s.pos.z) < 0.6) { u.path.shift(); p = u.path[0]; }
+  if (u.h && u.path.length > 1 && (!u.h.gaze || u.h.gaze.until < C.t + 0.1) && Math.hypot(p[0] - u.s.pos.x, p[1] - u.s.pos.z) < 2.6) { const q = u.path[1]; gazeAt(u, q[0], 1.55, q[1], 0.7, 0); }   // [push] the head goes round the corner first
+  if (steer(u, p[0], p[1], speed, cmd, dt, u.path.length > 1 && p[2] !== 'look')) { u.path.shift(); if (p[2] === 'look') { u.pauseT = 1.4; u.look0 = u.path.length ? Math.atan2(u.path[0][0] - u.s.pos.x, u.path[0][1] - u.s.pos.z) : u.s.yaw; } if (!u.path.length) return true; }
   return false;
 }
 function go(u, x, z, maxExp) { u.path = findPath(u.s.pos.x, u.s.pos.z, x, z, maxExp) || [[x, z]]; }
@@ -2014,6 +2145,35 @@ function walker(u, dt, P, W, cmd, pd) {
   return cmd;
 }
 
+// [push] somebody with a place of their own (a stall, a post, a corner of the yard): they stand, turn to look round,
+// stroll a few steps and back, and the ones with a job keep their hands busy at it. Talking to you, they stay put.
+function roamLife(u, dt, P, W, cmd, pd) {
+  const S = u.s, R = u.roam;
+  if (R.yaw0 == null) { R.yaw0 = S.yaw; R.t = rnd(3, 9); }
+  const busy = u.lookT > 0 || (u.bubble && pd < 5) || pd < 1.6;
+  if (R.go) {
+    if (busy) { R.go = null; R.t = rnd(4, 8); return cmd; }
+    const d = Math.hypot(R.go[0] - S.pos.x, R.go[1] - S.pos.z);
+    if (steer(u, R.go[0], R.go[1], S.vw * u.pace() * R.k, cmd, dt) || C.t > R.until || (d < 1.2 && u.stuckT > 1)) { R.go = null; R.t = rnd(5, 14); R.face = Math.random() < 0.5 ? R.yaw0 + rnd(-0.6, 0.6) : S.yaw; }
+    else if (u.h && d > 1.5 && Math.random() < dt * 0.5) gazeAt(u, R.go[0], 1.5, R.go[1], 1, 0);   // eyes on where they're going
+    return cmd;
+  }
+  if (R.face != null && !busy) cmd.face = R.face;
+  if (u.work && !busy && !S.up && !S.act && C.t > (R.workT || 0) && S.speed < 0.2) { R.workT = C.t + rnd(5, 12); if (Math.random() < 0.65) S.playUp('Interact', { rate: rnd(0.55, 0.8), fade: 0.35, fadeAt: rnd(1.1, 1.8), fadeOut: 0.4 }); }   // hands at their work
+  R.t -= dt;
+  if (R.t > 0 || busy) return cmd;
+  R.t = rnd(R.r > 3 ? 6 : 10, R.r > 3 ? 16 : 26);
+  if (Math.random() < (R.r > 3 ? 0.6 : 0.4)) {   // a stroll: somewhere open, in a straight line, in their patch
+    for (let t = 0; t < 8; t++) {
+      const a = rnd(0, 6.283), d = rnd(0.5, 1) * R.r, x = R.x + Math.sin(a) * d, z = R.z + Math.cos(a) * d, L = Math.hypot(x - S.pos.x, z - S.pos.z);
+      if (L < 1.2) continue;
+      let ok = true; for (let q = 1, n = Math.ceil(L / 0.5); q <= n && ok; q++) { const f = q / n; ok = W.walkable(S.pos.x + (x - S.pos.x) * f, S.pos.z + (z - S.pos.z) * f); }
+      if (ok && !deepBlocked(x, z)) { R.go = [x, z]; R.k = rnd(0.62, 0.8); R.until = C.t + L / 0.6 + 4; R.face = null; return cmd; }
+    }
+  }
+  R.face = Math.random() < 0.35 ? R.yaw0 : S.yaw + rnd(0.5, 1.4) * (Math.random() < 0.5 ? -1 : 1);   // or a turn to look round
+  return cmd;
+}
 // the market group talks among themselves: one speaks, the rest look at them
 function groupLife(u, dt, cmd) {
   const S = u.s, G = u.group;
@@ -2054,6 +2214,7 @@ function think(u, dt, P, W) {
     if (pd < 3.2 && u.greetT <= 0 && u.st !== 'eat' && u.st !== 'grill' && X.G.state === 'play') { u.greetT = 40; if (!u.bubble && u.role !== 'market' && Math.random() < 0.45 + u.pers.chatty * 0.6) { u.say(u.role === 'dale' ? `Hey, ${X.G.pname || 'Sam'}!` : u.role === 'bro' ? pickU(u, BEN.hi).replace('Sam', X.G.pname || 'Sam') : u.lines ? pickU(u, ['Hello.', 'Hi there.', 'Morning.', 'Hey.']) : sayLines(u, 'greet'), 2.6); if (armsFree(u) && u.h && Math.random() < 0.5) setPose(u, 'wave', 1.3); } S.lookAt = V(P.s.pos.x, P.s.pos.y + 1.65, P.s.pos.z); u.lookT = 3; }
     if (u.lookT > 0) { u.lookT -= dt; if (u.lookT <= 0) S.lookAt = null; else (S.lookAt ||= V()).set(P.s.pos.x, P.s.pos.y + 1.65, P.s.pos.z); }
     if (u.st === 'walk') return walker(u, dt, P, W, cmd, pd);
+    if (u.st === 'stand' && u.roam) return roamLife(u, dt, P, W, cmd, pd);   // [push] the other maps' people: a patch of their own
     if (u.st === 'chat') { if (u.partner) cmd.face = Math.atan2(u.partner.s.pos.x - S.pos.x, u.partner.s.pos.z - S.pos.z); if (u.partner && !u.bubble && !u.partner.bubble && (!u.h || !u.h.gaze)) (u.h ||= newH(u)) && gazeUnit(u, u.partner, 0.5, 0); chatLife(u, dt); if (u.t <= 0 && !u.bubble) { u.t = rnd(3, 7); S.talkT = rnd(1.5, 3); S.talkK = 0.6; } return cmd; }
     if (u.st === 'grill') {   // Raj at the flat-top, turning burgers; now and then a look round at who's next
       if (u.t <= 0) { u.glance = !u.glance; u.t = u.glance ? rnd(1.6, 2.6) : rnd(5, 9); if (u.glance) { if (S.up) S.ups[S.up].target = 0; S.up = null; if (pd < 12 && Math.random() < 0.35) u.say((['Two more coming right up!', 'Cheese on that?', 'Best deal in town, my friend.', 'Two minutes!']), 2.4); } else S.playUp('Interact', { loop: true, rate: 0.7, fade: 0.3 }); }

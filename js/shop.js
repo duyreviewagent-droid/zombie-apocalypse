@@ -255,6 +255,20 @@ function injectUI() {
   #vitals .zlxHud .ic { width: 16px; height: 16px; color: #e8c860; } #vitals .zlxHud.bump { animation: zlxBump .5s ease; }
   @keyframes zlxBump { 30% { transform: scale(1.12); color: #fff; } }
   #bagSub .zlxChip .ic { color: #e8c860; }
+  /* [push] premium store: a solid panel (the HUD and the world don't show through), the HUD steps back, gold-edged items that lift */
+  #shop { background: radial-gradient(ellipse at 50% 30%, rgba(30,22,8,.5), rgba(0,0,0,.78)); }
+  #shop .zshop { background: var(--grain), linear-gradient(165deg, #1c1a17, #0b0a09) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  #shop .zshop::before { background: #c9a24a !important; box-shadow: 0 0 16px rgba(201,162,74,.55) !important; }
+  #shop .eyebrow { color: #d8b45a !important; }
+  body:has(#shop.show) .hud, body:has(#shop.show) #zCount, body:has(#shop.show) #tc { opacity: 0 !important; pointer-events: none !important; }
+  .zsWallet { background: linear-gradient(90deg, rgba(232,200,96,.16), rgba(232,200,96,.05)) !important; }
+  .zsIt { background: linear-gradient(160deg, rgba(255,255,255,.06), rgba(255,255,255,.015)) !important; transition: border-color .15s, transform .15s, background .15s; }
+  .zsIt:not(.no):hover { border-color: rgba(232,200,96,.6); transform: translateY(-2px); }
+  .zsTop .ic { box-sizing: border-box; width: 30px !important; height: 30px !important; padding: 4px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.08); border-radius: 3px; }
+  .zsNm { font-size: 14px; letter-spacing: .02em; align-self: center; }
+  .zsIt.no { opacity: .62; } .zsIt.no .zsPrice { filter: grayscale(.6); }
+  .zsIt button:not([disabled]) { background: linear-gradient(180deg, rgba(232,200,96,.28), rgba(232,200,96,.12)); font-weight: 600; }
+  html.touch .zsIt button { min-height: 38px; }
   `;
   document.head.appendChild(css);
   const d = document.createElement('div'); d.className = 'screen'; d.id = 'shop';

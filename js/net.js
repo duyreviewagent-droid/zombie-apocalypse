@@ -32,6 +32,25 @@ const NM_A = ['Brave', 'Quiet', 'Lucky', 'Swift', 'Rusty', 'Silver', 'Stormy', '
 export function defaultName() { const r = a => a[Math.floor(Math.random() * a.length)]; return r(NM_A) + r(NM_B) + (10 + Math.floor(Math.random() * 90)); }   // player names: up to 30 characters (p2p.js clips at the same length)
 const DIFF_LIST = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard'], ['extreme', 'Extreme'], ['apocalypse', 'Apocalypse'], ['zombiex', 'ZombieX']];
 const HOLD = new Set(['Death_D', 'Hit_Knockback']), LOOP = new Set(['Fixing_Kneeling']);
+// [mplobby] the host's game rules: picked in the room, synced to everyone (room meta 'opts'), carried in the start
+// settings (settings.opts) — mp.js makes them happen in the game. Defaults = how online play always worked.
+export const OPT_DEF = { spawn: 'group', pvp: 0, ff: 1, revive: 5, lives: 0, zmul: 1, bosses: 1, giant: 1, tod: 'auto', weather: 'random', loot: 'shared', voice: 1, text: 1 };
+export const OPT_UI = [
+  ['spawn', 'SPAWN', [['group', 'All together'], ['random', 'Random spread']]],
+  ['pvp', 'PLAYERS ARE', [[0, 'One team'], [1, 'Enemies (PvP)']]],
+  ['ff', 'FRIENDLY FIRE', [[1, 'On'], [0, 'Off']]],
+  ['revive', 'HOLD E TO REVIVE', [[3, '3 s'], [5, '5 s'], [8, '8 s'], [10, '10 s']]],
+  ['lives', 'REVIVES EACH', [[0, 'Endless'], [1, '1'], [3, '3'], [5, '5']]],
+  ['zmul', 'ZOMBIES', [[0.5, '×0.5'], [0.75, '×0.75'], [1, '×1'], [1.5, '×1.5'], [2, '×2']]],
+  ['bosses', 'BOSSES', [[1, 'On'], [0, 'Off']]],
+  ['giant', 'THE ZOMBIE', [[1, 'On'], [0, 'Off']]],
+  ['tod', 'START AT', [['auto', 'Map normal'], ['morning', 'Morning'], ['noon', 'Noon'], ['evening', 'Evening'], ['night', 'Night']]],
+  ['weather', 'WEATHER', [['random', 'Random'], ['clear', 'Clear'], ['rain', 'Rain']]],
+  ['loot', 'LOOT & zLux', [['shared', 'Shared'], ['individual', 'Each their own']]],
+  ['voice', 'VOICE CHAT', [[1, 'On'], [0, 'Off']]],
+  ['text', 'TEXT CHAT', [[1, 'On'], [0, 'Off']]],
+];
+const cleanOpts = o => { const r = { ...OPT_DEF }; if (o && typeof o === 'object') for (const [k, , l] of OPT_UI) if (l.some(([v]) => v === o[k])) r[k] = o[k]; return r; };
 const NOSAVE = /[?&]nosave=1/.test(location.search);   // [fix100] nosave: never store the name
 const store = { get(k) { try { return NOSAVE ? null : localStorage.getItem(k); } catch { return null; } }, set(k, v) { if (NOSAVE) return; try { localStorage.setItem(k, v); } catch { } } };
 
@@ -40,7 +59,7 @@ let ws = null;
 export let localId = 0;
 // everything about the connection and the room
 const S = { connected: false, want: false, retry: 0, retryT: null, code: '', roomName: '', pub: false, hostId: 0, meta: {}, started: false, settings: null,
-  inGame: false, intent: null, err: '', rooms: [], view: 'home', diff: 'medium', map: 'maple', name: '', max: 4 };
+  inGame: false, intent: null, err: '', rooms: [], view: 'home', diff: 'medium', map: 'maple', name: '', max: 4, opts: { ...OPT_DEF }, l3d: false };   // [mplobby] opts, l3d (the 3D lobby is on)
 // this player's number in rooms: kept for the tab's life (sessionStorage), so a reload to load the host's map comes back as the same player
 export function myNumId() {
   let v = 0; try { v = +sessionStorage.getItem('za_mp_id') || 0; } catch { }
@@ -62,7 +81,7 @@ export function roomCode() { return S.code; }
 export function hostId() { return S.hostId; }
 // everyone in the room (you too): { id, name, ready, body, host, me, alive, hp, pos, veh, unit }
 export function players() {
-  return [...PL.values()].map(p => ({ id: p.id, name: p.name, ready: p.ready, body: p.body, host: p.id === S.hostId, me: p.id === localId,
+  return [...PL.values()].map(p => ({ id: p.id, name: p.name, ready: p.ready, body: p.body, char: p.char || null, host: p.id === S.hostId, me: p.id === localId,
     alive: p.id === localId ? !!(X && X.getP() && X.getP().alive) : !!(p.R && p.R.u.alive), hp: p.R ? p.R.u.hp : null, pos: p.R ? p.R.s.pos : null, veh: p.R ? p.R.veh : null, unit: p.R ? p.R.u : null }));
 }
 // remote players as game units (what a zombie can chase and claw): { s, team 0, hp, alive, remote, netId, name, sph, head }
@@ -118,6 +137,14 @@ export function handoff() {
   send({ t: 'handoff', id: Math.min(...ids) }); return true;
 }
 export function settings() { return S.settings; }
+// [mplobby] the game rules now: in a game the ones it started with, in the room the host's current picks
+export function opts() { return S.inGame && S.settings && S.settings.opts ? cleanOpts(S.settings.opts) : S.opts; }
+export const optOf = k => opts()[k] ?? OPT_DEF[k];
+export const ffOn = () => !!(optOf('ff') || optOf('pvp'));
+export function mapNow() { return S.map; }
+export function allReady() { return [...PL.values()].every(q => q.ready && q.char); }
+export function amReady() { return !!me().ready; }
+export function myCharName() { return me().char || null; }
 export function setCallbacks(o) { Object.assign(cb, o); }
 
 // ---------------------------------------------------------------- connection
@@ -169,7 +196,7 @@ function handle(m) {
     case 'welcome': {
       localId = m.id;
       const I = S.intent; S.intent = null;
-      if (I && I.create) send({ t: 'create', name: `${myName()}'s game`, code: I.create.code, diff: S.diff, map: S.map, max: S.max, phase: S.inGame ? 'In game' : 'Lobby' });
+      if (I && I.create) send({ t: 'create', name: `${myName()}'s game`, code: I.create.code, diff: S.diff, map: S.map, max: S.max, phase: S.inGame ? 'In game' : 'Lobby', opts: S.opts });
       else if (I && I.join) send({ t: 'join', code: I.join, rejoin: !!I.rejoin });
       else if (S.view === 'browse') send({ t: 'list' });
       break;
@@ -181,6 +208,7 @@ function handle(m) {
       if (S.meta.diff) S.diff = S.meta.diff;
       if (S.meta.map) S.map = S.meta.map;
       if (S.meta.max) S.max = S.meta.max;
+      if (S.meta.opts) S.opts = cleanOpts(S.meta.opts);   // [mplobby]
       for (const p of [...PL.values()]) if (!m.players.some(q => q.id === p.id)) dropPlayer(p.id, 'lost', true);
       for (const q of m.players) addPlayer(q.id, q.name, true);
       if (!rejoin) me().ready = false;
@@ -213,7 +241,7 @@ function handle(m) {
       if (m.id === localId) becomeHost(); else if (was === localId) becomeClient();
       render(); break;
     }
-    case 'meta': S.meta = { ...S.meta, ...m }; S.roomName = m.name; if (m.diff) S.diff = m.diff; if (m.map) S.map = m.map; if (m.max) S.max = m.max; render(); break;
+    case 'meta': S.meta = { ...S.meta, ...m }; S.roomName = m.name; if (m.diff) S.diff = m.diff; if (m.map) S.map = m.map; if (m.max) S.max = m.max; if (m.opts) S.opts = cleanOpts(m.opts); render(); break;   // [mplobby] opts
     case 'left': break;
     case 'kicked': { const g = S.inGame; leave(); S.view = 'home'; S.err = m.why || 'Removed from the room.'; render(); if (cb.onLeft) cb.onLeft('kicked', g); break; }
     case 'state': if (m.d) onState(m.from, m.d); break;
@@ -271,7 +299,7 @@ function onEvent(from, d) {
       break;
     }
     case 'doors': if (from === S.hostId && !isHost() && S.ready) applyDoors(d.l); break;
-    case 'search': if (S.ready) applySearch(d.keys, from, d.taken); break;
+    case 'search': if (S.ready && optOf('loot') !== 'individual') applySearch(d.keys, from, d.taken); break;   // [mplobby] each their own loot: what the others searched stays full for you
     case 'noise': if (isHost()) C.noises.push({ x: d.x, z: d.z, t: C.t, loud: d.loud }); break;
     case 'ev': emitEv({ k: d.type, ...(d.data || {}), from }); break;
   }
@@ -290,7 +318,7 @@ function startGame(settings, late) {
 function hostStart() {
   if (!isHost()) return;
   if (S.inGame) { closeLobby(); return; }
-  const settings = { diff: S.diff, map: S.map, max: S.max, seed: (Math.random() * 1e9) | 0, room: S.code, n: PL.size };
+  const settings = { diff: S.diff, map: S.map, max: S.max, seed: (Math.random() * 1e9) | 0, room: S.code, n: PL.size, opts: { ...S.opts } };   // [mplobby] + the game rules
   S.settings = settings;
   send({ t: 'meta', phase: 'In game' });
   ev({ k: 'start', settings });
@@ -359,7 +387,7 @@ function fullSync() {
 }
 function applyFull(d) {
   applyDoors(d.doors || []);
-  applySearch(d.searched || [], S.hostId);
+  if (optOf('loot') !== 'individual') applySearch(d.searched || [], S.hostId);   // [mplobby]
   Object.assign(shared, d.shared || {});
   for (const e of d.sticky || []) emitEv({ k: e.type, ...(e.data || {}), from: S.hostId, replay: true });
 }
@@ -443,7 +471,7 @@ function makePuppet(p, body) {
   if (X.lookPuppet && p.char) { try { X.lookPuppet(s, p.char, body); } catch { } } else if (body === 'michelle') try { styleFemale(s, 11); } catch { }
   s.update(1 / 60, {});
   const u = { s, team: 2, hp: 100, maxHp: 100, alive: true, remote: true, npc: false, z: { down: 0, state: 'idle' }, netId: p.id, name: p.name, kills: 0, deaths: 0, hurtT: 99, deadT: 0, head: V(), chest: V() };
-  C.units.push(u);   // friendly fire: your shots and blasts can hit them (mp.js forwards the damage)
+  if (ffOn()) C.units.push(u);   // friendly fire: your shots and blasts can hit them (mp.js forwards the damage)   // [mplobby] only with friendly fire on (or PvP)
   const mel = X.SWINGS ? new Melee(s, X.scene, X.SWINGS) : null;
   if (mel) mel.hideAll();
   const tag = document.createElement('div'); tag.className = 'ntag';
@@ -527,6 +555,7 @@ function playersStep(dt) {
       R.tag.style.opacity = clamp((80 - dist) / 20, 0, 1).toFixed(2);
       R.tagHp.style.width = clamp(u.hp, 0, 100) + '%';
       R.tag.classList.toggle('down', !u.alive);
+      if (R.foe !== !!optOf('pvp')) { R.foe = !!optOf('pvp'); R.tag.classList.toggle('foe', R.foe); }   // [mplobby] PvP: enemies' names in red
       R.tag.classList.toggle('talk', !!(X.speaking && X.speaking(p.id)));
     }
   }
@@ -764,15 +793,20 @@ export function openLobby() {
   render();
   setTimeout(() => { const i = root.querySelector('#mpName'); if (i && !i.value && !matchMedia('(pointer:coarse)').matches) i.focus(); }, 60);
 }
-export function closeLobby() { if (!root) return; if (lobbyOpen()) { if (X.showScreen) X.showScreen(X.G && X.G.state === 'title' ? 'title' : null); else root.classList.remove('show'); } }
+export function closeLobby() { if (!root) return; if (S.l3d) { root.classList.remove('show'); return; }   // [mplobby] the 3D lobby: just hide the panel
+  if (lobbyOpen()) { if (X.showScreen) X.showScreen(X.G && X.G.state === 'title' ? 'title' : null); else root.classList.remove('show'); } }
 export function lobbyOpen() { return !!root && root.classList.contains('show'); }
+// [mplobby] mplobby.js: the room panel as an overlay over the 3D lobby (open / close it while you walk about)
+export function setLobby3d(on) { on = !!on; if (S.l3d === on) return; S.l3d = on; if (root) root.classList.toggle('l3d', on); render(); }
+export function showPanel(v) { if (!root) return; if (v) { root.classList.add('show'); render(); } else root.classList.remove('show'); }
+export function lobbyAct(a) { if (root) act(a); }
 function act(a, el) {
   const val = id => (root.querySelector(id) || {}).value || '';
   switch (a) {
     case 'create': {
       if (!nameOk()) break;
       S.err = ''; S.view = 'wait'; S.waitText = 'Opening a room…';
-      if (S.connected) send({ t: 'create', name: `${myName()}'s game`, diff: S.diff, map: S.map, max: S.max, phase: 'Lobby' }); else { S.intent = { create: {} }; connect(); }
+      if (S.connected) send({ t: 'create', name: `${myName()}'s game`, diff: S.diff, map: S.map, max: S.max, phase: 'Lobby', opts: S.opts }); else { S.intent = { create: {} }; connect(); }
       render(); break;
     }
     case 'joinview': if (!nameOk()) break; S.err = ''; S.view = 'join'; render(); setTimeout(() => root.querySelector('#mpCode')?.focus(), 40); break;
@@ -807,9 +841,16 @@ function act(a, el) {
       hostStart(); break;
     }
     case 'kick': if (isHost()) send({ t: 'kick', id: +el.dataset.id }); break;
+    case 'opt': {   // [mplobby] the host changes a game rule
+      if (!isHost() || S.inGame || !el) break;
+      const k = el.dataset.k, row = OPT_UI.find(r => r[0] === k); if (!row) break;
+      const v = row[2].map(x => x[0]).find(x => String(x) === el.dataset.v); if (v === undefined) break;
+      S.opts = cleanOpts({ ...S.opts, [k]: v }); send({ t: 'meta', opts: S.opts }); render(); break;
+    }
+    case 'walk': showPanel(false); break;   // [mplobby] back to walking round the 3D lobby
     case 'copy': try { navigator.clipboard.writeText(S.code); toast('Room code copied', 'grey'); } catch { } break;
-    case 'mic': if (X.voice) X.voice.toggle(); setTimeout(micUI, 50); break;
-    case 'say': { const t = (chatIn.value || '').trim(); if (t) { send({ t: 'chat', text: t.slice(0, 200) }); chatIn.value = ''; } break; }
+    case 'mic': if (!optOf('voice')) break; if (X.voice) X.voice.toggle(); setTimeout(micUI, 50); break;   // [mplobby] voice can be off
+    case 'say': { if (!optOf('text')) break; const t = (chatIn.value || '').trim(); if (t) { send({ t: 'chat', text: t.slice(0, 200) }); chatIn.value = ''; } break; }   // [mplobby] text chat can be off
   }
 }
 function nameOk() {
@@ -868,18 +909,34 @@ function render() {
       ${peek && X.whoInfo ? `<div id="whoInfo" class="mpinfo">${X.whoInfo(peek)}</div>` : ''}
       ${host ? `<div class="lbl">MAP</div><div class="mpmaps">${maps}</div><div class="lbl">HOW BAD IS IT?</div><div class="mpdiffs">${diffs}</div><div class="lbl">HOW MANY PLAYERS?</div><div class="mpmax">${maxes}</div>`
         : `<div class="mppick"><span>MAP <b>${esc(mapName(S.map))}</b></span><span>DIFFICULTY <b>${esc(diffName(S.diff))}</b></span><span>PLAYERS <b>${S.max}</b></span></div><div class="sub mptext">The host picks the map and starts when everyone is ready.</div>`}
+      ${optsHTML(host && !S.inGame)}
       ${err}`;
     b = `<button class="m" data-a="back">Leave</button>`
+      + (S.l3d && !S.inGame ? `<button class="m mpwalk" data-a="walk">Walk around <small>Tab</small></button>` : '')   // [mplobby]
       + (S.inGame ? '' : `<button class="m ${m.ready ? 'on' : ''}" data-a="ready">${m.ready ? '✓ Ready' : 'Ready?'}</button>`)
       + (host ? `<button class="m go" data-a="start" ${allReady || S.inGame ? '' : 'disabled'}>${S.inGame ? 'Back to the game' : allReady ? 'Start' : 'Waiting…'}</button>` : '')
       + (S.inGame ? `<button class="m" data-a="close">Close</button>` : '');
   }
   main.innerHTML = h; btns.innerHTML = b;
   side.style.display = S.view === 'room' ? '' : 'none';
+  { const tOn = !!optOf('text'), vOn = !!optOf('voice');   // [mplobby] the host can switch text / voice chat off
+    if (chatIn) { chatIn.disabled = !tOn; chatIn.placeholder = tOn ? 'Say something…' : 'Text chat is off (host)'; }
+    if (micBtn) { micBtn.disabled = !vOn; micBtn.style.opacity = vOn ? '' : '.45'; } }
   micUI(); pill();
+}
+// [mplobby] the game rules: buttons for the host, a read-only list for everyone else
+function optsHTML(edit) {
+  const o = opts();
+  const rows = OPT_UI.map(([k, label, list]) => {
+    const dis = k === 'ff' && o.pvp;   // PvP: friendly fire is always on
+    if (!edit) { const cur = list.find(x => x[0] === (dis ? 1 : o[k])) || list[0]; return `<span class="mpro"><i>${label}</i><b>${esc(cur[1])}</b></span>`; }
+    return `<div class="mpopt"><i>${label}</i><div>${list.map(([v, t]) => `<button class="mpob ${(dis ? v === 1 : o[k] === v) ? 'on' : ''}" data-a="opt" data-k="${k}" data-v="${esc(String(v))}" ${dis ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div></div>`;
+  }).join('');
+  return `<div class="lbl">GAME RULES ${edit ? '<small>everyone sees these</small>' : '<small>the host picks</small>'}</div><div class="${edit ? 'mpopts' : 'mpros'}">${rows}</div>`;
 }
 function lobbyChat(m) {
   if (!m || !m.text) return;
+  if (m.from && !optOf('text')) return;   // [mplobby] text chat off
   lobbyLines.push(m); if (lobbyLines.length > 60) lobbyLines.shift();
   if (!chatLog) return;
   const d = document.createElement('div'); d.className = 'ln' + (m.from ? '' : ' sys');
@@ -921,6 +978,7 @@ function dom() {
     e.stopPropagation();
     if (ty !== 'keydown') return;
     if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter) { e.preventDefault(); act(e.target.dataset.enter); }
+    if (S.l3d && S.view === 'room' && (e.key === 'Escape' || (e.key === 'Tab' && !(e.target && e.target.tagName === 'INPUT')))) { e.preventDefault(); showPanel(false); return; }   // [mplobby] back to the 3D lobby (not out of the room)
     if (e.key === 'Escape') act(S.view === 'home' || (S.view === 'room' && S.inGame) ? 'close' : 'back');
   });
   netTags = document.createElement('div'); netTags.id = 'netTags'; document.body.appendChild(netTags);
@@ -1017,6 +1075,19 @@ function css() {
   @media (max-height: 560px) { #mp .mpplayer.empty { display: none; } #mp .mpchars { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); } #mp .mpchar img, #mp .mpchar i { width: 34px; height: 42px; } #mp .mpchar small { display: none; } #mp .mpchatlog { min-height: 70px; max-height: 34vh; } #mp .mphead h2 { font-size: 30px !important; } #mp .mpinfo { display: none; } #mpSide .mpnote { display: none; } }
   @media (max-width: 640px) { #mp.room #mpBody { grid-template-columns: minmax(0, 1fr); } #mpSide { border-left: 0; padding-left: 0; border-top: 1px solid rgba(255,255,255,.08); padding-top: 8px; margin-top: 12px; } #mp .mpchatlog { min-height: 110px; max-height: 30vh; } }
   @media (max-width: 520px), (max-height: 520px) { #mp .mpcodebox b { font-size: 36px; } #mp .mpcode { font-size: 44px !important; } #mp .mpplayers { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } #mp .dbtn.mpbig .top b { font-size: 24px !important; } }
+  #mp .mpopts { display: grid; gap: 5px; }   /* [mplobby] the game rules */
+  #mp .mpopt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  #mp .mpopt > i, #mp .mpro i { font: normal 10px 'Oswald', sans-serif; letter-spacing: .22em; color: var(--muted, #9b9486); width: 128px; flex: none; }
+  #mp .mpopt > div { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
+  #mp .mpob { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); color: var(--bone, #ece6d8); font: 13px 'Oswald', sans-serif; letter-spacing: .05em; padding: 6px 10px; min-height: 32px; border-radius: 2px; cursor: pointer; touch-action: manipulation; }
+  #mp .mpob.on { border-color: #d8c27a; background: rgba(216,194,122,.16); box-shadow: inset 0 0 0 1px #d8c27a; }
+  #mp .mpob[disabled] { opacity: .45; cursor: default; }
+  #mp .mpros { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; }
+  #mp .mpro { display: block; padding: 3px 0; } #mp .mpro i { display: block; width: auto; } #mp .mpro b { font: 400 19px 'Bebas Neue', sans-serif; letter-spacing: .06em; color: var(--bone, #ece6d8); }
+  #mp.l3d { background: none; } #mp.l3d .center-panel { background: rgba(12,12,11,.84); }   /* [mplobby] the 3D lobby shows round the panel */
+  #mp .mpwalk small { font-size: 10px; opacity: .6; margin-left: 4px; letter-spacing: .1em; }
+  @media (max-width: 640px) { #mp .mpopt > i { width: 100%; } }
+  #netTags .ntag.foe b { color: #ff7a5c; }
   #netTags { position: fixed; inset: 0; pointer-events: none; z-index: 8; overflow: hidden; }
   #netTags .ntag { position: absolute; left: 0; top: 0; transform-origin: 50% 100%; text-align: center; width: max-content; max-width: 210px; will-change: transform; }
   #netTags .ntag b { display: inline-flex; align-items: center; justify-content: center; gap: 4px; line-height: 1; overflow-wrap: break-word; font: 400 22px 'Bebas Neue', 'Oswald', sans-serif; letter-spacing: .1em; color: #ece6d8; text-shadow: 0 0 4px #000, 0 1px 2px #000; }

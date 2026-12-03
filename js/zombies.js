@@ -302,6 +302,7 @@ function applyBoss(u, type) {
   // [zReal] a boss wears the rotten version of its look (more wounds, blood and rips); put back when the body's reused
   if (!u.turned && !S.zTurn && u.variant != null) { const want = u.bossT ? 100 + u.variant : u.variant; if (u.zLookV !== want && (u.bossT || u.zLookV != null)) { dressZombie(S, want); u.zLookV = want; } }
   if (!u.bossT) { S.strideK = 1; S.big = !!u.big; return; }
+  if (u.z && type === 'boss') u.z.gait = 1;   // [push] a boss's whole weight rolls over onto each foot as it comes
   u.big = false; u.bigK = 1; u.base = { walk: u.walkSpeed, run: u.runSpeed, runner: u.runner };   // (tests: what an ordinary one would have been)
   const sc = rnd(0.97, 1.03) * T.size;
   S.root.scale.setScalar(sc); u.sizeK = sc * 1.05;
@@ -746,6 +747,9 @@ export function zombieThink(u, dt, P, G) {
       Zb.progAt = C.t; Zb.progD = gd;
     }
   } else Zb.progAt = null;
+  // [push] it steers round, never snaps: the way it walks swings over to the new heading in a fraction of a second
+  // (the route map's cell-to-cell turns and the path's corners were jerking the body left-right every few frames)
+  if (cmd.move != null) { if (Zb.mvA == null) Zb.mvA = cmd.move; else { const dA = wrapPi(cmd.move - Zb.mvA); Zb.mvA = wrapPi(Zb.mvA + dA * (1 - Math.exp(-dt * (Math.abs(dA) > 1.3 ? 9 : 5.5)))); } cmd.move = Zb.mvA; } else Zb.mvA = null;   // [push]
   Zb.lastP.copy(S.pos);
   // ---- groans ----
   Zb.groanT -= dt;
@@ -834,6 +838,10 @@ export function zombiePose(u, P, dt) {
     Zb.holdT = (Zb.holdT || 0) + dt;
     const lunge = Math.pow(Math.max(0, Math.sin(Zb.holdT * 5.2)), 3) * w;
     addTurn(B.Spine2, lft, 0.18 * lunge); addTurn(B.Neck, lft, 0.3 * lunge);
+    // [push] it goes for the side of your neck: the head turns and tips in as it bites, the body tugging you about
+    const bs = Zb.gSide || 1, tug = Math.sin(Zb.holdT * 2.3) * w;
+    if (B.Head) { addTurn(B.Head, UPV, bs * 0.32 * lunge * w); addTurn(B.Head, tv2, bs * 0.22 * lunge * w); }
+    addTurn(B.Spine1, tv2, tug * 0.07); addTurn(B.Spine1, UPV, Math.sin(Zb.holdT * 1.7 + 1) * 0.08 * w);   // [push]
     S.setMorph(['jawOpen', 'mouthOpen'], 0.35 + 0.65 * lunge);
     Zb.sway += dt * 0.7;
     return;
@@ -850,17 +858,30 @@ export function zombiePose(u, P, dt) {
     }
     S.curlFingers(1, 0.45, Zb.reachW); S.curlFingers(-1, 0.45, Zb.reachW);
   }
+  // [push] the swing: it rears back a little as the arm comes up, then throws its weight in behind the claw
+  if (Zb.swing && S.up === 'Zombie_Scratch' && Zb.swing.hitAt > 0) {
+    const x = Zb.swing.t / Zb.swing.hitAt, lw = x < 0.55 ? -0.35 * Math.sin(x / 0.55 * Math.PI / 2) : x < 1.35 ? Math.sin(clamp((x - 0.55) / 0.8, 0, 1) * Math.PI) - 0.35 * (1 - clamp((x - 0.55) / 0.3, 0, 1)) : 0;
+    addTurn(B.Spine1, lft, 0.16 * lw); if (B.Spine2) addTurn(B.Spine2, lft, 0.1 * lw); addTurn(B.Spine1, UPV, (Zb.gSide || 1) * 0.12 * lw);   // [push]
+  }
+  // [push] hit reactions on top of the clip: the shoulders twist away from the side it was hit on, the chest is
+  // punched back, and a leg shot buckles that knee for a moment
+  if (Zb.hitW > 0) {
+    Zb.hitW = Math.max(0, Zb.hitW - dt * 3.2); const e = Zb.hitW * Zb.hitW * (3 - 2 * Zb.hitW);   // [push]
+    addTurn(B.Spine1, UPV, (Zb.hitTw || 0) * 0.32 * e); addTurn(B.Spine2 || B.Spine1, lft, -(Zb.hitBk || 0) * 0.22 * e); addTurn(B.Spine1, tv2, (Zb.hitTw || 0) * 0.1 * e);   // [push]
+    if (Zb.hitLeg && B[Zb.hitLeg + 'UpLeg'] && B[Zb.hitLeg + 'Leg']) { addTurn(B[Zb.hitLeg + 'UpLeg'], lft, 0.3 * e); addTurn(B[Zb.hitLeg + 'Leg'], lft, -0.55 * e); }   // [push]
+  }
   // [zReal] its own gait on top of the captured walk (never The Zombie: it has its own long strides)
   if (!u.giant) {
     const walkW = clamp(S.speed / Math.max(0.3, S.vw || 1), 0, 1) * (1 - runW), ph = (S.phase || 0) * Math.PI * 2, gs = Zb.gSide || 1, sn = Math.sin(ph);
     if (Zb.gait === 3) { addTurn(B.Spine2, lft, 0.2 * (1 - runW)); addTurn(B.Neck, lft, -0.22 * (1 - runW)); }   // hunched, head craned out
     if (walkW > 0.02) {
       if (Zb.gait === 1) {   // a lurch: the whole body rolls over onto each foot in turn, the head lagging behind
-        addTurn(B.Spine1, tv2, sn * 0.13 * walkW); if (B.Hips) addTurn(B.Hips, tv2, -sn * 0.05 * walkW);
+        addTurn(B.Spine1, tv2, sn * 0.13 * walkW); if (B.Hips) { addTurn(B.Hips, tv2, -sn * 0.05 * walkW); if (B.LeftUpLeg && B.RightUpLeg) { addTurn(B.LeftUpLeg, tv2, sn * 0.05 * walkW); addTurn(B.RightUpLeg, tv2, sn * 0.05 * walkW); } }   // [push] the thighs undo the hip roll: the feet stay planted, no skating
         addTurn(B.Neck, tv2, -Math.sin(ph - 0.7) * 0.1 * walkW);
       } else if (Zb.gait === 2) {   // a bad leg: toes turned out and dragged, the hip drops and it pitches onto the good one
-        addTurn(B[(gs > 0 ? 'Left' : 'Right') + 'UpLeg'], UPV, gs * 0.3 * walkW);
-        if (B.Hips) addTurn(B.Hips, tv2, sn * 0.08 * gs * walkW);
+        const bf = B[(gs > 0 ? 'Left' : 'Right') + 'Foot'];   // [push] the toes turn out at the ankle (turning the whole leg swung the planted foot sideways: skating)
+        if (bf) addTurn(bf, UPV, gs * 0.35 * walkW); else addTurn(B[(gs > 0 ? 'Left' : 'Right') + 'UpLeg'], UPV, gs * 0.3 * walkW);   // [push]
+        if (B.Hips) { addTurn(B.Hips, tv2, sn * 0.08 * gs * walkW); if (B.LeftUpLeg && B.RightUpLeg) { addTurn(B.LeftUpLeg, tv2, -sn * 0.08 * gs * walkW); addTurn(B.RightUpLeg, tv2, -sn * 0.08 * gs * walkW); } }   // [push] (thighs undo the hip drop)
         addTurn(B.Spine1, tv2, -sn * 0.1 * gs * walkW); addTurn(B.Spine1, lft, Math.max(0, sn * gs) * 0.1 * walkW);
       }
     }
@@ -934,6 +955,11 @@ export function zombieHurt(u, dmg, by, info) {
   }
   // which way the hit came from: from behind it lurches forward, not back toward the shooter
   const rel = wrapPi(Math.atan2(dir.x, dir.z) - S.yaw);
+  if (dmg > 0 && !u.giant) {   // [push] the body reacts to where it was hit (zombiePose): twist away, chest knocked back, a knee buckling
+    const k = clamp(dmg / 45, 0.35, 1) / (u.bossT ? 1.6 : u.big ? 1.3 : 1);
+    Zb.hitW = Math.max(Zb.hitW || 0, k); Zb.hitTw = -Math.sin(rel) * (info.part === 'legs' ? 0.4 : 1); Zb.hitBk = Math.abs(rel) > Math.PI / 2 && info.part !== 'legs' ? 1 : -0.4;
+    Zb.hitLeg = info.part === 'legs' && !u.heavy ? (Math.random() < 0.5 ? 'Left' : 'Right') : null;
+  }
   if (Math.abs(rel) < Math.PI / 2) { Zb.flinchF = 0.35 + Math.min(0.2, dmg / 200); if (!S.act && Zb.down <= 0) S.vel.addScaledVector(dir, 0.6); }   // lurches a step forward
   else if (!S.act) S.playUp(info.part === 'head' ? 'Hit_Head' : 'Hit_Chest', { rate: 1.3, fade: 0.05, fadeAt: 0.55, fadeOut: 0.25 });
 }

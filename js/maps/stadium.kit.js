@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addHair } from '../hair.js';   // [push] (a baked woman gets a real head of hair: cleanFemale took her buns and the back of her scalp)
 
 // a deterministic random (so the stadium is the same every run)
 export function rng(seed = 1) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -349,8 +350,11 @@ function texLum(map, uvs) {   // the mean linear brightness of a texture over th
 // a body to bake from later, copied now (the player wears KINDS.human's own root once the game starts: its pose,
 // its look and what's in its hands are not a fan's)
 export const personSource = kind => ({ root: skClone(kind.root), clips: kind.clips });
-export function bakePerson(kind, pose = 'stand') {
+export function bakePerson(kind, pose = 'stand', hairStyle = 'shoulder') {
   const root = skClone(kind.root); root.position.set(0, 0, 0); root.rotation.set(0, 0, 0);
+  // [push] Michelle has no hair of her own once hair.js has cleaned her (and no skin at the back of her head under it):
+  // the same fitted, skinned hair the women in town wear, baked in with the rest of her (tinted per fan as part 4)
+  if (root.userData.female || (kind.root && kind.root.userData.female)) { try { addHair({ root, kind: null }, 7, { style: hairStyle, color: 'brown' }); } catch (e) { console.warn('stadium crowd: no hair for a baked woman', e); } }   // [push]
   const B = {}; root.traverse(o => { if (o.isBone) B[o.name.replace(/^mixamorig:?/, '')] = o; });
   const clip = kind.clips && (kind.clips.Idle_A || kind.clips.idle);
   let mixer = null;
@@ -403,7 +407,9 @@ export function bakePerson(kind, pose = 'stand') {
     out.setIndex(g.index ? Array.from(g.index.array) : [...Array(cnt).keys()]);
     parts.push(out);
     const lum = texLum(mat.map, uv) * (mat.color ? 0.2126 * mat.color.r + 0.7152 * mat.color.g + 0.0722 * mat.color.b : 1);
-    mats.push({ map: mat.map || null, color: mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1), part, norm: 1 / Math.max(0.03, lum), transparent: !!mat.transparent, alphaTest: mat.alphaTest || 0 });
+    const hTex = !mat.map && mat.userData && mat.userData.hU && mat.userData.hU.hTex ? mat.userData.hU.hTex.value : null;   // [push] (hair.js's strands live in a uniform, not .map)
+    const lumH = hTex ? texLum(hTex, uv) * (0.2126 * mat.color.r + 0.7152 * mat.color.g + 0.0722 * mat.color.b) : 0;   // [push]
+    mats.push({ map: mat.map || hTex || null, color: mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1), part, norm: 1 / Math.max(0.03, hTex ? lumH : lum), transparent: !!mat.transparent, alphaTest: mat.alphaTest || 0, side: hTex ? THREE.DoubleSide : (mat.side ?? THREE.FrontSide) });   // [push] side
   });
   // where it stands: feet on the ground and centred over the hips (standing); hips on the seat pan (sitting)
   const hips = B.Hips ? B.Hips.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();

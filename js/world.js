@@ -2359,6 +2359,14 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       const np = 1 + Math.floor(r7() * 3); for (let k = 0; k < np; k++) paint(...P(-5.5 + r7() * 11, 6.6 + r7() * 3.6), 0.7 + r7() * 1.3, 'dirt', 0.16 + r7() * 0.22);
       if (r7() < 0.5) for (let k = -5.5; k <= 5.5; k += 1.1) paint(...P(k, 10.75), 0.45, 'dirt', 0.12 + r7() * 0.1);
     }
+    { let s8 = seed * 6271 + 13; const r8 = () => ((s8 = (s8 * 9301 + 49297) % 233280) / 233280);   // [push] (own dice)
+      // [push] the back yard was a putting green: a path trodden out from the back step, a bare drip line under the
+      // eaves round the sides and back (the grass thins against the wall), a few dead patches out in the yard
+      for (let k = 0; k < 5; k++) paint(...P(backDoorX + (r8() - 0.5) * 0.7 + k * (r8() - 0.5) * 0.4, -6.3 - k * 0.85), 0.55, 'dirt', 0.22 - k * 0.03);
+      for (let k = -5.5; k <= 5.6; k += 1.1) paint(...P(k, -5.45), 0.45, 'dirt', 0.12 + r8() * 0.06);
+      for (const sx of [-6.45, 6.45]) for (let k = -4.4; k <= 4.5; k += 1.1) paint(...P(sx, k), 0.45, 'dirt', 0.12 + r8() * 0.06);
+      const nb = 2 + Math.floor(r8() * 3); for (let k = 0; k < nb; k++) paint(...P(-9 + r8() * 18, -7.5 - r8() * 4.5), 0.6 + r8() * 0.8, r8() < 0.35 ? 'mud' : 'dirt', 0.08 + r8() * 0.12);
+    }
     // where the driveway crosses the sidewalk, the curb is cut down to a ramp
     { const [dx2, dz2] = P(8.6, 12); curbCut(dx2, dz2, 1.75); }
 
@@ -3229,6 +3237,69 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       }
       const pm2 = new THREE.Mesh(mergeGeometries(pg), pMat); pm2.receiveShadow = true; pm2.renderOrder = 2; pm2.visible = false; level.add(pm2);
       W.anims.push(() => { const r = Math.min(1, W.rain || 0); pm2.visible = r > 0.04; if (pm2.visible) pMat.alphaTest = 0.5 - 0.47 * r; });
+    }
+    // [push] ---- the sidewalks and driveways were catalogue-clean: one atlas decal mesh (one draw call) lays the wear on
+    // them — on the walks, grime along the kerb, soil washed on and drifts of fallen leaves along the lawn edge, gum
+    // spots, old drink stains; on each driveway two tyre paths, an oil stain where the car stands, a crack or two ----
+    {
+      const atl = ctex(384, 512, (g, w, h, R) => {   // [push] thirds: sidewalk (u kerb→lawn, tiles along) | driveway | an indoor tile floor
+        g.clearRect(0, 0, w, h);
+        const blob = (x, y, r2, col, a, x0, x1) => { for (const yy of [y - h, y, y + h]) { const gr = g.createRadialGradient(x, yy, 0, x, yy, r2); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(0.55, `rgba(${col},${a * 0.6})`); gr.addColorStop(1, `rgba(${col},0)`); g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, h); g.clip(); g.fillStyle = gr; g.beginPath(); g.ellipse(x, yy, r2, r2 * (0.6 + R() * 0.5), R() * 3, 0, 7); g.fill(); g.restore(); } };   // [push] (wraps along v)
+        const LEAF = ['168,82,26', '186,118,34', '128,58,22', '150,120,48', '96,64,30', '196,150,60'];
+        const leaf = (x, y, x0, x1) => { if (x < x0 + 1 || x > x1 - 1) return; g.fillStyle = `rgba(${LEAF[R() * LEAF.length | 0]},${0.7 + R() * 0.3})`; g.beginPath(); g.ellipse(x, y, 1.2 + R() * 1.6, 0.7 + R() * 0.8, R() * 3, 0, 7); g.fill(); };   // [push]
+        // -- the sidewalk (x 0..128): kerb-side grime, lawn-side soil and leaves, gum, stains --
+        { const gr = g.createLinearGradient(2, 0, 16, 0); gr.addColorStop(0, 'rgba(44,40,34,0.22)'); gr.addColorStop(1, 'rgba(44,40,34,0)'); g.fillStyle = gr; g.fillRect(2, 0, 14, h); }   // [push]
+        { const gr = g.createLinearGradient(126, 0, 104, 0); gr.addColorStop(0, 'rgba(82,66,44,0.34)'); gr.addColorStop(1, 'rgba(82,66,44,0)'); g.fillStyle = gr; g.fillRect(104, 0, 22, h); }   // [push]
+        for (let k = 0; k < 14; k++) blob(112 + R() * 14, R() * h, 6 + R() * 12, '74,60,40', 0.16 + R() * 0.12, 2, 126);   // [push] soil runs on after rain
+        for (let k = 0; k < 7; k++) blob(20 + R() * 90, R() * h, 8 + R() * 20, R() < 0.5 ? '46,38,30' : '60,52,44', 0.07 + R() * 0.08, 2, 126);   // [push] old stains
+        for (let k = 0; k < 330; k++) { const e = Math.pow(R(), 0.35); leaf(126 - (1 - e) * 120 - R() * 6, R() * h, 2, 126); }   // [push] leaves drift to the lawn edge
+        for (let k = 0; k < 34; k++) { g.fillStyle = `rgba(${R() < 0.7 ? '34,32,30' : '70,66,62'},${0.35 + R() * 0.3})`; g.beginPath(); g.arc(14 + R() * 100, R() * h, 0.8 + R() * 0.9, 0, 7); g.fill(); }   // [push] gum
+        // -- the driveway (x 128..256): tyre paths, oil under where the car stands, cracks, leaves at the edges --
+        const D0 = 130, D1 = 254, du = u => D0 + u * (D1 - D0);
+        for (const u of [0.26, 0.74]) { const gr = g.createLinearGradient(du(u) - 12, 0, du(u) + 12, 0); gr.addColorStop(0, 'rgba(26,24,22,0)'); gr.addColorStop(0.5, 'rgba(26,24,22,0.16)'); gr.addColorStop(1, 'rgba(26,24,22,0)'); g.fillStyle = gr; g.fillRect(du(u) - 12, 40, 24, h - 40); }   // [push]
+        for (let k = 0; k < 9; k++) blob(du(0.5) + (R() - 0.5) * 30, h * (0.38 + R() * 0.2), 6 + R() * 16, '14,12,10', 0.3 + R() * 0.25, D0, D1);   // [push] the oil stain
+        for (let k = 0; k < 10; k++) blob(du(0.5) + (R() - 0.5) * 50, h * (0.2 + R() * 0.6), 2 + R() * 4, '16,14,12', 0.35 + R() * 0.2, D0, D1);   // [push] drips
+        g.strokeStyle = 'rgba(30,28,26,0.45)'; g.lineWidth = 1;
+        for (let k = 0; k < 3; k++) { let x = du(R()), y = R() * h; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 14; j++) { x = Math.min(D1 - 2, Math.max(D0 + 2, x + (R() - 0.5) * 10)); y += 4 + R() * 8; g.lineTo(x, y); } g.stroke(); }   // [push] hairline cracks
+        for (let k = 0; k < 120; k++) { const e = R() < 0.5; leaf(e ? D0 + 2 + R() * R() * 26 : D1 - 2 - R() * R() * 26, R() * h, D0, D1); }   // [push]
+        for (let k = 0; k < 6; k++) blob(R() < 0.5 ? D0 + 4 : D1 - 4, R() * h, 8 + R() * 10, '74,60,40', 0.18, D0, D1);   // [push]
+        // -- a kitchen / bathroom floor (x 256..384, the whole room): grime the mop never reaches along the walls and in the
+        // corners, a dulled path where people walk, black heel scuffs, a dried spill --
+        { const F0 = 258, F1 = 382, FW = F1 - F0, AX = 2.5;   // [push] (a texel is ~2.5x longer across u than along v: shapes drawn squashed in x)
+          const fb = (x, y, r2, col, a) => { const gr = g.createRadialGradient(0, 0, 0, 0, 0, r2); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(0.6, `rgba(${col},${a * 0.55})`); gr.addColorStop(1, `rgba(${col},0)`); g.save(); g.beginPath(); g.rect(F0, 0, FW, h); g.clip(); g.translate(x, y); g.scale(1 / AX, 1); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, r2, 0, 7); g.fill(); g.restore(); };
+          for (const [x0, x1] of [[F0, F0 + 10], [F1, F1 - 10]]) { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, 'rgba(58,46,32,0.5)'); gr.addColorStop(1, 'rgba(58,46,32,0)'); g.fillStyle = gr; g.fillRect(Math.min(x0, x1), 2, 10, h - 4); }
+          for (const [y0, y1] of [[2, 28], [h - 2, h - 28]]) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, 'rgba(58,46,32,0.5)'); gr.addColorStop(1, 'rgba(58,46,32,0)'); g.fillStyle = gr; g.fillRect(F0, Math.min(y0, y1), FW, 26); }
+          for (const [cx, cy] of [[F0, 2], [F1, 2], [F0, h - 2], [F1, h - 2]]) fb(cx, cy, 40, '46,36,26', 0.3);
+          for (let k = 0; k < 9; k++) fb(F0 + FW * (0.35 + R() * 0.3), h * (0.1 + k * 0.1), 50 + R() * 30, '88,78,62', 0.13);   // the walked path
+          fb(F0 + FW * 0.22, h * (0.3 + R() * 0.4), 60, '80,70,56', 0.16);   // in front of the sink / stove
+          g.lineCap = 'round'; for (let k = 0; k < 40; k++) { const x = F0 + 8 + R() * (FW - 16), y = 20 + R() * (h - 40), a = R() * 6.28, L = 6 + R() * 16; g.strokeStyle = `rgba(16,14,12,${0.35 + R() * 0.35})`; g.lineWidth = 1 + R() * 1.6; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * L * 0.6 / AX + 1, y + Math.sin(a) * L * 0.6, x + Math.cos(a) * L / AX, y + Math.sin(a) * L); g.stroke(); }   // heel scuffs
+          for (let k = 0; k < 2; k++) fb(F0 + FW * (0.2 + R() * 0.6), h * (0.2 + R() * 0.6), 16 + R() * 10, '112,78,36', 0.28); }   // a dried spill
+      });
+      atl.wrapS = THREE.ClampToEdgeWrapping; atl.wrapT = THREE.RepeatWrapping; atl.anisotropy = LOW ? 2 : 8;
+      const atM = std({ map: atl, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); atM.userData.mo = 1; atM.userData.noDetail = true;   // [push]
+      const PP = [], UU = [];
+      const quad = (q, uv, y) => {   // [push] four ground corners (any order round the edge), their uvs; faces up
+        const t = (a, b, c) => { const cr = (q[b][0] - q[a][0]) * (q[c][1] - q[a][1]) - (q[b][1] - q[a][1]) * (q[c][0] - q[a][0]); const o = cr > 0 ? [a, c, b] : [a, b, c]; for (const i of o) { PP.push(q[i][0], y, q[i][1]); UU.push(uv[i][0], uv[i][1]); } };
+        t(0, 1, 2); t(0, 2, 3);
+      };
+      const REP = 8;
+      for (const main of [true, false]) for (const sd of [-1, 1]) for (const [s0, s1] of [[-112, -6.1], [6.1, 112]]) {   // [push] the walks, broken at every curb cut
+        const at = (a, c) => main ? [a, c] : [c, a], cuts = W.curbCuts.filter(c => c.main === main && c.sd === sd && c.a1 > s0 && c.a0 < s1).sort((p, q) => p.a0 - q.a0);
+        const seg = (a0, a1) => { if (a1 - a0 < 0.3) return; const c0 = sd * 4.1, c1 = sd * 6.0; quad([at(a0, c0), at(a1, c0), at(a1, c1), at(a0, c1)], [[0.004, a0 / REP], [0.004, a1 / REP], [0.328, a1 / REP], [0.328, a0 / REP]], 0.1125); };
+        let a = s0; for (const c of cuts) { seg(a, Math.max(s0, c.a0) - 0.05); a = Math.min(s1, c.a1) + 0.05; } seg(a, s1);
+      }
+      for (const H of W.houses) {   // [push] each house's driveway (local x 7..10.2, z -3.2..11.2; stops short of the walk)
+        if (!/^house \d/.test(H.name)) continue;
+        const c = Math.cos(H.yaw), sn = Math.sin(H.yaw), Pl = (lx, lz) => [H.x + (lx * H.flip) * c + lz * sn, H.z - (lx * H.flip) * sn + lz * c];
+        const v0 = (H.id * 0.37) % 1;
+        quad([Pl(7.1, -3.1), Pl(10.1, -3.1), Pl(10.1, 10.8), Pl(7.1, 10.8)], [[0.34, v0], [0.66, v0], [0.66, v0 + 1], [0.34, v0 + 1]], 0.0315);
+        for (const [x0, z0, x1, z1, rot] of [[-5.9, -4.9, 2.42, 0.32, 1], [2.58, -4.9, 5.9, 0.32, 0]]) quad([Pl(x0, z0), Pl(x1, z0), Pl(x1, z1), Pl(x0, z1)], rot ? [[0.675, 0.004], [0.675, 0.996], [0.995, 0.996], [0.995, 0.004]] : [[0.675, 0.004], [0.995, 0.004], [0.995, 0.996], [0.675, 0.996]], 0.0335);   // [push] kitchen (v along its long side), bathroom
+      }
+      if (PP.length) {
+        const ag = new THREE.BufferGeometry(); ag.setAttribute('position', new THREE.Float32BufferAttribute(PP, 3)); ag.setAttribute('uv', new THREE.Float32BufferAttribute(UU, 2));
+        const nn = new Float32Array(PP.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1; ag.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); ag.computeBoundingSphere();
+        const am = new THREE.Mesh(ag, atM); am.receiveShadow = true; am.renderOrder = 1; am.name = 'wearDecals'; level.add(am);   // [push]
+      }
     }
     // ---- crosswalk signals at the four corners: a pole, two heads (one per crosswalk), a push button ----
     const heads = [];

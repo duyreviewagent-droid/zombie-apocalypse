@@ -47,14 +47,14 @@ function plasterTex(base, seed, patches = 1, rain = true) {   // [fix100] rain=f
       g.fillStyle = rgb([118, 88, 62]); for (let y = py - ph; y < py + ph; y += 14) { g.fillRect(px - pw, y, pw * 2, 2); const off = ((y / 14) | 0) % 2 ? 0 : 18; for (let x = px - pw + off; x < px + pw; x += 36) g.fillRect(x, y, 2, 14); }
       g.restore(); g.strokeStyle = rgb(base, 0.72, 0.7); g.lineWidth = 1.5; g.beginPath(); g.ellipse(px, py, pw * 0.95, ph * 0.95, 0, 0, 7); g.stroke();
     }
-    g.strokeStyle = rgb(base, 0.6, 0.55); g.lineWidth = 0.8;
+    g.strokeStyle = rgb(base, 0.74, 0.3); g.lineWidth = 0.7;   // [push] hairline cracks: faint, not drawn-on cartoon lines
     for (let i = 0; i < 14; i++) { let x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += (r() - 0.5) * 22; y += r() * 14; g.lineTo(x, y); } g.stroke(); }
     // [realism] rain erosion: wandering runnels the rare storms cut down the mud render (a dark groove with a lit lip,
     // so the normal map reads them as real grooves), trowel sweeps, and broad sun-bleached / shaded areas
     if (rain) for (let i = 0; i < 10; i++) {   // [fix100]
       let x = 12 + r() * (w - 24), y = 8 + r() * h * 0.4; const len = h * (0.2 + r() * 0.35), wd = 1.5 + r() * 2.5; g.lineCap = 'round';
       const pts = [[x, y]]; while (y < pts[0][1] + len) { y += 6 + r() * 8; x += (r() - 0.5) * 5; pts.push([x, y]); }
-      for (const [dx, col, lw] of [[1.2, rgb(base, 1.12, 0.45), wd * 0.6], [0, rgb(base, 0.68, 0.5), wd]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach(([px, py], k) => k ? g.lineTo(px + dx, py) : g.moveTo(px + dx, py)); g.stroke(); }
+      for (const [dx, col, lw] of [[1.2, rgb(base, 1.08, 0.22), wd * 0.6], [0, rgb(base, 0.8, 0.26), wd]])   /* [push] subtler runnels (were dark painted stripes) */ { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach(([px, py], k) => k ? g.lineTo(px + dx, py) : g.moveTo(px + dx, py)); g.stroke(); }
     }
     g.lineCap = 'butt';
     for (let i = 0; i < 26; i++) { const rad = 30 + r() * 50, x = rad + 6 + r() * (w - 2 * rad - 12), y = rad + 6 + r() * (h - 2 * rad - 12); g.strokeStyle = rgb(base, r() < 0.5 ? 0.9 : 1.08, 0.12); g.lineWidth = 3 + r() * 5; g.beginPath(); g.arc(x, y, rad, -0.4 - r(), 0.4 + r()); g.stroke(); }

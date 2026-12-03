@@ -25,6 +25,7 @@ import more from './more.js';
 
 const BUILDERS = [['common', common], ['maple', maple], ['desert', desert], ['prison', prison], ['jungle', jungle], ['stadium', stadium], ['games', games], ['more', more]];
 import items from './items.js'; BUILDERS.push(['items', items]);   // [all] every single thing on a shelf / in a drawer (js/act/items.js)
+import secrets from './secrets.js'; BUILDERS.push(['secrets', secrets]);   // [armor] the hidden swords and armour stashes (js/act/secrets.js)
 let E = null;            // the game: { scene, world, camera, G, C, Z, P(), SND, MP, toast, think, noise, later, ... }
 const SPOTS = [];        // registered definitions
 const BUILDS = [];       // [{ map, fn }] — run while the map is built (before it's merged and gridded)

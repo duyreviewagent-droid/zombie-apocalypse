@@ -160,6 +160,10 @@ body.touch.phone #prompt .sm { white-space: nowrap !important; overflow: hidden 
 body.touch.phone #prompt .tx { max-width: 100%; }
 body.tcPromptObj #obj { visibility: hidden !important; }
 /* [mob] MASH: low in the middle, clear of the crosshair (GRABBED! sits above it, placed by placeMash) */
+/* [push] every touch target at least 44 pt: the weapon slots (zoomed .8 on touch) get 56 px boxes = 45 pt */
+body.touch #slots .slot, body.touch.mobSlotTight #slots .slot { min-width: 56px !important; min-height: 56px !important; justify-content: center; }
+body.touch.phone #tut button { position: relative; } body.touch.phone #tut button::after { content: ''; position: absolute; left: -2px; right: -2px; top: -6px; bottom: -6px; }   /* [push] the compact card's buttons: 46 pt to a finger */
+body.touch.phone #compass { top: calc((env(safe-area-inset-top, 0px) + 60px) / var(--ui)) !important; }   /* [push] under the top-right row */
 #tcMash { --ms: clamp(84px, 26vh, 150px); width: var(--ms); height: var(--ms); font-size: calc(var(--ms) * .27); bottom: calc(env(safe-area-inset-bottom, 0px) + max(10px, min(18vh, 50vh - var(--ms) - 52px))); }
 `;
 
@@ -183,7 +187,7 @@ export function initTouch(A) {
     if (!was && s.size) fire('keydown', code); else if (was && !s.size) fire('keyup', code);
   }
   const buzz = ms => { try { if (save.haptics !== false && navigator.vibrate) navigator.vibrate(ms); } catch { } };   // [fix100] haptics (Android; iOS ignores it)
-  function releaseAll() { for (const [code, s] of held) if (s.size) { s.clear(); fire('keyup', code); } G.mouse.left = G.mouse.right = false; if (A.rdrag) A.rdrag.on = false; stickEnd(); lookId = null; for (const b of Object.values(B)) b.el.classList.remove('dn'); }
+  function releaseAll() { for (const [code, s] of held) if (s.size) { s.clear(); fire('keyup', code); } G.mouse.left = G.mouse.right = false; if (A.rdrag) A.rdrag.on = false; stickEnd(); lookId = null; for (const b of Object.values(B)) b.el.classList.remove('dn'); bLook.clear(); LV.v = 0; LV.t = 0; }   // [push] (+ look trails / speed)
 
   // ---- DOM
   const zone = document.createElement('div'); zone.id = 'tcZone'; document.body.appendChild(zone);
@@ -239,7 +243,12 @@ export function initTouch(A) {
 
   // ---- looking: a quick swipe turns further than a slow drag of the same length
   const lookK = () => (DEV.phone ? 1.8 : 1.3);
-  const lookBy = (dx, dy) => { const sp = Math.hypot(dx, dy), acc = 1 + Math.min(0.8, Math.max(0, (sp - 6) / 30)), k = lookK() * acc; A.look(dx * k, dy * k); };
+  // [push] the look curve, by finger SPEED (px per ms, smoothed — the same on a 60 Hz and a 120 Hz screen): a slow drag is
+  // fine aim (x0.7), a normal drag x1, a fast flick up to x1.9 so you can turn round with one swipe
+  const LV = { v: 0, t: 0 };
+  const lookGain = v => v <= 0.12 ? 0.7 : v <= 0.45 ? 0.7 + 0.3 * (v - 0.12) / 0.33 : 1 + 0.9 * Math.min(1, (v - 0.45) / 1.8) ** 1.3;   // [push]
+  const lookBy = (dx, dy) => { const n = performance.now(), el = Math.max(4, Math.min(50, n - (LV.t || n - 16))); LV.t = n;   // [push]
+    const v = Math.hypot(dx, dy) / el; LV.v = LV.v * 0.55 + v * 0.45; const k = lookK() * lookGain(LV.v); A.look(dx * k, dy * k); };   // [push]
   // ---- button touches (each finger tracked on its own: hold attack and drag to look at the same time)
   const owner = new Map();   // touch id → button id
   const bLook = new Map();   // touch id → last [x, y] (attack / aim also turn the camera when you slide off them)
@@ -294,21 +303,21 @@ export function initTouch(A) {
   function stickEnd() {
     if (ST.id != null) { const dur = performance.now() - ST.t0;   // [mob] (the reset below runs even with no thumb down)
       ST.lastTap = dur < 230 && ST.m < 0.3; ST.lastEnd = performance.now(); }   // [mob]
-    ST.id = null; ST.m = 0; ST.x = ST.y = 0; ST.runT = 0; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100] [mob]
+    ST.id = null; ST.m = 0; ST.x = ST.y = 0; ST.tm = 0; ST.runT = 0; ST.sprint = false; G.stick = null; if (G.input) G.input.steerX = 0; stickKeys(0, 0, 0);   // [fix100] [mob]
     stickEl.classList.add('idle'); knob.style.transform = '';
   }
   // [mob] start the stick with a touch (the open screen, or a thumb that lands on the "Use" prompt over the left side)
-  function stickStart(t) {
+  function stickStart(t, adopt) {
     const now = performance.now();
-    if (ST.lastTap && now - ST.lastEnd < 320) { ST.lock = !ST.lock; A.toast && A.toast(ST.lock ? 'Running — double-tap the stick again to walk' : 'Walking', 'grey'); }
-    ST.id = t.identifier; ST.ox = t.clientX; ST.oy = t.clientY; ST.t0 = now; ST.m = 0; ST.runT = 0;
+    if (!adopt && ST.lastTap && now - ST.lastEnd < 320) { ST.lock = !ST.lock; A.toast && A.toast(ST.lock ? 'Running — double-tap the stick again to walk' : 'Walking', 'grey'); }
+    ST.id = t.identifier; ST.ox = t.clientX; ST.oy = t.clientY; ST.t0 = now; ST.m = 0; ST.tm = 0; ST.runT = 0;
     stickEl.style.left = ST.ox + 'px'; stickEl.style.top = ST.oy + 'px'; stickEl.classList.add('show'); stickEl.classList.remove('idle'); knob.style.transform = '';
   }
   function stickKeys(x, y, m) {
     const driving = A.driving && A.driving();
     hold('KeyW', 'stick', driving && y > 0.4); hold('KeyS', 'stick', driving && y < -0.45);
     hold('KeyA', 'stick', driving && x < -0.3); hold('KeyD', 'stick', driving && x > 0.3);
-    const sprint = m > 0.2 && (ST.lock || m > 0.93) && y > -0.3;
+    const sprint = ST.sprint = m > 0.2 && (ST.lock || m > (ST.sprint ? 0.85 : 0.93)) && y > -0.3;   // [push] hysteresis: no RUN flicker at the rim
     hold('ShiftLeft', 'stick', sprint);
     stickEl.classList.toggle('run', ST.lock);
   }
@@ -316,13 +325,14 @@ export function initTouch(A) {
     let dx = cx - ST.ox, dy = cy - ST.oy; const L = Math.hypot(dx, dy);
     // the origin follows a thumb that slides past the ring, so it never runs out of stick
     if (L > RAD * 1.35) { const k = (L - RAD * 1.35) / L; ST.ox += dx * k; ST.oy += dy * k; dx = cx - ST.ox; dy = cy - ST.oy; stickEl.style.left = ST.ox + 'px'; stickEl.style.top = ST.oy + 'px'; }
-    const L2 = Math.hypot(dx, dy), m = Math.min(1, L2 / RAD), dead = 0.12;
-    const nx = L2 ? dx / L2 : 0, ny = L2 ? -dy / L2 : 0, mm = m < dead ? 0 : (m - dead) / (1 - dead);
-    ST.x = nx * mm; ST.y = ny * mm; ST.m = Math.min(1, L2 / RAD);
-    G.stick = mm > 0 ? { x: ST.x, y: ST.y, m: mm } : null;
+    // [push] a round dead zone with a little hysteresis (no flicker at its edge), then an ease-in curve (fine control near the middle)
+    const L2 = Math.hypot(dx, dy), m = Math.min(1, L2 / RAD), dead = ST.tm > 0 ? 0.08 : 0.12;   // [push]
+    const nx = L2 ? dx / L2 : 0, ny = L2 ? -dy / L2 : 0, lin = m < dead ? 0 : (m - dead) / (1 - dead), mm = 0.55 * lin + 0.45 * lin * lin;   // [push]
+    ST.x = nx * mm; ST.y = ny * mm; ST.m = Math.min(1, L2 / RAD); ST.tm = mm;   // [push] tick() eases G.stick to it
+    if (!mm) G.stick = null;   // [push] let go: stops at once
     G.input = G.input || {}; G.input.steerX = A.driving && A.driving() ? ST.x : 0;   // [fix100] analog steering for drive.js
     const kx = Math.min(L2, RAD) * nx, ky = -Math.min(L2, RAD) * ny; knob.style.transform = `translate(${kx}px, ${ky}px)`;
-    stickKeys(ST.x, ST.y, ST.m);
+    stickKeys(nx * lin, ny * lin, ST.m);   // [push] (the car keys / RUN go by the plain push)
   }
   zone.addEventListener('touchstart', e => {
     e.preventDefault();
@@ -331,20 +341,35 @@ export function initTouch(A) {
     for (const t of e.changedTouches) {
       const left = t.clientX < innerWidth * 0.42 && t.clientY > innerHeight * 0.22;
       if (left && ST.id == null) stickStart(t);   // [mob]
-      else if (lookId == null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
+      else if (lookId == null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; LV.t = 0; LV.v = 0; }   // [push]
     }
   }, { passive: false });
+  // [push] (only in plain play: never while the backpack swings round, a minigame is up or a menu is open)
+  const canAdopt = () => { const AC = window.ZA_ACT; return G.state === 'play' && !G.packAnim && !G.bagOpening && !(AC && (AC.minigameOpen || AC.pick)) && (lastMode === 'foot' || lastMode === 'drive'); };
   zone.addEventListener('touchmove', e => {
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (t.identifier === ST.id) stickMove(t.clientX, t.clientY);
       else if (t.identifier === lookId) { const dx = t.clientX - lx, dy = t.clientY - ly; lx = t.clientX; ly = t.clientY; lookBy(dx, dy); }
+      else if (canAdopt()) {   // [push] a thumb that stayed down through the bag / phone / pause / a minigame picks up where it is
+        if (t.clientX < innerWidth * 0.42 && ST.id == null) stickStart(t, true); else if (t.clientX >= innerWidth * 0.42 && lookId == null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; LV.t = 0; } }   // [push]
     }
   }, { passive: false });
   const zEnd = e => { e.preventDefault(); for (const t of e.changedTouches) { if (t.identifier === ST.id) stickEnd(); if (t.identifier === lookId) lookId = null; } };
   zone.addEventListener('touchend', zEnd, { passive: false }); zone.addEventListener('touchcancel', zEnd, { passive: false });
   { const pe = $('prompt'); pe.addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === ST.id) { e.preventDefault(); stickMove(t.clientX, t.clientY); } }, { passive: false });   // [mob] a stick thumb that landed on the prompt
     const pEnd = e => { for (const t of e.changedTouches) if (t.identifier === ST.id) { e.preventDefault(); stickEnd(); } }; pe.addEventListener('touchend', pEnd, { passive: false }); pe.addEventListener('touchcancel', pEnd, { passive: false }); }   // [mob]
+  // [push] no stuck inputs: after every touch event, anything still held by a finger that is no longer on the glass (its touchend
+  // went to an overlay, a hidden button, or got lost to a system gesture) lets go
+  { let live = new Set();   // (the fingers on the glass as of the LATEST touch event: a sweep never acts on an older snapshot)
+    const sweep = e => { live = new Set(); for (const t of e.touches || []) live.add(t.identifier);
+      setTimeout(() => { try {
+        for (const [tid, bid] of [...owner]) if (!live.has(tid)) { owner.delete(tid); bLook.delete(tid); if (![...owner.values()].includes(bid)) { const b = B[bid]; b.el.classList.remove('dn'); try { b.up && b.up(); } catch (err) { console.error(err); } } }
+        if (ST.id != null && ST.id !== 'm' && !live.has(ST.id)) stickEnd();
+        if (lookId != null && !live.has(lookId)) lookId = null;
+        if (!live.size && mash.classList.contains('dn')) mash.classList.remove('dn');
+      } catch (err) { console.error(err); } }, 0); };
+    for (const k of ['touchstart', 'touchend', 'touchcancel']) document.addEventListener(k, sweep, { capture: true, passive: true }); }   // [push]
   // (mouse on the zone — a desktop browser with ?touch=1: drag on the right looks, on the left steers)
   zone.addEventListener('mousedown', e => {
     if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
@@ -372,6 +397,7 @@ export function initTouch(A) {
   // (bag, phone, pause, a minigame...), and run the queued bag / pause taps
   { let wS = G.state; const watch = () => { try { const s = G.state, n = performance.now();
       if (s !== wS) { if (wS === 'play') releaseAll(); wS = s; }
+      { const AC = window.ZA_ACT, busy = s === 'play' && !!((G.packAnim && G.packAnim.dir > 0) || (AC && AC.minigameOpen)); if (busy && !watch.busy) releaseAll(); watch.busy = busy; }   // [push]
       const opening = !!(G.packAnim && G.packAnim.dir > 0);
       if (Q.bag != null && (s === 'bag' || !G.packAnim || n - Q.bag > 3000)) { Q.bag = null; G.bagOpening = false; B.bag.el.classList.remove('opening'); }
       if (!opening && s !== 'bag' && G.bagOpening && Q.bag == null) G.bagOpening = false;
@@ -417,6 +443,10 @@ export function initTouch(A) {
       ST.fastT = mode === 'foot' && G.stick && ps && sp > ps.vw * 1.15 ? (ST.fastT || 0) + dt : 0;   // ...or 3 s of moving fast however it's done
       if (ST.runT >= 1 || ST.fastT >= 3) { const TU = Z && Z.TUT, L = TU && (TU.list || null), S = TU && TU.on && L && L[TU.i];
         if (S && S.id === 'sprint' && !(TU.wait > 0)) { TU.done.add('sprint'); TU.sprint = Math.max(TU.sprint || 0, 0.71); TU.wait = 1.1; const te = $('tut'); te && te.classList.add('ok'); } } }
+    // [push] the stick eases in (~150 ms to 95%) instead of snapping — no lurch when the thumb lands off-centre; letting go stops at once
+    if (ST.id != null && ST.tm > 0) { const a = 1 - Math.exp(-Math.min(0.1, dt) / 0.05);   // (its own state: jungle.js wraps G.stick while you swim)
+      ST.sx = (ST.sx || 0) + (ST.x - (ST.sx || 0)) * a; ST.sy = (ST.sy || 0) + (ST.y - (ST.sy || 0)) * a; G.stick = { x: ST.sx, y: ST.sy, m: Math.min(1, Math.hypot(ST.sx, ST.sy)) }; }   // [push]
+    else ST.sx = ST.sy = 0;   // [push]
     uiT -= dt; if (uiT > 0) return; uiT = 0.1;
     mash.classList.toggle('show', grabbed);
     const foot = mode === 'foot';
@@ -497,13 +527,15 @@ export function initTouch(A) {
     }
     // the extras (heal, light, lantern, bottle, molotov, talk, radio): the free spot nearest the ring, favouring the right edge
     const rr = R.getBoundingClientRect(), pts = [];
+    const TOPHUD = ['clock', 'compass', 'vitals', 'obj'].map(i => { const e = $(i), q = e && e.getBoundingClientRect(); return q && q.width && getComputedStyle(e).display !== 'none' ? q : null; }).filter(Boolean);   // [push]
     for (let x = W - 4; x > LX; x -= 8) for (let y = TOP; y < H - 4; y += 8) pts.push([x, y]);
     pts.sort((p, q) => (Math.hypot((p[0] - rr.left) * 0.7, p[1] - rr.top)) - (Math.hypot((q[0] - rr.left) * 0.7, q[1] - rr.top)));
     for (const id of vis.filter(i => EXTRA.includes(i))) {
       const el = B[id].el, sz = (B[id].s || 52) * curK; el.style.marginTop = ''; el.style.marginLeft = '';
       // no room (iPhone SE with everything): then beside the slots under the top row, then a smaller ring round the crosshair
       const okL = (r, l) => l === 0 ? ok(r) : r.left >= LX && r.right <= W - 4 && r.bottom <= H - 4 && r.top >= 62 && !(sr.width && hit(r, { left: sr.left - 2, right: sr.right + 2, top: sr.top - 2, bottom: sr.bottom + 2 })) && !placed.some(p => hit(r, p))
-        && Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom)) >= (l === 1 ? CR : 30);   // [mob]
+        && Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom)) >= (l === 1 ? CR : 30)   // [mob]
+        && !TOPHUD.some(q => hit(r, q));   // [push] never over the clock / compass / vitals / objective
       let done = false;
       for (let l = 0; l < 3 && !done; l++) for (const [px, py] of l ? pts.concat(pts.map(([x, y]) => [x, y - (TOP - 62)])) : pts) {
         const r = { left: px - sz, right: px, top: py, bottom: py + sz };

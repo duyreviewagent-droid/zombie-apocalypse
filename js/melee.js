@@ -1,4 +1,4 @@
-// Zombie_Apocalypse — hand-to-hand. Fists, a kitchen knife, a baseball bat, a crowbar, a machete and a fire axe.
+// Zombie_Apocalypse — hand-to-hand. Fists, a kitchen knife, a baseball bat, a crowbar, a machete, a fire axe — and three secret swords.
 // Each swing is a captured move played on the upper body (your legs keep walking under it); the weapon is held in
 // the right hand (fingers wrapped round the handle) and lands at the moment the captured hand moves fastest.
 // Swings cost stamina — tired swings are slow and weak. Weapons wear out and break. A shove pushes zombies off you.
@@ -15,8 +15,12 @@ export const MELEE = {
   crowbar: { id: 'crowbar', name: 'CROWBAR', dmg: 30, reach: 1.45, stam: 13, anims: ['Sword_Regular_B', 'Sword_Regular_C'], rate: 1.15, blunt: true, knock: 0.5, dur: 260, head: 2.8, twoHand: true },
   machete: { id: 'machete', name: 'MACHETE', dmg: 42, reach: 1.55, stam: 12, anims: ['Sword_Regular_A', 'Sword_Regular_C'], rate: 1.15, blade: true, knock: 0.3, dur: 110, head: 2.6 },
   axe: { id: 'axe', name: 'FIRE AXE', dmg: 70, reach: 1.65, stam: 24, anims: ['Sword_Attack'], rate: 0.95, blade: true, heavy: true, knock: 0.9, dur: 140, head: 2.2, twoHand: true },
+  // [armor] the secret swords (hidden one or two to a map: js/act/secrets.js): hit hard, reach past a machete, keep an edge
+  katana: { id: 'katana', name: 'KATANA', dmg: 56, reach: 1.8, stam: 14, anims: ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'], rate: 1.15, blade: true, knock: 0.4, dur: 220, head: 2.7, twoHand: true, sword: true },
+  longsword: { id: 'longsword', name: 'LONGSWORD', dmg: 64, reach: 1.9, stam: 17, anims: ['Sword_Regular_B', 'Sword_Attack', 'Sword_Regular_A'], rate: 1.05, blade: true, knock: 0.6, dur: 260, head: 2.5, twoHand: true, sword: true },
+  sabre: { id: 'sabre', name: 'CAVALRY SABRE', dmg: 50, reach: 1.75, stam: 12, anims: ['Sword_Regular_C', 'Sword_Regular_A'], rate: 1.2, blade: true, knock: 0.35, dur: 150, head: 2.6, sword: true },
 };
-export const MELEE_ORDER = ['knife', 'bat', 'crowbar', 'machete', 'axe'];
+export const MELEE_ORDER = ['knife', 'bat', 'crowbar', 'machete', 'axe', 'katana', 'longsword', 'sabre'];
 
 // ---------------------------------------------------------------- models (origin at the grip, +Y along the handle away from the pinky)
 const M = {};
@@ -53,7 +57,63 @@ function mats() {
   M.worn = new THREE.MeshStandardMaterial({ color: 0x8a8a88, map: brushed, roughness: 0.42, metalness: 0.9 });
   M.coated = new THREE.MeshStandardMaterial({ color: 0x2c2d2e, map: brushed, roughness: 0.6, metalness: 0.5 });
   M.edge = new THREE.MeshStandardMaterial({ color: 0xe8eaec, roughness: 0.16, metalness: 1 });
+  swordMats(M, brushed);   // [armor]
   return M;
+}
+// [armor] the swords' own finishes: a mirror-polished blade with a frosted temper line, a cord-wrapped katana grip over
+// ray skin, dark forged iron, aged brass, oiled leather, a rusty cavalry blade
+function swordMats(M, brushed) {
+  const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  // tsuka-ito: black silk cord crossing over white ray skin, leaving the little diamond windows
+  const ito = cv(64, 256, (g, w, h) => {
+    g.fillStyle = '#e9e3d2'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(150,140,120,${0.2 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 0.6 + Math.random() * 1.2, 0, 7); g.fill(); }
+    g.lineWidth = 15; g.strokeStyle = '#141416';
+    for (let y = -64; y < h + 64; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + 32); g.stroke(); g.beginPath(); g.moveTo(0, y + 32); g.lineTo(w, y); g.stroke(); }
+    g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.12)';
+    for (let y = -64; y < h + 64; y += 32) for (const o of [-4, 4]) { g.beginPath(); g.moveTo(0, y + o); g.lineTo(w, y + 32 + o); g.stroke(); }
+  });
+  ito.repeat.set(2, 2);
+  M.ito = new THREE.MeshStandardMaterial({ map: ito, roughness: 0.75 });
+  // oiled brown leather over a wooden grip
+  const lea = cv(64, 128, (g, w, h) => { g.fillStyle = '#4a2c18'; g.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,10,4' : '120,80,50'},${0.08 + Math.random() * 0.14})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1 + Math.random() * 2); } });
+  M.leather = new THREE.MeshStandardMaterial({ map: lea, roughness: 0.62 });
+  M.polish = new THREE.MeshStandardMaterial({ color: 0xdfe2e6, map: brushed, roughness: 0.12, metalness: 1 });
+  M.hamon = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.34, metalness: 0.75 });   // the frosted, hardened edge
+  M.iron = new THREE.MeshStandardMaterial({ color: 0x2a2724, map: brushed, roughness: 0.55, metalness: 0.8 });
+  M.brass = new THREE.MeshStandardMaterial({ color: 0xb08a3e, map: brushed, roughness: 0.38, metalness: 1 });
+  M.fuller = new THREE.MeshStandardMaterial({ color: 0x8d9196, map: brushed, roughness: 0.3, metalness: 1 });
+  // a cavalry blade a hundred years in a damp trunk: rust bloom over grey steel, the edge rubbed back to metal
+  const rust = cv(128, 256, (g, w, h) => {
+    g.fillStyle = '#7a7470'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) { const r = 2 + Math.random() * 12; const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1); gr.addColorStop(0, `rgba(${120 + Math.random() * 40},${50 + Math.random() * 20},${16},${0.45 + Math.random() * 0.4})`); gr.addColorStop(1, 'rgba(110,50,20,0)'); g.save(); g.translate(Math.random() * w, Math.random() * h); g.scale(r, r * (0.6 + Math.random())); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); g.restore(); }
+    for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(40,20,10,${0.2 + Math.random() * 0.3})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  });
+  M.rust = new THREE.MeshStandardMaterial({ map: rust, roughness: 0.78, metalness: 0.45 });
+  M.rustEdge = new THREE.MeshStandardMaterial({ color: 0xb4b2ae, map: brushed, roughness: 0.35, metalness: 0.95 });
+}
+// [armor] a sword blade from y0 to the point at y1: hw(t) its width (z, 0 → the guard, 1 → the point), bend(t) how far the
+// whole blade curves back (−z, a katana's sori), dbl: double-edged (symmetric, an edge each side)
+function swordBlade(add, y0, y1, hw, bend, w, bodyM, edgeM, grind, dbl = false) {
+  const N = 14, sp = [], ed = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, y = y0 + (y1 - y0) * t, b = bend(t);
+    const h = t >= 1 ? 0 : hw(t);
+    if (dbl) { sp.push([b - h, y]); ed.push([b + h, y]); }
+    else { sp.push([b - h * 0.42, y]); ed.push([b + h * (t > 0.9 ? 1 - (t - 0.9) / 0.1 * 0.85 : 1), y]); }   // the point (kissaki): the edge sweeps up to the spine
+  }
+  const tipY = y1, tipZ = bend(1) + (dbl ? 0 : -0.002);
+  sp[N] = [tipZ, tipY]; ed[N] = [tipZ, tipY];
+  const inner = ed.map(([z, y], i) => [z - grind * (1 - i / N * 0.5), y]);
+  if (!dbl) {
+    ext(add, [...sp, ...inner.slice(0, N).reverse()], w, w * 0.3, bodyM);
+    ext(add, [...ed.slice(0, N + 1), ...inner.slice(0, N).reverse()].reverse(), w * 0.5, w * 0.18, edgeM);
+    return;
+  }
+  const innerS = sp.map(([z, y], i) => [z + grind * (1 - i / N * 0.5), y]);
+  ext(add, [...innerS.slice(0, N), [tipZ, tipY], ...inner.slice(0, N).reverse()], w, w * 0.3, bodyM);
+  ext(add, [...ed.slice(0, N + 1), ...inner.slice(0, N).reverse()].reverse(), w * 0.5, w * 0.18, edgeM);
+  ext(add, [...sp.slice(0, N + 1), ...innerS.slice(0, N).reverse()], w * 0.5, w * 0.18, edgeM);
 }
 // [realism] a flat part cut from its side profile (z towards the edge, y along the handle), `w` thick, edges rounded
 function ext(add, pts, w, bev, m) {
@@ -111,6 +171,39 @@ function build(id) {
     for (const y of [-0.03, 0.0, 0.03]) for (const sx of [1, -1]) add(new THREE.CylinderGeometry(0.0032, 0.0032, 0.003, 8), K.rivet, sx * 0.0113, y, 0, 0, 0, Math.PI / 2);
     blade(add, [[-0.008, 0.062], [-0.008, 0.2], [-0.004, 0.245], [0.0, 0.262]], [[0.004, 0.258], [0.014, 0.232], [0.023, 0.185], [0.027, 0.12], [0.027, 0.068]], 0.0018, K.blade, K.edge, 0.006);
     tip = 0.26;
+  } else if (id === 'katana') {
+    // [armor] a katana: a 70 cm curved blade, polished, with a frosted temper line along the edge; brass habaki, a dark
+    // iron tsuba, the grip in black cord over white ray skin, iron fittings at both ends
+    add(new THREE.CylinderGeometry(0.0165, 0.0155, 0.25, 14).scale(0.78, 1, 1), K.ito, 0, -0.055, 0);
+    add(new THREE.CylinderGeometry(0.0175, 0.017, 0.022, 14).scale(0.8, 1, 1), K.iron, 0, 0.068, 0);   // fuchi
+    add(new THREE.SphereGeometry(0.017, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.8, -0.7, 1), K.iron, 0, -0.18, 0);   // kashira
+    add(new THREE.CylinderGeometry(0.04, 0.04, 0.006, 24).scale(0.85, 1, 1.05), K.iron, 0, 0.083, 0);   // tsuba
+    add(new RoundedBoxGeometry(0.009, 0.026, 0.034, 2, 0.003), K.brass, 0, 0.1, 0.001);   // habaki
+    swordBlade(add, 0.088, 0.8, t => 0.021 - t * 0.005, t => -0.028 * t * t, 0.0062, K.polish, K.hamon, 0.008);
+    tip = 0.8;
+  } else if (id === 'longsword') {
+    // [armor] a medieval longsword: a straight double-edged blade with a fuller down the middle, a steel cross, a leather
+    // hand-and-a-half grip with risers, a wheel pommel
+    add(new THREE.CylinderGeometry(0.0145, 0.016, 0.23, 12).scale(0.85, 1, 1), K.leather, 0, -0.055, 0);
+    for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(0.0158, 0.0018, 4, 14), K.leather, 0, -0.14 + i * 0.06, 0, Math.PI / 2, 0, 0);   // the risers under the leather
+    add(new THREE.CylinderGeometry(0.031, 0.031, 0.02, 18), K.steel, 0, -0.195, 0, 0, 0, Math.PI / 2);   // wheel pommel
+    add(new THREE.CylinderGeometry(0.009, 0.007, 0.02, 8), K.steel, 0, -0.218, 0);   // peen
+    add(new RoundedBoxGeometry(0.018, 0.017, 0.2, 2, 0.006), K.steel, 0, 0.075, 0);   // the cross
+    for (const sz of [1, -1]) add(new THREE.SphereGeometry(0.011, 10, 8), K.steel, 0, 0.073, sz * 0.102);   // its knobbed ends
+    swordBlade(add, 0.083, 0.98, t => 0.026 - t * 0.014, () => 0, 0.0055, K.polish, K.edge, 0.006, true);
+    for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.0012, 0.5, 0.008), K.fuller, sx * 0.0026, 0.34, 0);   // the fuller, both faces
+    tip = 0.98;
+  } else if (id === 'sabre') {
+    // [armor] a rusty old cavalry sabre: a gently curved single-edged blade gone brown with rust (the edge rubbed bright),
+    // a brass three-bar hilt sweeping round the knuckles, a leather grip bound with twisted brass wire
+    add(new THREE.CylinderGeometry(0.0135, 0.0155, 0.13, 12).scale(0.8, 1, 1), K.leather, 0, -0.01, 0, 0.12, 0, 0);
+    for (let i = 0; i < 7; i++) add(new THREE.TorusGeometry(0.0146, 0.0011, 4, 12), K.brass, 0, -0.065 + i * 0.018, 0.0, Math.PI / 2 + 0.12, 0, 0);
+    add(new THREE.SphereGeometry(0.016, 12, 8).scale(0.85, 0.9, 1.2), K.brass, 0, -0.083, -0.012);   // the pommel cap
+    add(new RoundedBoxGeometry(0.03, 0.008, 0.085, 2, 0.003), K.brass, 0, 0.062, 0.016);   // the guard plate
+    const bow = (dz) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.062, 0.055 + dz), new THREE.Vector3(0, 0.02, 0.068 + dz), new THREE.Vector3(0, -0.04, 0.058 + dz * 0.6), new THREE.Vector3(0, -0.078, 0.008)]), 16, 0.0035, 6);
+    add(bow(0), K.brass, 0, 0, 0); add(bow(0.012), K.brass, 0.008, 0, 0); add(bow(0.012), K.brass, -0.008, 0, 0);   // the three bars
+    swordBlade(add, 0.066, 0.86, t => 0.02 - t * 0.005, t => -0.04 * t * t, 0.0055, K.rust, K.rustEdge, 0.005);
+    tip = 0.86;
   }
   weld(g);   // [realism] one mesh per material (a knife: 10 parts → 5 draw calls)
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
@@ -153,7 +246,7 @@ export class Melee {
   constructor(sol, scene, swings) {
     this.sol = sol; this.scene = scene; this.swings = swings;
     this.meshes = {};
-    for (const id of MELEE_ORDER) { const m = build(id); m.visible = false; scene.add(m); this.meshes[id] = m; }
+    for (const id of MELEE_ORDER) { const m = makeMeleeMesh(id); m.visible = false; scene.add(m); this.meshes[id] = m; }   // [armor] shared geometry (every townsperson has a set: built once, cloned)
     this.cur = 'fists'; this.swing = null; this.cool = 0; this.combo = 0;
     this.busy = { 1: false, '-1': false };   // a hand doing something else (picking up, eating, holding the pack)
     this.T = { p: new THREE.Vector3(), f: new THREE.Vector3(), s: new THREE.Vector3(), curl: 1 };

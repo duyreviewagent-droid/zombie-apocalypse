@@ -102,7 +102,7 @@ export class P2PSocket {
       case 'create': {
         if (R) return this._err('inroom', 'Already in a room.');
         const code = (m.code && /^[A-Z]{5}$/.test(m.code)) ? m.code : newCode();
-        this._open(code, true, { name: m.name || `${this.name}'s game`, diff: m.diff, map: m.map, max: Math.max(2, Math.min(MAX, +m.max || MAX)), phase: m.phase || 'Lobby' }, false);
+        this._open(code, true, { name: m.name || `${this.name}'s game`, diff: m.diff, map: m.map, max: Math.max(2, Math.min(MAX, +m.max || MAX)), phase: m.phase || 'Lobby', opts: m.opts && typeof m.opts === 'object' ? m.opts : undefined }, false);   // [mplobby] + the host's game rules
         break;
       }
       case 'join': {
@@ -117,7 +117,7 @@ export class P2PSocket {
         if (!R || !R.joined) return this._err('notin', 'Not in a room.');
         if (R.hostId !== this.id) return this._err('nothost', 'Only the host can change that.');
         if (m.max) m.max = Math.max(2, Math.min(MAX, +m.max || MAX));
-        for (const k of ['name', 'diff', 'map', 'phase', 'open', 'max']) if (m[k] !== undefined) R.meta[k] = m[k];
+        for (const k of ['name', 'diff', 'map', 'phase', 'open', 'max', 'opts']) if (m[k] !== undefined) R.meta[k] = m[k];   // [mplobby] opts: the host's game rules
         this._bcast({ x: 'meta', meta: R.meta });
         this._emit({ t: 'meta', ...R.meta, public: false });
         break;

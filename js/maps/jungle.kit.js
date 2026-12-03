@@ -643,8 +643,8 @@ export function jungleKit(K) {
   const M = {
     jStone: std({ ...stone, color: 0xd8d4c4, roughness: 0.95 }),
     jStone2: std({ ...stone2, color: 0xc8c0b0, roughness: 0.95 }),
-    jCave: std({ ...cave, color: 0x9a948a, roughness: 0.8, metalness: 0.05, envMap: caveEnv }),
-    jCaveWet: std({ ...cave, color: 0x6a6660, roughness: 0.35, metalness: 0.1, envMap: caveEnv }),
+    jCave: std({ ...cave, color: 0x9a948a, roughness: 0.8, metalness: 0.05, envMap: caveEnv, emissive: 0x8a8070, emissiveMap: cave.map, emissiveIntensity: 0.85 }),   // [push] a faint bounce fill (emissive, no light): the cave rock never prints as a black hole
+    jCaveWet: std({ ...cave, color: 0x6a6660, roughness: 0.35, metalness: 0.1, envMap: caveEnv, emissive: 0x8a8070, emissiveMap: cave.map, emissiveIntensity: 0.6 }),   // [push]
     jTent: std({ map: tentTex([150, 138, 100], 3), roughness: 0.95, side: THREE.DoubleSide }),
     jTent2: std({ map: tentTex([96, 108, 70], 5), roughness: 0.95, side: THREE.DoubleSide }),
     jTentBlue: std({ map: tentTex([104, 128, 146], 7), roughness: 0.95,   /* [fix100] sun-faded blue */ side: THREE.DoubleSide }),
@@ -668,7 +668,7 @@ export function jungleKit(K) {
     // [realism] black still water lit from below: a mottled glow deep in the middle, no bright sky in it (the env map
     // is the sky outside; a cave lake only mirrors the dark), a faint ripple
     jLake: new THREE.MeshStandardMaterial({ color: 0x040a09, roughness: 0.06, metalness: 0.1, emissive: 0x2fd07a, emissiveMap: lakeGlowTex(), emissiveIntensity: 1.6, envMap: lakeEnv, envMapIntensity: 1, transparent: true, opacity: 0.96, ...(ripN ? { normalMap: ripN.clone(), normalScale: new THREE.Vector2(0.15, 0.15) } : {}) }),
-    jCaveFloor: std({ ...K.TX.relief(K.TX.gravelTexture(), 1.2), color: 0x6a6258, roughness: 0.75, envMap: caveEnv }),
+    jCaveFloor: (() => { const rf = K.TX.relief(K.TX.gravelTexture(), 1.2); return std({ ...rf, color: 0x6a6258, roughness: 0.75, envMap: caveEnv, emissive: 0x8a8070, emissiveMap: rf.map, emissiveIntensity: 0.75 }); })(),   // [push] bounce fill: the gravel floor never goes pitch black
     jSand: std({ map: K.TX.sandTexture(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     jCrystal: std({ color: 0x2f8a50, emissive: 0x2bd968, emissiveIntensity: 1.3, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.82, envMap: caveEnv }),   // [realism] glowing green glass, not blown-out white
     jBat: std({ color: 0x1a1612, roughness: 0.9, side: THREE.DoubleSide }),
