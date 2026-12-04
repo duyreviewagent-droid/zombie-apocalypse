@@ -20,6 +20,8 @@ import * as REV from './revive.js';    // [revive] down, not dead: friends / tow
 import { ITEMS } from './loot.js';     // [content] give / trade
 import { icon, ITEM_ICON } from './icons.js';   // [content]
 import * as LANTERN from './lantern.js';   // [content] (giving away the lantern you carry puts its light out)
+import { addTurn, aimBone } from './soldier.js';   // [content] carrying a friend, gestures (on the real rig)
+import { fire as FIRE, refreshHitShapes } from './combat.js';   // [content] shooting out of a car window
 
 const SESS = 'za_mp_sess';
 const BODIES = ['human', 'butler', 'coach', 'michelle'];
@@ -49,6 +51,7 @@ export function init(ctx) {
     onLeft: (why, wasInGame) => { offline(); if (wasInGame && X.G.state !== 'title') X.toTitle(); if (why === 'kicked') NET.openLobby(); },
     onJoined: m => { VOICE.setPeers(m.players.map(p => p.id)); CHAT.system(`In room ${m.code} — Enter to chat${X.touch ? '' : ', hold B to talk'}`); },
   }));
+  NET.pupHooks.carried = id => CY.by.has(id) ? CY.by.get(id) : null; NET.pupHooks.post = pupPost;   // [content] friends' puppets: carried, carrying, gestures, at a car window
   NET.on('chat', m => { if (opt('text')) CHAT.receive(m); });   // [mplobby] the host can switch text chat off
   NET.on('rtc', m => { if (opt('voice')) VOICE.receive(m.from, m.d); });   // ...and voice
   NET.on('peer+', m => { if (!m.rename) VOICE.peerJoined(m.id); });
@@ -92,7 +95,7 @@ export function init(ctx) {
   if (window.ZA) window.ZA.MPL = MPL;   // (tests)
   MPL.init({ X: { ...X, get renderer() { return window.ZA && window.ZA.renderer; }, get KINDS() { return X.KINDS; } }, NET, CHAT, VOICE });   // [mplobby]
   REV.init({ G: X.G, getP: X.getP, people: () => (X.people ? X.people() : []).filter(u => u && u.active), toast: (t, k) => X.toast(t, k), endRun: h => X.endRun(h), respawn: (x, z) => X.respawn(x, z),   // [revive]
-    friendsUp: () => on() && friendUp(), holdT: () => revT(), gaveUp: () => NET.event('gaveup', { name: myName() }),   /* [wave3] */ mp: () => on(), client: () => isClient(), name: u => { try { return (X.npcName && X.npcName(u)) || u.short || (u.name && u.name !== 'PARAMEDIC' ? u.name.split(' ')[0] : 'A survivor'); } catch { return 'A survivor'; } } });
+    friendsUp: () => on() && friendUp(), holdT: () => revT(), carrier: () => (on() && CY.myBy != null ? nameOf(CY.myBy) : null),   /* [content] */ gaveUp: () => NET.event('gaveup', { name: myName() }),   /* [wave3] */ mp: () => on(), client: () => isClient(), name: u => { try { return (X.npcName && X.npcName(u)) || u.short || (u.name && u.name !== 'PARAMEDIC' ? u.name.split(' ')[0] : 'A survivor'); } catch { return 'A survivor'; } } });
   // [revive] holding USE on a touch screen (the button taps E: we watch the finger)
   addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.tb[data-b=use]')) useHeld = true; }, true);
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { useHeld = false; }, true);
@@ -165,6 +168,7 @@ export function update(dt) {
   if (downT >= 0 && on() && opt('pvp')) stepDown(dt);
   if (on()) stepHelp(dt);
   teamStep(dt);   // [content] pings, quick chat, give / trade, spectate, team scores, friends' arrows
+  coopStep(dt);   // [content] carrying, gestures, votes
 }
 
 // ---------------------------------------------------------------- the host's dead and the other players
@@ -219,7 +223,7 @@ export function shot(P, id) { if (on() && P) NET.event('shot', { x: Math.round(P
 
 function onEvent(e) {
   const G = X.G;
-  if (teamEvent(e)) return;   // [content]
+  if (teamEvent(e) || coopEvent(e)) return;   // [content]
   switch (e.k) {
     case 'stage': if (isClient() && e.stage > (e.prev ?? 0)) { G.stage = e.prev ?? 0; X.setStage(e.stage, 0.3); } break;
     case 'shot': { const W = WEAPONS[e.w]; if (W && X.SND.gun && e.x != null) X.SND.gun(W.snd, V(e.x, 1.4, e.z)); break; }
@@ -276,11 +280,12 @@ function nearFriend(px, pz, R, f) { let best = null, bd = R; for (const u of NET
 const atOf = (u, dy) => ({ x: u.s.pos.x, y: (u.s.gy ?? (u.s.pivot ? u.s.pivot.position.y : 0)) + dy, z: u.s.pos.z });   // [content] (the chooser's point: on the friend, so aiming at them picks them)
 export function context(px, pz) {
   if (!on()) return null;
-  if (ride) return { label: 'Get out', sub: `riding with ${nameOf(ride.id)}`, go: () => unride() };
+  if (ride) return { label: 'Get out', sub: `riding with ${nameOf(ride.id)}${X.getP() && X.getP().arms.cur ? ' · aim and shoot out of the window' : ''}`, go: () => unride() };
+  if (CY.me != null) { const cu = remote(CY.me); return { label: `Put ${cu ? cu.name : 'them'} down`, sub: `then hold ${X.touch ? 'USE' : 'E'} next to them to help them up`, go: () => carryDrop() }; }   // [content] carrying a friend
   if (rev) return { label: `Helping ${nameOf(rev.id)} up… ${Math.round(rev.t / revT() * 100)}%`, sub: 'keep holding E — stay right next to them', go: () => { } };
   if (opt('pvp')) return null;   // [mplobby] PvP: no helping, bandaging, giving or riding with enemies
-  const down = nearFriend(px, pz, 1.9, u => !u.alive && !outOf(u));   // [wave3] (not one who gave up)
-  if (down) return { label: `Help ${down.name} up`, sub: `hold E for ${revT()} seconds next to them`, at: atOf(down, 0.4), key: 'mp.rev.' + down.netId, go: () => { rev = { id: down.netId, t: 0 }; X.kneel(true); } };
+  const down = nearFriend(px, pz, 1.9, u => !u.alive && !outOf(u) && !CY.by.has(u.netId));   // [wave3] (not one who gave up) [content] (nor one somebody's carrying)
+  if (down) return { label: `Help ${down.name} up`, sub: `hold ${X.touch ? 'USE' : 'E'} ${revT()} s · tap to carry them`, at: atOf(down, 0.4), key: 'mp.rev.' + down.netId, go: () => { rev = { id: down.netId, t: 0, tap: true }; X.kneel(true); } };   // [content] a tap picks them up instead
   const car = rideable(px, pz);
   if (car) return { label: `Get in with ${car.name}`, sub: `ride in their car · E to get out`, go: () => getIn(car) };
   const hurt = nearFriend(px, pz, 1.9, u => u.alive && u.hp < 85);
@@ -293,6 +298,7 @@ function stepHelp(dt) {
   if (!rev) return;
   const P = X.getP(), u = NET.proxies().find(q => q.netId === rev.id);
   const held = (X.keys && X.keys.has('KeyE')) || useHeld;   // [revive] you have to HOLD E (or the USE button)
+  if (u && !u.alive && !held && rev.tap && rev.t < 0.45 && P && P.alive && X.G.state === 'play' && !CY.by.has(u.netId)) { rev = null; X.kneel(false); carryStart(u); return; }   // [content] a quick tap: over your shoulder
   if (!u || u.alive || !P || !P.alive || X.G.state !== 'play' || !held || Math.hypot(u.s.pos.x - P.s.pos.x, u.s.pos.z - P.s.pos.z) > 2.4) { rev = null; X.kneel(false); return; }
   rev.t += dt;
   if (rev.t >= revT()) { NET.event('revive', {}, { to: rev.id }); X.toast(`You got ${u.name} back up`, 'good'); rev = null; X.kneel(false); TM.st.revives++; statsSend(true); }   // [content] team scores
@@ -329,6 +335,8 @@ export function riding(dt) {
   const p = NET.players().find(q => q.id === ride.id), V = p && p.veh && p.veh[0] === 'c' && X.vehicle(p.veh);
   if (!V) { unride(); X.toast('Everybody out!', 'grey'); return false; }
   if (G.useReq) { G.useReq = false; unride(); return false; }
+  if (P.arms.cur && windowShoot(dt, P, V, p.id)) return true;   // [content] a gun in your hands: at the window, aiming and firing out of it
+  ride.lean = false;
   P.s.vel.set(0, 0, 0); P.s.pos.set(V.g.position.x, P.s.pos.y, V.g.position.z); P.s.yaw = V.g.rotation.y;
   P.s.update(dt, { move: null, aimYaw: P.s.yaw, aimPitch: 0, combat: 0 });
   return true;
@@ -344,7 +352,7 @@ export function ended(how) {
   if (NET.isHost()) NET.handoff();
 }
 // main.js toTitle(): leave the room
-export function leaveGame() { teamReset(); /* [content] */ whoSaved = null; downT = -1; rev = null; pendingOpts = null; REV.cancel(); if (ride) { ride = null; X.hideMe(false); } if (NET.isOnline() || NET.inGame()) { NET.endGame(); offline(); } }
+export function leaveGame() { teamReset(); carryReset(); EMO.clear(); voteClose(); /* [content] */ whoSaved = null; downT = -1; rev = null; pendingOpts = null; REV.cancel(); if (ride) { ride = null; X.hideMe(false); } if (NET.isOnline() || NET.inGame()) { NET.endGame(); offline(); } }
 export const players = () => NET.players();
 export const typing = () => !!TM.give || CHAT.isTyping() || VOICE.settingsOpen() || NET.lobbyOpen() || MPL.active();   // [mplobby] (the lobby has its own keys)
 // [mplobby] main.js frame(): the 3D lobby draws itself instead of the game (true = done, skip step + render)
@@ -467,6 +475,17 @@ const TI = {
   crown: '<path d="M3.5 19h17M4.5 16.5L3 7.5l5 4 4-6.5 4 6.5 5-4-1.5 9z"/>',
   eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   down: '<path d="M12 3v14M6 11l6 6 6-6M5 21h14"/>',
+  wave: '<path d="M8.5 13.5V6a1.4 1.4 0 0 1 2.8 0v5.5M11.3 11V4.4a1.4 1.4 0 0 1 2.8 0V11M14.1 11V5.6a1.4 1.4 0 0 1 2.8 0v7.6c0 4-2.6 7.3-6.4 7.3-2.6 0-4.3-1.4-5.6-3.6l-2.1-3.7a1.4 1.4 0 0 1 2.4-1.4l2 2.7"/><path d="M19.5 3.5c1.2 1 1.9 2.4 2 3.9M2.5 5.5c.4-1.3 1.2-2.4 2.3-3.1" opacity=".6"/>',
+  point: '<path d="M3.5 10.5h11.5a1.6 1.6 0 0 1 0 3.2H11"/><path d="M11 13.7h1.4a1.5 1.5 0 0 1 0 3H11M11 16.7h.9a1.4 1.4 0 0 1 0 2.8H7.4C5.1 19.5 3.5 17.6 3.5 15.4v-4.9"/><path d="M19 12.1h2.5" opacity=".6"/>',
+  thumbs: '<path d="M7 11v9H3.5v-9zM7 11l4-7c1.6 0 2.6 1.1 2.2 2.7L12.6 10H18a2 2 0 0 1 2 2.3l-1.2 6A2.5 2.5 0 0 1 16.3 20H7"/>',
+  shh: '<path d="M4.5 13c0-4.6 3.4-8.5 7.5-8.5s7.5 3.9 7.5 8.5"/><path d="M8.5 16.5h7"/><path d="M12 21V9.5" stroke-width="2.4"/>',
+  beckon: '<path d="M5 15c1.2 2.8 3.6 4.5 6.6 4.5 3.9 0 6.9-3 6.9-6.9V10a1.4 1.4 0 0 0-2.8 0"/><path d="M15.7 10V8.6a1.4 1.4 0 0 0-2.8 0V10M12.9 10V7.8a1.4 1.4 0 0 0-2.8 0V12M10.1 12V9.5a1.4 1.4 0 0 0-2.8 0V13"/><path d="M3 9.5l2.5-2.5M3 9.5l2.5 2.5M3 9.5h5" opacity=".7"/>',
+  cheer: '<circle cx="12" cy="5" r="2.1"/><path d="M12 7.5v7M12 14.5l-3 6.5M12 14.5l3 6.5M12 9.5L7 4.5M12 9.5l5-5"/><path d="M4 2.5l1 1.2M20 2.5l-1 1.2M2.5 7h1.4M20.1 7h1.4" opacity=".7"/>',
+  ready: '<circle cx="12" cy="12" r="9"/><path d="M7.5 12.3l3 3 6-6.3"/>',
+  restart: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 3.5v4.3h4.3"/>',
+  night: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><path d="M16 3.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>',
+  say: '<path d="M4 5.5h16v10H10l-4.5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5" opacity=".7"/>',
+  vote: '<path d="M5 11.5h14v9H5z"/><path d="M8.5 11.5l3-6.5 4 2-2.2 4.5"/><path d="M9 16h6" opacity=".7"/>',
 };
 const QC = [
   { id: 'help', text: 'Need help!', v: ['help', 'hey'], col: '#ff6a5a', mark: 'help' },
@@ -569,6 +588,27 @@ body.phone #tmGive .tgi { padding: 4px 4px 4px 7px; }
 #tmBtns.dn { left: max(22px, env(safe-area-inset-left)) !important; bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px)); }   /* [content] down: clear of the YOU'RE DOWN card, beside the spectate bar */
 @media (max-height: 520px) { #tmGive .hd, #tmBoard .hd { padding: 6px 10px 5px 12px; } #tmGive .hd h3, #tmBoard .hd h3 { font-size: 20px; } #tmGive .bd { gap: 7px; padding: 8px 10px 10px; } #tmGive .gb, #tmGive .ask, #tmGive .x, #tmBoard .x { min-height: 40px; } #tmBoard td { padding: 5px 8px; } }
 #tmBtns button.pg { color: #8fd2ff; border-color: rgba(92,192,255,.6); }
+#tmWheel .ft .tab { color: #bdb5a5; border-color: rgba(255,255,255,.18); padding: 0 11px; }
+#tmWheel .ft .tab.on { color: #1a1408; background: #e8b04a; border-color: #e8b04a; }
+#tmWheel .op.off { opacity: .38; cursor: default; }
+#tmWheel .op.off:hover { transform: none; background: rgba(24,22,19,.92); border-color: rgba(255,255,255,.14); }
+@media (orientation: landscape) and (max-height: 520px) { #tmWheel.touch .ft { gap: 6px; } #tmWheel.touch .ft button { min-height: 40px; } }
+#tmBtns.tipped, #mpChatBtn.tipped { visibility: hidden; }
+#tmVote { position: fixed; left: 50%; top: max(112px, calc(env(safe-area-inset-top) + 100px)); transform: translateX(-50%); z-index: 40; width: min(380px, calc(100vw - 24px)); display: none; flex-direction: column; gap: 7px; padding: 9px 12px 10px; background: linear-gradient(180deg, rgba(22,20,18,.95), rgba(12,11,10,.95)); border: 1px solid rgba(232,176,74,.4); border-top: 3px solid #e8b04a; border-radius: 3px; box-shadow: 0 10px 30px rgba(0,0,0,.6); color: #ece6d8; font-family: Oswald, Arial, sans-serif; box-sizing: border-box; }
+#tmVote.show { display: flex; } #tmVote.pop { animation: tmVpop .35s cubic-bezier(.2,.8,.2,1); }
+@keyframes tmVpop { from { transform: translate(-50%, -10px); opacity: 0; } }
+#tmVote.low { top: max(196px, calc(env(safe-area-inset-top) + 184px)); }
+#tmVote .vh { display: flex; align-items: center; gap: 10px; } #tmVote .vh svg { width: 28px; height: 28px; color: #e8b04a; flex: none; }
+#tmVote .vh b { display: block; font: 400 23px/1 'Bebas Neue', Oswald, sans-serif; letter-spacing: .1em; }
+#tmVote .vh small { display: block; font: 500 10px Oswald; letter-spacing: .22em; color: #9b9486; margin-top: 3px; overflow-wrap: anywhere; }
+#tmVote .pips { display: flex; flex-wrap: wrap; gap: 5px; } #tmVote .pips i { font: 500 11px Oswald; font-style: normal; letter-spacing: .08em; padding: 2px 8px 2px 6px; border-radius: 2px; background: rgba(255,255,255,.06); border-left: 3px solid #555; color: var(--c); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tmVote .pips i.y { border-left-color: #7ac04a; background: rgba(122,192,74,.14); } #tmVote .pips i.n { border-left-color: #d0503a; background: rgba(208,80,58,.14); }
+#tmVote .tb { height: 3px; background: rgba(255,255,255,.08); overflow: hidden; } #tmVote .tb i { display: block; height: 100%; background: #e8b04a; transform-origin: left; }
+#tmVote .vb { display: flex; gap: 8px; } #tmVote .vb button { flex: 1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: rgba(14,13,12,.9); border: 1px solid rgba(122,192,74,.6); color: #bfe8a0; font: 500 14px Oswald, Arial, sans-serif; letter-spacing: .18em; text-transform: uppercase; border-radius: 3px; cursor: pointer; touch-action: manipulation; }
+#tmVote .vb button.n { border-color: rgba(208,80,58,.6); color: #ffb0a0; } #tmVote .vb button:active { background: rgba(232,176,74,.25); }
+#tmVote kbd { font: 500 10px Oswald; letter-spacing: .1em; padding: 1px 5px; border: 1px solid currentColor; border-radius: 2px; opacity: .7; }
+#tmVote .res { font: 500 13px Oswald; letter-spacing: .08em; color: #d8d1c2; text-align: center; padding: 4px 0; } #tmVote .res.ok { color: #bfe8a0; }
+@media (max-height: 520px) { #tmVote { top: max(54px, calc(env(safe-area-inset-top) + 46px)); width: min(320px, 50vw); padding: 5px 9px 7px; gap: 4px; } #tmVote .vh { gap: 7px; } #tmVote .vh svg { width: 22px; height: 22px; } #tmVote .vh b { font-size: 17px; } #tmVote .vh small { font-size: 9px; letter-spacing: .12em; } #tmVote .pips i { font-size: 10px; padding: 1px 6px 1px 5px; } #tmVote.low { top: auto; bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px)); } #tmVote .vb button { min-height: 38px; font-size: 13px; } #tmVote .res { font-size: 12px; padding: 1px 0; } }
 `;
 function tmDom() {
   if (TM.ui) return TM.ui;
@@ -577,14 +617,15 @@ function tmDom() {
   // the quick-chat wheel: six lines round a PING button
   const wheel = document.createElement('div'); wheel.id = 'tmWheel'; if (X.touch) wheel.classList.add('touch');
   const W = X.touch ? 'min(300px, 72vh)' : '330px', B = X.touch ? 'min(80px, 19vh)' : '88px', M = X.touch ? 'min(84px, 20vh)' : '86px';
-  wheel.innerHTML = `<div class="wh" style="--W:${W};--B:${B};--M:${M}"><div class="hint">${X.touch ? 'Tap one' : '1–6 · click · Y / Esc to close'}</div>${QC.map((q, i) => { const a = -Math.PI / 2 + i * Math.PI / 3; return `<button class="op" data-i="${i}" style="--c:${q.col};transform-origin:center;left:calc(50% + ${Math.cos(a).toFixed(3)} * var(--W) * .36);top:calc(50% + ${Math.sin(a).toFixed(3)} * var(--W) * .36)">${TSVG(TI[q.id])}${q.text}${X.touch ? '' : `<i>${i + 1}</i>`}</button>`; }).join('')}<button class="mid" data-a="ping">${TSVG(TI.ping)}PING</button><div class="ft"><button data-a="board">${TSVG(TI.team)}Team</button><button data-a="close">✕</button></div></div>`;
+  wheel.innerHTML = `<div class="wh" style="--W:${W};--B:${B};--M:${M}"><div class="hint"></div>${QC.map((q, i) => { const a = -Math.PI / 2 + i * Math.PI / 3; return `<button class="op" data-i="${i}" style="transform-origin:center;left:calc(50% + ${Math.cos(a).toFixed(3)} * var(--W) * .36);top:calc(50% + ${Math.sin(a).toFixed(3)} * var(--W) * .36)"></button>`; }).join('')}<button class="mid" data-a="ping">${TSVG(TI.ping)}PING</button><div class="ft"><button data-pg="say" class="tab">${TSVG(TI.say)}Say</button><button data-pg="do" class="tab">${TSVG(TI.wave)}Do</button><button data-pg="vote" class="tab">${TSVG(TI.vote)}Vote</button><button data-a="board">${TSVG(TI.team)}Team</button><button data-a="close">✕</button></div></div>`;   /* [content] three pages: SAY (quick chat), DO (gestures), VOTE */
   document.body.appendChild(wheel);
   wheel.addEventListener('pointerdown', e => e.stopPropagation());
   wheel.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
   wheel.addEventListener('click', e => {
     e.stopPropagation();
     const b = e.target.closest('button'); if (!b) { wheelClose(); return; }   // a tap outside the wheel closes it
-    if (b.dataset.i != null) { quick(+b.dataset.i); wheelClose(); }
+    if (b.dataset.pg) { wheelPage(b.dataset.pg); return; }   // [content]
+    if (b.dataset.i != null) { if (b.disabled) return; wheelPick(+b.dataset.i); }
     else if (b.dataset.a === 'ping') { wheelClose(); ping(true); }
     else if (b.dataset.a === 'board') { wheelClose(); boardShow(true); }
     else wheelClose();
@@ -624,7 +665,8 @@ function tmKeys() {
     if (!canAct() || MPL.active()) return;
     if (TM.wheel) {
       const n = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, Numpad5: 4, Numpad6: 5 }[e.code];
-      if (n != null) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { quick(n); wheelClose(); } return; }
+      if (n != null) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) wheelPick(n); return; }
+      if ((e.code === 'Tab' || e.code === 'KeyG') && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); wheelPage(WPG[(WPG.indexOf(TM.page || 'say') + (e.shiftKey ? 2 : 1)) % 3]); return; }   /* [content] Tab / G: the next page */
       if (e.code === 'KeyY') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) wheelClose(); return; }
       if (e.code === 'KeyZ') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { wheelClose(); ping(); } return; }
       return;
@@ -636,7 +678,9 @@ function tmKeys() {
     if (st === 'dead' && e.code === 'ArrowDown') { if (TM.spec) { specStop(); TM.specOff = true; } else { TM.specOff = false; specStart(); } }
   }, true);
   // hold Y, point at a line, let go: it's said
-  addEventListener('keyup', e => { if (e.code !== 'KeyY' || !TM.wheel || !TM.wheel.held) return; const held = performance.now() - TM.wheel.t0; if (held > 320 && TM.hover != null) { quick(TM.hover); wheelClose(); } });
+  addEventListener('keyup', e => { if (e.code !== 'KeyY' || !TM.wheel || !TM.wheel.held) return; const held = performance.now() - TM.wheel.t0; if (held > 320 && TM.hover != null) wheelPick(TM.hover); });
+  // [content] a vote: F1 yes / F2 no (any time it's open, the wheel or not)
+  addEventListener('keydown', e => { if (!VT.cur || VT.cur.done || VT.my != null || !on() || (e.code !== 'F1' && e.code !== 'F2')) return; if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return; e.preventDefault(); e.stopImmediatePropagation(); voteCast(e.code === 'F1' ? 1 : 0); }, true);
   // the middle mouse button pings too
   addEventListener('mousedown', e => { if (e.button !== 1 || !canAct() || MPL.active()) return; if (e.target && e.target.closest && e.target.closest('#tmWheel,#tmGive,#tmBoard,#tmSpec')) return; e.preventDefault(); ping(); }, true);
 }
@@ -798,7 +842,8 @@ function pingsStep(dt) {
     // the label: over the pin, or on the screen edge
     _p.copy(p.g.position); _p.y += tall + 0.45 * D.pin.scale.x;
     if (!p.w) { p.w = p.el.offsetWidth || 110; p.h = p.el.offsetHeight || 34; }
-    const txt = `${tmName(p.from)} · ${Math.round(Math.hypot(p.g.position.x - X.getP().s.pos.x, p.g.position.z - X.getP().s.pos.z))} m`;
+    const vw = specUnit() || X.getP();   // [content] spectating: how far it is from the friend you're watching
+    const txt = `${tmName(p.from)} · ${Math.round(Math.hypot(p.g.position.x - vw.s.pos.x, p.g.position.z - vw.s.pos.z))} m`;
     if (txt !== p.lastTxt) { p.lastTxt = txt; p.sm.textContent = txt; p.w = 0; }
     const onS = placeOnScreen(p.el, p.ar, _p, p.w || 110, p.h || 34, 18);
     p.el.style.opacity = (onS || dist > (u ? 0 : 3) ? fade : 0).toFixed(2);   // (right under your feet and out of view: no edge label; a marked zombie always shows) [content]
@@ -810,10 +855,29 @@ function wheelOpen(held = false) {
   if (!canAct() || MPL.active()) return;
   const ui = tmDom(); giveClose(); boardShow(false);
   TM.wheel = { t0: performance.now(), held }; TM.hover = null;
+  wheelPage(TM.page || 'say');   // [content] (the page you used last)
   ui.wheel.classList.add('show');
   if (X.keys) X.keys.clear(); X.G.mouse.left = X.G.mouse.right = false;
 }
 function wheelClose() { if (!TM.wheel) return; TM.wheel = null; TM.hover = null; if (TM.ui) TM.ui.wheel.classList.remove('show'); }
+// [content] the wheel's pages: SAY (the six lines), DO (gestures), VOTE (ready check, restart, skip the night)
+const WPG = ['say', 'do', 'vote'];
+function wheelPage(pg) {
+  const ui = tmDom(); TM.page = pg = WPG.includes(pg) ? pg : 'say';
+  const list = pg === 'do' ? GE.map(g => ({ icon: g.id, text: g.text, col: g.col })) : pg === 'vote' ? VO.map(v => ({ icon: VK[v.k].icon, text: v.text, col: v.col, off: (v.k === 'ready' && !NET.isHost()) || (v.k === 'night' && !isNight()) || (VT.cur && !VT.cur.done) })) : QC.map(q => ({ icon: q.id, text: q.text, col: q.col }));
+  ui.wheel.querySelectorAll('.op').forEach((b, i) => {
+    const o = list[i]; b.style.visibility = o ? '' : 'hidden'; b.disabled = !o || !!o.off; b.classList.toggle('off', !!(o && o.off));
+    if (o) { b.style.setProperty('--c', o.col); b.innerHTML = `${TSVG(TI[o.icon])}${o.text}${X.touch ? '' : `<i>${i + 1}</i>`}`; }
+  });
+  ui.wheel.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.pg === pg));
+  const h = ui.wheel.querySelector('.hint'); if (h) h.textContent = X.touch ? (pg === 'say' ? 'Tap one' : pg === 'do' ? 'Tap a gesture' : 'Call a vote') : `1–6 · click · Tab: ${pg === 'say' ? 'gestures' : pg === 'do' ? 'votes' : 'quick chat'} · Esc`;
+}
+function wheelPick(i) {
+  const pg = TM.page || 'say';
+  if (pg === 'say') { quick(i); wheelClose(); }
+  else if (pg === 'do') { if (GE[i]) { wheelClose(); gesture(i); } }
+  else if (VO[i]) { wheelClose(); voteStart(VO[i].k); }
+}
 let qcLast = 0;
 function quick(i) {
   const q = QC[i]; if (!q || !on()) return;
@@ -942,6 +1006,7 @@ export function specCam(camera, camPos, dt) {
   return true;
 }
 export const spectating = () => !!TM.spec;
+function specUnit() { if (!TM.spec) return null; const p = NET.players().find(q => q.id === TM.spec.id); return p && p.unit && p.unit.s ? p.unit : null; }   // [content]
 
 // ---------------------------------------------------------------- 5 TEAM SCORES
 function myStats() { const G = X.G; return { k: (G.stats && G.stats.kills) || 0, d: Math.round(TM.st.dmg), r: TM.st.revives, x: TM.st.deaths, z: Math.round(TM.st.zlux) }; }
@@ -991,6 +1056,7 @@ function arrowsStep() {
     if (p.me || !p.unit || p.unit.gone) continue;
     const u = p.unit, s = u.s; if (!s) continue;
     if (TM.spec && TM.spec.id === p.id) continue;
+    if (CY.by.get(p.id) === NET.localId) continue;   // [content] over your own shoulder
     const inCar = p.veh && p.veh[0] !== 'b';
     if (NET.tagShown(p.id) && !inCar) continue;   // the name tag is on screen: that's enough
     seen.add(p.id);
@@ -1029,6 +1095,7 @@ function teamStep(dt) {
   ui.btns.classList.toggle('show', !!X.touch && ['play', 'dead'].includes(G.state) && !CHAT.isTyping() && !MPL.active());
   ui.btns.classList.toggle('dn', G.state === 'dead');   // [content]
   if (X.touch && (TM.btnT = (TM.btnT || 0) - dt) <= 0) { TM.btnT = 0.5; btnsPlace(ui.btns); }   // [content] TEAM / PING clear of the move stick's resting ring
+  { const t = tipClear(ui.btns); ui.btns.classList.toggle('tipped', t); if (chatBtn) chatBtn.classList.toggle('tipped', t); }   // [content] a tip card up under them: they step aside until it's gone
   if (!TM.hintDone && G.state === 'play') { TM.hintDone = true; CHAT.system(X.touch ? 'TEAM: quick chat + scores · PING: mark it · USE by a friend: give' : 'Z (or middle click) ping · Y quick chat · K team scores · E next to a friend: give / trade'); }
   if (TM.wheel && !canAct()) wheelClose();
   if (TM.board && !['play', 'dead', 'bag'].includes(G.state)) boardShow(false);
@@ -1046,4 +1113,433 @@ function teamEvent(e) {
   }
   return false;
 }
-export const _team = { TM, ping, quick, giveOpen, aimTarget, specStart, boardShow, wheelOpen, wheelClose, get X() { return X; } };   // [content] (tests)
+// ================================================================ [content] CO-OP 2 (online only)
+// 1 CARRY: a friend's down → TAP E / USE on them and they go over your shoulder (a fireman's carry, on the real rigs: they
+//   hang limp down your back, your right arm round their legs). Your gun goes on your back; you walk, you can't shoot,
+//   swing or jump. E / USE puts them down beside you (then hold E next to them to get them up, somewhere safe).
+//   Holding E on them (as before) still helps them up where they lie.
+// 2 GESTURES: wave · point · thumbs up · shh · come here · cheer — arm IK + fingers on the real rig, everyone sees them.
+//   Quick-chat wheel (Y / touch TEAM) → DO. With a gun or a blade in the right hand the left hand does it. You cheer by
+//   yourself when you win a game mode.
+// 3 VOTES: wheel → VOTE: READY? (the host's ready check), RESTART (everyone starts again), SKIP THE NIGHT (straight on to
+//   6 AM). F1 yes / F2 no, or the buttons on the card. The host counts: more than half yes passes; the ready check needs all.
+// 4 SHOOTING FROM A CAR: riding with a friend and holding a gun, you sit at a side window (front passenger, then the back
+//   seats) and aim / fire out of it as usual; everyone sees you there.
+const UPV = V(0, 1, 0), _fw = V(), _rt = V(), _c1 = V(), _c2 = V(), _c3 = V(), _c4 = V(), _c5 = V(), _cM = new THREE.Matrix4(), _cQ = new THREE.Quaternion(), _cQ0 = new THREE.Quaternion();
+const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const axes = yaw => { _fw.set(Math.sin(yaw), 0, Math.cos(yaw)); _rt.set(-Math.cos(yaw), 0, Math.sin(yaw)); };   // facing, and that body's right
+const isGun = id => !!(id && WEAPONS[id] && !WEAPONS[id].throwable);
+
+// ---------------------------------------------------------------- 1 CARRY
+const CY = { by: new Map(), me: null, k: 0, was: null, myBy: null, myK: 0 };   // by: the carried friend's id -> who carries them
+export const carrying = () => CY.me != null && on();
+export const carriedNow = () => CY.myBy != null;
+function carryStart(u) {
+  const P = X.getP(); if (!P || !P.alive || !u || u.alive || CY.me != null || CY.by.has(u.netId) || X.driving() || ride) return;
+  CY.me = u.netId; CY.k = 0; CY.was = X.G.weapon || 'fists';
+  if (CY.was !== 'fists' || P.arms.cur) try { window.ZA.equipMelee('fists', true); } catch { }   // the gun / blade goes on your back
+  CY.by.set(u.netId, NET.localId);
+  NET.event('carry', { v: u.netId, on: 1 });
+  try { P.s.playUp && P.s.playUp('Push', { rate: 1.3, fade: 0.1, fadeAt: 0.6 }); } catch { }
+  try { X.SND.mech && X.SND.mech('switch'); } catch { }
+  X.toast(`${u.name} is over your shoulder — ${X.touch ? 'USE' : 'E'} to put them down`, 'good');
+}
+// put them down beside you (why: a reason toast; force: you went down / got in a car)
+function carryDrop(why) {
+  const vid = CY.me; if (vid == null) return; CY.me = null;
+  const P = X.getP(), s = P.s; axes(s.yaw);
+  let x = s.pos.x, z = s.pos.z;
+  for (const [a, b] of [[0.85, 0.15], [0.6, 0.6], [-0.85, 0.15], [0, 0.9], [0, -0.9]]) { const xx = s.pos.x + _rt.x * a + _fw.x * b, zz = s.pos.z + _rt.z * a + _fw.z * b; if (X.world.walkable(xx, zz)) { x = xx; z = zz; break; } }
+  CY.by.delete(vid);
+  NET.event('carry', { v: vid, on: 0, x: r2(x), z: r2(z), y: r2(s.yaw + Math.PI / 2), gy: r2(s.gy || 0) });
+  const u = remote(vid); if (u) { u.s.pivot.rotation.set(0, s.yaw, 0); }
+  if (P.alive && CY.was && CY.was !== 'fists') { const w = CY.was; setTimeout(() => { if (CY.me != null || !P.alive || ride) return; try { if (isGun(w)) window.ZA.equipGun(w); else window.ZA.equipMelee(w); } catch { } }, 350); }
+  CY.was = null;
+  if (why) X.toast(why, 'grey');
+}
+function carryReset() { if (CY.me != null) carryDrop(); CY.by.clear(); CY.myBy = null; }
+function carryIn(e) {
+  if (e.on) {
+    if (CY.by.has(e.v) && CY.by.get(e.v) !== e.from) { if (e.from < CY.by.get(e.v)) return; }   // two picked them up at once: the lower id keeps them
+    CY.by.set(e.v, e.from);
+    if (e.v === CY.me && e.from !== NET.localId) { CY.me = null; X.toast(`${nameOf(e.from)} has got them`, 'grey'); }
+    if (e.v === NET.localId) { const P = X.getP(); if (P && !P.alive) { CY.myBy = e.from; CY.myK = 0; P.s.dead = false; P.s.resetActs(); X.toast(`${nameOf(e.from)} picked you up`, 'good'); CHAT.system(`${nameOf(e.from)} is carrying you`); } }
+    else if (e.from !== NET.localId) CHAT.system(`${nameOf(e.from)} picked up ${nameOf(e.v)}`);
+  } else {
+    if (CY.by.get(e.v) === e.from) CY.by.delete(e.v);
+    if (e.v === NET.localId && CY.myBy === e.from) laidDown(e);
+  }
+}
+// you were put down: flat on the ground where they laid you
+function laidDown(e) {
+  CY.myBy = null; const P = X.getP(); if (!P) return;
+  const s = P.s; s.pivot.rotation.set(0, e.y || 0, 0);
+  if (e.x != null) { const gy = X.world.groundY ? X.world.groundY(e.x, e.z, e.gy || 0) : 0; s.place(e.x, e.z, e.y || 0, gy); }
+  if (!P.alive) { s.dead = true; s.resetActs(); const D = s.acts.Death_D; s.play('Death_D', { hold: true, from: D ? D.dur - 0.05 : 0, fade: 0.4 }); }
+}
+// the carried body: hips on the carrier's shoulder, chest against their back, head and arms hanging down behind, legs in front
+function carriedPose(s, cs, k) {
+  const B = s.B, CB = cs.B; if (!B || !CB || !B.Hips || !CB.RightArm || !CB.Neck) return;
+  if (s.act) s.resetActs();
+  axes(cs.yaw);
+  CB.RightArm.getWorldPosition(_c1); CB.Neck.getWorldPosition(_c2);
+  const top = _c1.lerp(_c2, 0.28).addScaledVector(UPV, 0.12).addScaledVector(_fw, 0.07).addScaledVector(_rt, 0.03);   // the top of the right shoulder
+  const H = _c3.copy(_fw).multiplyScalar(-0.5).addScaledVector(UPV, -0.86).normalize();   // their head end: down your back
+  const F = _c4.copy(_fw).multiplyScalar(0.86).addScaledVector(UPV, -0.5).normalize();    // their front: against you
+  _c5.crossVectors(H, F); _cM.makeBasis(_c5, H, F); _cQ.setFromRotationMatrix(_cM);
+  const sw = Math.sin(performance.now() / 1000 * Math.max(2, (cs.speed || 0) * 2.6)) * 0.035 * Math.min(1, (cs.speed || 0) / 1.5);   // a little bounce in your stride
+  _cQ0.copy(s.pivot.quaternion); s.pivot.quaternion.copy(_cQ0).slerp(_cQ, k);
+  s.pivot.updateMatrixWorld(true);
+  B.Hips.getWorldPosition(_c2);
+  _c1.copy(top); _c1.y += sw; _c2.lerp(_c1, k);   // (k < 1: the lift)
+  B.Hips.getWorldPosition(_c5); s.pivot.position.add(_c1.copy(_c2).sub(_c5));
+  s.pivot.updateMatrixWorld(true);
+  const lf = _c5.crossVectors(H, F).normalize();   // their left
+  for (const sd of [1, -1]) {
+    const N = sd > 0 ? 'Right' : 'Left', out = _c2.copy(lf).multiplyScalar(-sd);
+    aimBone(B[N + 'UpLeg'], B[N + 'Leg'], _c1.copy(_fw).multiplyScalar(0.5).addScaledVector(UPV, -0.86).addScaledVector(out, 0.07), k);
+    aimBone(B[N + 'Leg'], B[N + 'Foot'], _c1.copy(_fw).multiplyScalar(-0.12).addScaledVector(UPV, -1), k);
+    aimBone(B[N + 'Arm'], B[N + 'ForeArm'], _c1.copy(_fw).multiplyScalar(-0.28 + sw).addScaledVector(UPV, -0.95).addScaledVector(out, 0.14), k);
+    aimBone(B[N + 'ForeArm'], B[N + 'Hand'], _c1.copy(_fw).multiplyScalar(-0.12).addScaledVector(UPV, -1), k);
+  }
+  if (B.Neck && B.Head) aimBone(B.Neck, B.Head, _c1.copy(H).addScaledVector(_fw, -0.25), k * 0.8);
+}
+// the carrier: a little stoop under the weight, then the right arm round the back of their thighs
+function carrierLean(cs, k) { if (!cs.B || !cs.B.Spine) return; addTurn(cs.B.Spine, _c5.set(Math.cos(cs.yaw), 0, -Math.sin(cs.yaw)), 0.13 * k); }
+function carrierPose(cs, s, k) {
+  const CB = cs.B, B = s.B; if (!CB || !B || !B.RightUpLeg || !B.RightLeg || !CB.RightArm) return;
+  axes(cs.yaw);
+  B.RightUpLeg.getWorldPosition(_c1); B.RightLeg.getWorldPosition(_c2); B.LeftUpLeg.getWorldPosition(_c3); B.LeftLeg.getWorldPosition(_c4);
+  const p = _c1.add(_c2).add(_c3).add(_c4).multiplyScalar(0.25).addScaledVector(_fw, 0.07).addScaledVector(UPV, -0.04);
+  CB.RightArm.getWorldPosition(_c2);
+  const f = _c3.subVectors(p, _c2); f.y *= 0.4; f.normalize();
+  const sv = _c4.crossVectors(f, UPV).normalize();
+  cs.reach(1, { p, f, s: sv, curl: 0.95, blend: true }, k);
+}
+// every frame (late: after everything moved, before the picture): your carry, or you being carried
+function carryLate(dt) {
+  const P = X.getP(); if (!P) return;
+  if (CY.me != null) {
+    const u = remote(CY.me), G = X.G;
+    if (u && u.out && !u.gone && on()) carryDrop(`${u.name} gave up`);
+    else if (!u || u.gone || !on()) { if (CY.me != null) CY.by.delete(CY.me); CY.me = null; CY.was = null; }
+    else if (u.alive) { CY.me = null; CY.by.delete(u.netId); X.toast(`${u.name} is back on their feet`, 'good'); }
+    else if (!P.alive || G.state !== 'play' || X.driving() || ride || G.grabbedBy) carryDrop(!P.alive ? null : 'You put them down');
+    else { CY.k = Math.min(1, CY.k + dt / 0.45); carrierLean(P.s, CY.k); carriedPose(u.s, P.s, CY.k); carrierPose(P.s, u.s, CY.k); refreshHitShapes(u); }
+  }
+  if (CY.myBy != null) {
+    const c = remote(CY.myBy), G = X.G;
+    if (P.alive || G.state !== 'dead' || !on()) { CY.myBy = null; }
+    else if (!c || c.gone || !c.alive) { const id = CY.myBy; CY.myBy = null; laidDown({ x: P.s.pos.x, z: P.s.pos.z, y: P.s.yaw, gy: c ? (c.s.gy || 0) : 0 }); if (CY.by.get(NET.localId) === id) CY.by.delete(NET.localId); }
+    else { CY.myK = Math.min(1, CY.myK + dt / 0.45); carriedPose(P.s, c.s, CY.myK); }
+  }
+}
+
+// ---------------------------------------------------------------- 2 GESTURES
+const GE = [
+  { id: 'wave', text: 'Wave', say: 'waves', dur: 2.4, col: '#7fd0ff' },
+  { id: 'point', text: 'Point', say: 'points', dur: 2.2, col: '#ffc94a' },
+  { id: 'thumbs', text: 'Thumbs up', say: 'thumbs up', dur: 2.0, col: '#9be07a' },
+  { id: 'shh', text: 'Shh!', say: 'shh — quiet!', dur: 2.3, col: '#d49cff' },
+  { id: 'beckon', text: 'Come here', say: 'come here', dur: 2.6, col: '#f0c060' },
+  { id: 'cheer', text: 'Cheer', say: 'cheers!', dur: 3.2, col: '#ff8a3a' },
+];
+const EMO = new Map();   // player id -> { g, t, y, p }
+let emoLast = 0;
+export function gesture(i, quiet = false) {
+  const g = GE[i]; if (!g || !on()) return false;
+  const P = X.getP(), G = X.G;
+  if (!P || !P.alive || !['play', 'result'].includes(G.state) || X.driving() || ride || CY.me != null) { if (!quiet) X.toast(CY.me != null ? 'Your hands are full' : 'Not now', 'grey'); return false; }
+  const n = performance.now(); if (n - emoLast < 700) return false; emoLast = n;
+  const cam = X.camera; _c1.set(0, 0, -1).applyQuaternion(cam.quaternion);
+  const d = { g: i, y: r2(Math.atan2(_c1.x, _c1.z)), p: r2(Math.asin(Math.max(-1, Math.min(1, _c1.y)))) };
+  NET.event('emo', d); emoIn({ ...d, from: NET.localId });
+  if (g.id === 'point') ping(true);   // pointing at it marks it for the team too
+  return true;
+}
+function emoIn(e) {
+  const g = GE[e.g | 0]; if (!g) return;
+  EMO.set(e.from, { g: e.g | 0, t: 0, y: +e.y || 0, p: +e.p || 0 });
+  if (g.id !== 'point') CHAT.callout({ from: e.from, name: tmName(e.from), color: tmCol(e.from), text: g.say });
+  if (e.from !== NET.localId && g.id === 'cheer') { const u = remote(e.from); if (u) try { X.SND.voice && X.SND.voice('ok', V(u.s.pos.x, 1.6, u.s.pos.z), { female: femaleOf(e.from), max: 60, pri: 1 }); } catch { } }
+}
+// bend the fingers of one hand (names: 'Middle', 'Ring', 'Pinky', 'Index') by amt (1 = a fist's curl)
+function curlF(S, sd, names, amt) {
+  const B = S.B, N = sd > 0 ? 'Right' : 'Left', a = B[N + 'HandIndex1'], b = B[N + 'HandPinky1']; if (!a || !b || amt <= 0) return;
+  a.getWorldPosition(_c4); b.getWorldPosition(_c5); const ax = _c4.sub(_c5).normalize().multiplyScalar(sd > 0 ? 1 : -1);
+  for (const f of names) for (let j = 1; j <= 3; j++) { const bn = B[N + 'Hand' + f + j]; if (bn) addTurn(bn, ax, (j === 1 ? 0.95 : 0.9) * amt); }
+}
+// one gesture on a body, t seconds in. side: 1 the right hand, -1 the left, 0 both (a cheer with empty hands)
+function gesturePose(S, E, side) {
+  const g = GE[E.g], B = S.B; if (!g || !B || !B.Head || !B.Spine2) return;
+  const t = E.t, w = sm(0, 0.28, t) * (1 - sm(g.dur - 0.35, g.dur, t)); if (w < 0.01) return;
+  const yaw = S.yaw; axes(yaw);
+  const sides = side === 0 ? (g.id === 'cheer' ? [1, -1] : [1]) : [side];
+  for (const sd of sides) {
+    const N = sd > 0 ? 'Right' : 'Left', out = _c3.copy(_rt).multiplyScalar(sd);
+    B[N + 'Arm'].getWorldPosition(_c1);   // the shoulder
+    const p = V(), f = V(), s = V(); let curl = 0, ext = null;
+    if (g.id === 'wave') { const o = Math.sin(t * 9); p.copy(_c1).addScaledVector(UPV, 0.36).addScaledVector(out, 0.2 + 0.09 * o).addScaledVector(_fw, 0.1); f.copy(UPV).addScaledVector(out, 0.45 * o).normalize(); s.copy(out).negate(); curl = 0.05; }
+    else if (g.id === 'point') {
+      let ay = E.y; const dy = Math.atan2(Math.sin(ay - yaw), Math.cos(ay - yaw)); ay = yaw + Math.max(-1.3, Math.min(1.3, dy));   // (not behind your own back)
+      const pt = Math.max(-0.6, Math.min(0.7, E.p)); f.set(Math.sin(ay) * Math.cos(pt), Math.sin(pt), Math.cos(ay) * Math.cos(pt));
+      p.copy(_c1).addScaledVector(f, 0.6); s.copy(out).negate().addScaledVector(f, -out.clone().negate().dot(f)).normalize(); ext = ['Middle', 'Ring', 'Pinky'];
+    }
+    else if (g.id === 'thumbs') { B.Spine2.getWorldPosition(_c2); p.copy(_c2).addScaledVector(_fw, 0.4).addScaledVector(out, 0.15).addScaledVector(UPV, 0.08 + 0.025 * Math.sin(t * 6)); f.copy(_fw).addScaledVector(out, -0.3).normalize(); s.copy(UPV); curl = 1; }
+    else if (g.id === 'shh') { B.Head.getWorldPosition(_c2); p.copy(_c2).addScaledVector(_fw, 0.17).addScaledVector(UPV, -0.02).addScaledVector(out, 0.015); f.copy(UPV).addScaledVector(_fw, 0.15).normalize(); s.copy(_fw).addScaledVector(out, -0.2).normalize(); ext = ['Middle', 'Ring', 'Pinky']; }
+    else if (g.id === 'beckon') { B.Spine2.getWorldPosition(_c2); const o = 0.5 + 0.5 * Math.sin(t * 7); p.copy(_c2).addScaledVector(_fw, 0.38 + 0.03 * o).addScaledVector(out, 0.2).addScaledVector(UPV, -0.1); f.copy(_fw).addScaledVector(UPV, 0.2).normalize(); s.copy(out); curl = 0.12 + 0.8 * o; }
+    else if (g.id === 'cheer') { p.copy(_c1).addScaledVector(UPV, 0.5 + 0.07 * Math.sin(t * 11 + sd)).addScaledVector(out, 0.1).addScaledVector(_fw, 0.06); f.copy(UPV).addScaledVector(_fw, 0.1).normalize(); s.copy(out).negate(); curl = 1; }
+    S.reach(sd, { p, f, s, curl, blend: true }, w);
+    if (ext) curlF(S, sd, ext, w);
+  }
+  if (g.id === 'shh' && B.Neck) addTurn(B.Neck, _c5.set(Math.cos(yaw), 0, -Math.sin(yaw)), 0.12 * w);   // a little nod in
+}
+const handSide = (weap, g) => (!weap || weap === 'fists') ? (GE[g] && GE[g].id === 'cheer' ? 0 : 1) : -1;   // a gun / a blade in your right hand: the left does it
+function emoStep(dt) { for (const [id, E] of EMO) { E.t += dt; if (E.t > GE[E.g].dur || !NET.players().some(q => q.id === id)) EMO.delete(id); } }
+function emoLate(dt) {
+  const E = EMO.get(NET.localId); if (!E) return;
+  const P = X.getP(), G = X.G; if (!P || !P.alive || X.driving() || ride || CY.me != null) { EMO.delete(NET.localId); return; }
+  if (G.state === 'result') { P.s.update(dt, { move: null, speed: 0, aimYaw: P.s.yaw, aimPitch: 0, combat: 0 }); }   // (the end card froze the game: the body still moves for this)
+  gesturePose(P.s, E, handSide(X.getWeapon ? X.getWeapon() : 'fists', E.g));
+}
+// a mode won: cheer (once per end card)
+let cheerKey = '';
+function autoCheer() {
+  const card = document.querySelector('#mmEnd .mmCard.won'), k = card ? card.textContent.slice(0, 60) : '';
+  if (k && k !== cheerKey) { cheerKey = k; setTimeout(() => gesture(5, true), 400); }
+  else if (!k) cheerKey = '';
+}
+
+// ---------------------------------------------------------------- 3 VOTES
+const VK = {
+  ready: { q: 'READY?', sub: 'READY CHECK', y: 'Ready', n: 'Not yet', icon: 'ready' },
+  restart: { q: 'RESTART THE GAME?', sub: 'VOTE · SAME MAP, FROM THE START', y: 'Yes', n: 'No', icon: 'restart' },
+  night: { q: 'SKIP THE NIGHT?', sub: 'VOTE · STRAIGHT ON TO 6 AM', y: 'Yes', n: 'No', icon: 'night' },
+};
+const VO = [{ k: 'ready', text: 'Ready?', col: '#9be07a' }, { k: 'restart', text: 'Restart', col: '#ff8a7a' }, { k: 'night', text: 'Skip night', col: '#7fb0ff' }];
+const VT = { cur: null, el: null, cool: 0, my: null };
+const isNight = () => { const h = X.G.hour ?? 12; return h >= 19.5 || h < 5.5; };
+function voteStart(kind) {
+  if (!on() || !VK[kind]) return;
+  if (VT.cur && !VT.cur.done) { X.toast('A vote is already on', 'grey'); return; }
+  if (kind === 'ready' && !NET.isHost()) { X.toast('Only the host can call a ready check', 'grey'); return; }
+  if (kind === 'night' && !isNight()) { X.toast('It isn\'t night yet', 'grey'); return; }
+  const n = performance.now(); if (n < VT.cool) { X.toast(`Wait ${Math.ceil((VT.cool - n) / 1000)} s before calling another vote`, 'grey'); return; }
+  VT.cool = n + 20000;
+  const d = { a: 'open', vid: NET.localId * 1000 + (++TM.seq % 1000), kind, dur: 20 };
+  NET.event('vote', d); voteIn({ ...d, from: NET.localId });
+  voteCast(1);   // (calling it is a yes)
+}
+function voteIn(e) {
+  if (e.a === 'open') {
+    if (VT.cur && !VT.cur.done && VT.cur.vid !== e.vid) return;
+    VT.cur = { vid: e.vid, kind: e.kind, by: e.from, t: 0, dur: Math.max(8, Math.min(40, e.dur || 20)), votes: new Map(), done: false, res: null, endT: 0 }; VT.my = null;
+    voteUI(true);
+    if (e.from !== NET.localId) { CHAT.system(`${nameOf(e.from)} called a vote: ${VK[e.kind].q.toLowerCase()} — ${X.touch ? 'tap YES or NO' : 'F1 yes · F2 no'}`); try { X.SND.phoneTap && X.SND.phoneTap(); setTimeout(() => X.SND.phoneTap && X.SND.phoneTap(), 120); } catch { } }
+  } else if (e.a === 'cast') {
+    const c = VT.cur; if (!c || c.vid !== e.vid || c.done) return;
+    c.votes.set(e.from, e.v ? 1 : 0); voteUI();
+    if (NET.isHost()) voteCheck(false);
+  } else if (e.a === 'end') {
+    const c = VT.cur; if (!c || c.vid !== e.vid || c.done) return;
+    voteFinish(e);
+  }
+}
+function voteCast(v) {
+  const c = VT.cur; if (!c || c.done || VT.my != null) return;
+  VT.my = v ? 1 : 0; const d = { a: 'cast', vid: c.vid, v: VT.my };
+  NET.event('vote', d); voteIn({ ...d, from: NET.localId });
+}
+function voteCheck(timeout) {   // the host counts
+  const c = VT.cur; if (!c || c.done || !NET.isHost()) return;
+  const ids = NET.players().map(p => p.id), n = ids.length, yes = ids.filter(i => c.votes.get(i) === 1).length, no = ids.filter(i => c.votes.get(i) === 0).length;
+  let ok = null;
+  if (c.kind === 'ready') { if (no > 0) ok = 0; else if (yes >= n) ok = 1; else if (timeout) ok = 0; }
+  else if (yes > n / 2) ok = 1; else if (no >= n / 2) ok = 0; else if (timeout) ok = 0;
+  if (ok == null) return;
+  const d = { a: 'end', vid: c.vid, ok, kind: c.kind, yes, no, n, wait: ids.filter(i => c.votes.get(i) !== 1) };
+  if (ok && c.kind === 'restart') d.seed = (Math.random() * 1e9) | 0;
+  NET.event('vote', d); voteFinish({ ...d, from: NET.localId });
+}
+function voteFinish(e) {
+  const c = VT.cur; c.done = true; c.res = e; c.endT = 0;
+  const K = VK[c.kind];
+  let line;
+  if (c.kind === 'ready') line = e.ok ? 'Everybody\'s ready!' : `Not ready: ${(e.wait || []).map(nameOf).join(', ') || 'somebody'}`;
+  else line = e.ok ? (c.kind === 'restart' ? 'Vote passed — restarting…' : 'Vote passed — skipping the night…') : `Vote failed (${e.yes || 0} yes · ${e.no || 0} no)`;
+  c.line = line; CHAT.system(line); X.toast(line, e.ok ? 'good' : 'grey');
+  try { X.SND.sting && X.SND.sting(e.ok ? 'objective' : 'found'); } catch { }
+  voteUI();
+  if (e.ok && c.kind === 'night') skipNight();
+  if (e.ok && c.kind === 'restart') setTimeout(() => doRestart(e.seed), 1600);
+  void K;
+}
+function skipNight() {
+  const f = document.getElementById('fade'); if (f) { f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 1300); }
+  if (!NET.isHost()) return;
+  setTimeout(() => { const G = X.G; if (!on() || !isNight()) return; if ((G.hour ?? 0) >= 12) G.day = (G.day || 1) + 1; G.hour = 5.97; if (X.world.setTime) X.world.setTime(G.hour); }, 600);
+}
+function doRestart(seed) {
+  if (!on()) return; const s = NET.settings(); if (!s) return;
+  s.seed = seed || ((Math.random() * 1e9) | 0); s.late = false;
+  NET.restartSync();
+  rev = null; X.kneel(false); carryReset(); EMO.clear(); if (ride) { ride = null; X.hideMe(false); }
+  REV.cancel(); downT = -1; lastHit = null; teamReset(); voteClose();
+  pendingOpts = { s, t: 0 };
+  CHAT.system('Starting again…');
+  X.start(s);
+}
+function voteClose() { VT.cur = null; VT.my = null; if (VT.el) VT.el.classList.remove('show'); }
+function voteUI(fresh) {
+  const c = VT.cur; tmDom();
+  if (!VT.el) {
+    VT.el = document.createElement('div'); VT.el.id = 'tmVote'; document.body.appendChild(VT.el);
+    VT.el.addEventListener('pointerdown', e => e.stopPropagation()); VT.el.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+    VT.el.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (b && b.dataset.v != null) voteCast(+b.dataset.v); });
+  }
+  if (!c) { VT.el.classList.remove('show'); return; }
+  const K = VK[c.kind], pl = NET.players();
+  const pips = pl.map(p => { const v = c.votes.get(p.id); return `<i class="${v === 1 ? 'y' : v === 0 ? 'n' : ''}" style="--c:${tmCol(p.id)}">${esc(p.me ? 'You' : p.name)}</i>`; }).join('');
+  const btns = c.done ? `<div class="res ${c.res && c.res.ok ? 'ok' : ''}">${esc(c.line || '')}</div>` : VT.my != null ? `<div class="res">${VT.my ? K.y : K.n} — waiting for the others…</div>` : `<div class="vb"><button data-v="1" class="y">${K.y}${X.touch ? '' : '<kbd>F1</kbd>'}</button><button data-v="0" class="n">${K.n}${X.touch ? '' : '<kbd>F2</kbd>'}</button></div>`;
+  VT.el.innerHTML = `<div class="vh">${TSVG(TI[K.icon])}<span><b>${K.q}</b><small>${K.sub} · ${esc(tmName(c.by)).toUpperCase()}</small></span></div><div class="pips">${pips}</div><div class="tb"><i></i></div>${btns}`;
+  VT.bar = VT.el.querySelector('.tb i');
+  VT.el.classList.add('show');
+  if (fresh) { VT.el.classList.remove('pop'); void VT.el.offsetWidth; VT.el.classList.add('pop'); }
+}
+function voteStep(dt) {
+  const c = VT.cur; if (!c) return;
+  if (!on()) { voteClose(); return; }
+  if (!c.done) {
+    c.t += dt;
+    if (VT.bar) VT.bar.style.transform = `scaleX(${Math.max(0, 1 - c.t / c.dur).toFixed(3)})`;
+    if (NET.isHost() && c.t > c.dur) voteCheck(true);
+    else if (c.t > c.dur + 5) { c.done = true; c.line = 'The vote ran out'; c.res = { ok: 0 }; voteUI(); }
+  } else if ((c.endT += dt) > 4) voteClose();
+  if (VT.el) VT.el.classList.toggle('low', !!(document.getElementById('rvDown') && document.getElementById('rvDown').style.display !== 'none' && X.G.state === 'dead'));
+}
+
+// ---------------------------------------------------------------- 4 SHOOTING FROM A CAR (main.js MP.riding: while you hold a gun)
+// your seat: the riders of that car in id order — front passenger, back right, back left. Its window spot in the car's own frame.
+function seatOf(driverId, me) {
+  const ids = NET.players().filter(q => q.veh && q.veh[0] === 'r' && q.veh[1] === driverId).map(q => q.id);
+  if (!ids.includes(me)) ids.push(me);
+  ids.sort((a, b) => a - b); return Math.max(0, ids.indexOf(me)) % 3;
+}
+function seatSpot(Vh, seat, out) {
+  const c = Vh.spec && Vh.spec.cab, L = Vh.spec && Vh.spec.load, hx = Vh.hx || 0.9;
+  let lz, hy;
+  if (seat === 0 || !c) { lz = (c && c.front != null ? c.front : 0.05) + 0.2; hy = (c ? c.f : 0.45) + 0.2; }   // the front passenger seat
+  else if (c.rear != null) { lz = c.rear + 0.22; hy = c.f + 0.2; }                                              // the back seat
+  else { lz = L ? L.z : -1.6; hy = (L ? L.y : 0.6) + 0.42; }                                                    // a pickup: sat on the bed's side
+  const lx = (seat === 2 ? 1 : -1) * Math.max(0.3, hx - 0.42);
+  const yaw = Vh.g.rotation.y, cs = Math.cos(yaw), sn = Math.sin(yaw);
+  out.set(Vh.g.position.x + lx * cs + lz * sn, Vh.g.position.y + hy, Vh.g.position.z - lx * sn + lz * cs);
+  return out;
+}
+const _seat = V();
+// put a body in its seat: x/z at the window, hips on the seat, thighs along the seat and the shins down into the footwell
+// (the upper body stays free: turned to the window, the gun out of it)
+function sitAt(S, spot, carYaw) {
+  S.pivot.position.x = spot.x; S.pivot.position.z = spot.z;
+  S.pivot.updateMatrixWorld(true);
+  const B = S.B; if (!B || !B.Hips) return;
+  B.Hips.getWorldPosition(_c1); S.pivot.position.y += spot.y - _c1.y; S.pivot.updateMatrixWorld(true);
+  const fx = Math.sin(carYaw), fz = Math.cos(carYaw);
+  for (const sd of [1, -1]) {
+    const N = sd > 0 ? 'Right' : 'Left', ox = -Math.cos(S.yaw) * sd, oz = Math.sin(S.yaw) * sd;   // out to that leg's side
+    aimBone(B[N + 'UpLeg'], B[N + 'Leg'], _c2.set(fx * 0.95 + ox * 0.12, -0.18, fz * 0.95 + oz * 0.12), 1);
+    aimBone(B[N + 'Leg'], B[N + 'Foot'], _c2.set(fx * 0.12, -1, fz * 0.12), 1);
+  }
+}
+function windowShoot(dt, P, Vh, driverId) {
+  const G = X.G, A = P.arms, S = P.s; if (!A.cur || !A.W) return false;
+  ride.lean = true;
+  seatSpot(Vh, seatOf(driverId, NET.localId), _seat);
+  S.vel.set(0, 0, 0); S.pos.x = _seat.x; S.pos.z = _seat.z;
+  try { window.ZA.cursorAim(); } catch { }
+  const live = G.state === 'play' && !typing();
+  const aim = live && !!G.mouse.right, trigger = live && !!G.mouse.left;
+  const eye = _c2.set(S.pos.x, _seat.y + 0.7, S.pos.z), ap = G.aimPoint || _c3.set(S.pos.x + Math.sin(G.camYaw), 1, S.pos.z + Math.cos(G.camYaw));
+  const dx = ap.x - eye.x, dy = ap.y - eye.y, dz = ap.z - eye.z, hd = Math.max(0.3, Math.hypot(dx, dz));
+  const aimYaw = Math.atan2(dx, dz);
+  S.update(dt, { move: null, speed: 0, aimYaw, aimPitch: Math.atan2(dy, hd), combat: 1, crouch: false, face: aimYaw });
+  sitAt(S, _seat, Vh.g.rotation.y); ride.spot = (ride.spot || V()).copy(_seat); ride.car = (ride.car || V()).copy(Vh.g.position); ride.spotSet = true;
+  const W = A.W, am = A.ammo[A.cur]; if (am && W.ammo) am.res = G.inv[W.ammo] || 0;
+  const fired = A.update(dt, { trigger, aim, sprint: false, crouch: false });
+  if (am && W.ammo) G.inv[W.ammo] = am.res;
+  A.pose(dt, {});
+  if (fired && G.aimPoint) {
+    FIRE(P, G.aimPoint); if (!A.W.silent) shot(P, A.cur);
+    const k = A.W.recoil * (aim ? 0.5 : 0.8); G.recoilP = (G.recoilP || 0) + k * 0.35; G.recoilY = (G.recoilY || 0) + (Math.random() - 0.5) * k * 0.25;
+    if (G.stats) G.stats.shots++; G.lastShot = G.t;
+  }
+  G.clickReq = false; G.shoveReq = false;
+  refreshHitShapes(P);
+  return true;
+}
+// late: anything that shoved you (a bump of the car) puts you back in the seat, and you're shown (main hides riders)
+function rideLate() {
+  if (!ride || !ride.lean || !ride.spotSet) return;
+  const P = X.getP(), S = P.s, A = P.arms;
+  const dx = ride.spot.x - S.pos.x, dz = ride.spot.z - S.pos.z;
+  if (Math.abs(dx) + Math.abs(dz) > 1e-4) { S.pos.x += dx; S.pos.z += dz; if (A.gun) { A.gun.position.x += dx; A.gun.position.z += dz; } }
+  S.setVisible(true); if (A.cur && A.guns[A.cur]) A.guns[A.cur].visible = true;
+  // the camera: just over your head at the window, looking where you aim (main's follow camera would sit in the cabin)
+  const G = X.G, cam = X.camera; if (!S.B || !S.B.Head || G.scoped) return;
+  S.B.Head.getWorldPosition(_c1);
+  const yaw = G.camYaw, pt = Math.max(-0.7, Math.min(0.6, G.camPitch || 0));
+  _c2.set(Math.sin(yaw) * Math.cos(pt), Math.sin(pt), Math.cos(yaw) * Math.cos(pt));
+  const out = _c3.set(ride.spot.x - ride.car.x, 0, ride.spot.z - ride.car.z); if (out.lengthSq() < 1e-6) out.set(1, 0, 0); out.normalize();
+  _c5.copy(_c1).addScaledVector(UPV, 0.3).addScaledVector(out, 0.3).addScaledVector(_c2, -0.8);
+  ride.cam = ride.cam && ride.camT > 0 ? ride.cam.lerp(_c5, 0.35) : (ride.cam || V()).copy(_c5); ride.camT = 1;
+  cam.position.copy(ride.cam); cam.lookAt(_c1.x + _c2.x * 8, _c1.y + _c2.y * 8 + 0.15, _c1.z + _c2.z * 8);
+}
+// a friend's puppet in a car seat, shooting out of the window (net.js playersStep → pupHooks.post)
+function leanPuppet(p, R) {
+  const dr = NET.players().find(q => q.id === R.veh[1]), dv = dr && (dr.me ? (X.getVehicle && X.getVehicle()) : dr.veh), Vh = dv && dv[0] === 'c' && X.vehicle(dv); if (!Vh) return;   // (you're the driver: your own car)
+  sitAt(R.s, seatSpot(Vh, seatOf(dr.id, p.id), _seat), Vh.g.rotation.y);
+}
+
+// ---------------------------------------------------------------- the frame
+// net.js: a friend's puppet, after its own animation
+function pupPost(p, R, a, dt, lean) {
+  if (lean) leanPuppet(p, R);
+  const by = CY.by.get(p.id);
+  if (by != null && !R.u.alive) {
+    const cs = by === NET.localId ? (X.getP() && X.getP().s) : (remote(by) && remote(by).s);
+    if (cs) { R.carryK = Math.min(1, (R.carryK || 0) + dt / 0.45); carriedPose(R.s, cs, R.carryK); }
+  } else R.carryK = 0;
+  // they're carrying somebody
+  for (const [vid, cid] of CY.by) if (cid === p.id) { const vs = vid === NET.localId ? X.getP() : remote(vid); if (vs && vs.s && !vs.alive) { carrierLean(R.s, 1); carrierPose(R.s, vs.s, 1); } }
+  const E = EMO.get(p.id); if (E && R.u.alive && !R.veh) gesturePose(R.s, E, handSide(a[12], E.g));
+}
+// main.js updateCamera (the very end of the step): poses that go on top of everything else this frame
+export function late(dt) {
+  if (!on() || !X) return;
+  try { rideLate(); carryLate(dt); emoLate(dt); } catch (e) { if (!late.err) { late.err = 1; console.error('[mp late]', e); } }
+}
+function coopStep(dt) {
+  if (!on()) { if (CY.me != null || CY.by.size || CY.myBy != null) { CY.me = null; CY.by.clear(); CY.myBy = null; } EMO.clear(); if (VT.cur) voteClose(); return; }
+  emoStep(dt); voteStep(dt); autoCheer();
+  // a carried friend who left the game / was got up by somebody: let go
+  for (const [vid, cid] of CY.by) { if (!NET.players().some(q => q.id === vid) || !NET.players().some(q => q.id === cid)) CY.by.delete(vid); }
+}
+function coopEvent(e) {
+  switch (e.k) {
+    case 'carry': carryIn(e); return true;
+    case 'emo': if (['play', 'dead', 'bag', 'result'].includes(X.G.state)) emoIn(e); return true;
+    case 'vote': voteIn(e); return true;
+  }
+  return false;
+}
+// fit the HUD on a small screen: the TEAM / PING / CHAT buttons step aside while a tip card is up under them
+function tipClear(btns) {
+  const tut = document.getElementById('tut'); let hit = false;
+  if (tut && tut.classList.contains('show')) {
+    const r = tut.getBoundingClientRect();
+    if (r.width > 0) for (const el of [btns, chatBtn]) { if (!el || el.style.display === 'none') continue; const b = el.getBoundingClientRect(); if (b.width && b.left < r.right && r.left < b.right && b.top < r.bottom && r.top < b.bottom) hit = true; }
+  }
+  return hit;
+}
+
+export const _team = { TM, ping, quick, giveOpen, aimTarget, specStart, boardShow, wheelOpen, wheelClose, get X() { return X; }, CY, EMO, VT, GE, gesture, voteStart, voteCast, carryStart, carryDrop, seatSpot, doRestart };   // [content] (tests)

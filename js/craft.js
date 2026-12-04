@@ -95,7 +95,7 @@ let crafting = null;   // { R, t, dur } while your hands are busy with it (in th
 function craft(R, done) {
   if (crafting || !canMake(R)) return false;
   const P = A.P; if (!P || !P.alive) return false;
-  crafting = { R, t: 0, dur: R.t };
+  crafting = { R, t: 0, dur: R.t * ((window.ZA_SAFE && window.ZA_SAFE.craftK) ? window.ZA_SAFE.craftK() : 1) };   // [content] twice as fast at the safehouse workbench (safehouse.js)
   const p = P.s.pos, at = { x: p.x, y: 1.0, z: p.z };
   snd(R.sound[0], at, { ...R.sound[1], ref: 1.5 });
   if (R.out === 'nailbat') { for (let i = 1; i < 4; i++) setTimeout(() => snd('act/mp_board', at, { n: 2, gain: 0.45, ref: 1.5 }), i * 480); }

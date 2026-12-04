@@ -48,6 +48,8 @@ const CSS = `
 #zcBubbles { position: fixed; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
 #zcBubbles .bb { position: absolute; transform: translate(-50%, -100%); max-width: min(240px, 60vw); padding: 5px 9px; background: rgba(250,247,240,.93); color: #1b1a17; font: 500 13px/1.3 Oswald, Arial, sans-serif; border-radius: 9px; box-shadow: 0 3px 10px rgba(0,0,0,.45); white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
 #zcBubbles .bb::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(250,247,240,.93); }
+#zcChat.tight:not(.open) .log { display: none; }
+body.zcCovObj #obj { opacity: 0 !important; transition: opacity .25s; }
 #zcChat .ln.qc { font-style: italic; letter-spacing: .03em; }
 #zcChat .ln.qc .q { display: inline-block; padding: 0 6px; margin-left: 2px; border-radius: 2px; background: rgba(0,0,0,.35); border-left: 2px solid currentColor; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; font-style: normal; font-size: 12px; }
 #zcBubbles .bb.qc { background: linear-gradient(180deg, rgba(22,20,17,.94), rgba(10,9,8,.94)); color: #f2ecdf; border: 1px solid var(--qc, #e8b04a); border-left-width: 4px; border-radius: 4px; font: 600 15px/1.15 Oswald, Arial, sans-serif; letter-spacing: .09em; text-transform: uppercase; padding: 6px 11px 6px 9px; display: flex; align-items: center; gap: 7px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.6), 0 0 12px color-mix(in srgb, var(--qc, #e8b04a) 35%, transparent); }
@@ -87,6 +89,7 @@ export function open() {
   if (!root || typing) return;
   typing = true; root.classList.add('open'); root.classList.remove('idle'); idle = 0;
   inp.value = ''; setTimeout(() => inp.focus(), 0); logEl.scrollTop = logEl.scrollHeight;
+  fitT = 0;   // [content] (room for the log while you type)
   C.onOpen && C.onOpen();
 }
 export function close() {
@@ -131,7 +134,7 @@ function add(l) {
   else d.appendChild(document.createTextNode(l.text));
   logEl.appendChild(d);
   if (atBottom || !typing) logEl.scrollTop = logEl.scrollHeight;
-  idle = 0; root.classList.remove('idle');
+  idle = 0; root.classList.remove('idle'); fitT = Math.min(fitT, 0.05);   /* [content] */
 }
 export function history() { return lines.slice(); }
 export function clear() { lines = []; if (logEl) logEl.textContent = ''; clearBubbles(); close(); }
@@ -158,10 +161,35 @@ export function callout(m) {
 function clearBubbles() { for (const b of bubbles.values()) b.el.remove(); bubbles.clear(); }
 export function dropPlayer(id) { const b = bubbles.get(id); if (b) { b.el.remove(); bubbles.delete(id); } }
 
+// [content] small screens: the log grows up from its bottom edge and must stop short of the objectives list (top-left).
+// With no room left (a phone on its side) the two take turns, never on top of each other: while new lines are up (or you
+// type) the objectives step back, like they do for a caption; once the log goes quiet it hides and they come back.
+let fitT = 0;
+function fit() {
+  if (!logEl) return;
+  const B = document.body;
+  if (root.classList.contains('hidden')) { B.classList.remove('zcCovObj'); return; }
+  const ob = document.getElementById('obj');
+  let lim = null;
+  if (ob && logEl.firstChild) {
+    const r = ob.getBoundingClientRect(), cs = getComputedStyle(ob);
+    if (r.height > 4 && cs.display !== 'none' && cs.visibility !== 'hidden') {
+      const rr = root.getBoundingClientRect(), lr = logEl.getBoundingClientRect(), bot = lr.height ? lr.bottom : rr.top + 2;   // (hidden: where its bottom edge would be)
+      if (r.left < rr.right && rr.left < r.right && r.top < bot) lim = Math.floor(bot - r.bottom - 6);
+    }
+  }
+  const open = root.classList.contains('open'), awake = open || !root.classList.contains('idle');
+  const tight = lim != null && lim < 30;
+  const mh = lim == null || tight ? '' : Math.max(open ? 64 : 0, Math.min(210, lim)) + 'px';
+  if (logEl.style.maxHeight !== mh) { logEl.style.maxHeight = mh; logEl.scrollTop = logEl.scrollHeight; }
+  root.classList.toggle('tight', tight && !awake);
+  B.classList.toggle('zcCovObj', tight && awake);
+}
 // call every frame (dt in seconds): fades the idle box and moves the bubbles with their speakers
 export function update(dt) {
   if (!root) return;
-  if (!typing) { idle += dt; if (idle > IDLE && !root.classList.contains('idle')) root.classList.add('idle'); }
+  if ((fitT -= dt) <= 0) { fitT = 0.3; fit(); }
+  if (!typing) { idle += dt; if (idle > IDLE && !root.classList.contains('idle')) { root.classList.add('idle'); fitT = 0.8; } }   /* [content] (refit once the log has faded) */
   for (const [id, b] of bubbles) {
     b.t -= dt;
     const p = b.t > 0 && C.project ? C.project(id) : null;
@@ -173,5 +201,5 @@ export function update(dt) {
   }
 }
 
-const api = { initChat, isTyping, open, close, setVisible, receive, system, history, clear, bubble, callout, dropPlayer, update, colorFor };
+const api = { initChat, isTyping, open, close, setVisible, receive, system, history, clear, bubble, callout, dropPlayer, update, colorFor, fit };
 export default api;

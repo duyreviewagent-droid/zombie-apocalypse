@@ -52,6 +52,8 @@ import * as EV from './events.js';   // [content] world events (supply drops, su
 import * as ACC from './access.js';   // [acc] accessibility: damage numbers, zombie counter, health bars, danger arrows, bigger text   // [who] the file on the person you pick
 import * as DOG from './dog.js';   // [content] your dog: a kennel or a stray on every map; follows, guards, sniffs out loot (dog.js)
 import * as CRAFT from './craft.js';   // [content] crafting (the CRAFT tab in the bag) + barricades (boards on doors and windows)
+import * as SAFE from './safehouse.js';   // [content] the safehouse: claim a building, stash / bed / generator / rain barrel / workbench, night raids (safehouse.js)
+import './squad.js';   // [content] your squad: recruitable survivors, orders (squad.js)
 // line icons into the static markup
 for (const e of document.querySelectorAll('[data-ic]')) e.outerHTML = icon(e.dataset.ic);
 
@@ -1061,6 +1063,7 @@ function playerStep(dt) {
   if (G.clickReq && HANDS.busy() && !swapping && !G.pickAct) HANDS.flush();   // you drop what you're doing to fight
   if (G.search) move = null;
   if (ACT.holding()) { if (move != null || G.clickReq || G.jumpReq || G.shoveReq || G.mouse.left) ACT.leave('move'); move = null; G.clickReq = G.jumpReq = G.shoveReq = false; G.mouse.left = false; }   // [act] sat / lying / on a machine: moving or attacking gets you up
+  if (MP.carrying && MP.carrying()) { G.clickReq = G.shoveReq = G.jumpReq = false; G.mouse.left = G.mouse.right = false; G.crouch = false; }   // [content] MP: a friend over your shoulder: no shooting, swinging, jumping or crouching
   const gun = !!A.cur;
   const aim = gun && G.mouse.right && rdrag.d < 12 && G.state === 'play' && !grabbed;   // hold right still to aim; drag with it to look around
   const trigger = gun && G.mouse.left && G.state === 'play' && !grabbed && !busy;
@@ -1073,6 +1076,7 @@ function playerStep(dt) {
   const weak = clamp(1 - Math.max(0, 40 - P.hp) / 80 - (G.food < 10 ? 0.12 : 0) - (G.water < 10 ? 0.12 : 0) - (G.winded ? 0.15 : 0), 0.55, 1);
   let speed = (G.crouch ? S.vc * 1.05 : aim ? S.vw * 1.05 : sprint ? S.vr * 1.22 : S.vr * 0.92) * weak * ACT.mul('speed');   // [act] ACT.mul: a timed boost
   if (G.stick && !sprint && G.stick.m < 0.6) speed = Math.min(speed, S.vw * 1.05 * weak * (0.4 + 0.6 * smooth(0.12, 0.6, G.stick.m)));   // a light push on the touch stick walks — the lighter, the slower (a creep at the edge of the dead zone)
+  if (MP.carrying && MP.carrying()) speed = Math.min(speed, S.vw * 0.8);   // [content] MP: carrying a friend: a slow, heavy walk
   const eye = P.head || V().set(S.pos.x, 1.6, S.pos.z);
   let dx = G.aimPoint.x - eye.x, dy = G.aimPoint.y - eye.y, dz = G.aimPoint.z - eye.z, hd = Math.hypot(dx, dz);
   if (hd < 1.2) { dx = Math.sin(G.camYaw); dz = Math.cos(G.camYaw); dy = Math.sin(G.camPitch); hd = 1; }
@@ -2097,6 +2101,7 @@ function runData() {
     npcSaved: PEOPLE.PPL.list.filter(u => u.boarded).map(u => u.id),   // [fix100] who already flew out
     dog: DOG.snap(),   // [content] your dog (dog.js)
     brc: CRAFT.snap(),   // [content] the boards you nailed up (craft.js)
+    safe: SAFE.snap(),   // [content] your safehouse and its stash (safehouse.js)
   };
   return JSON.parse(JSON.stringify(d));
 }
@@ -2109,6 +2114,7 @@ async function continueRun() {
 function applyRun(d) {
   DOG.restore(d.dog);   // [content] your dog comes back with you (dog.js)
   CRAFT.restore(d.brc);   // [content] your barricades come back (craft.js)
+  SAFE.restore(d.safe);   // [content] your safehouse comes back (safehouse.js)
   // the story so far
   if (d.G.phase === 'outbreak') { if (MAPLE()) { startNews(); endNews(true, true); } else { G.phase = 'calm'; startMapNews(); endMapNews(true, true); } G.obT = G.t - (d.obElapsed || 0); }
   Object.assign(G, JSON.parse(JSON.stringify(d.G))); G.radioDone = !!d.radioDone; G.phase = d.G.phase === 'news' ? 'calm' : d.G.phase; if (G.phase === 'calm') G.hour = Math.min(G.hour, obHour() - 0.05);
@@ -3656,6 +3662,7 @@ function updateCamera(dt) {
     // in first person your own head isn't in the way (the rest of you is: look down and you'll see your feet)
     const fp = (G.fpK || 0) > 0.5 && FP(); if (fp !== G.fpHidden) { G.fpHidden = fp; for (const m of headMeshes()) m.visible = !fp && !m.userData.lkOff; }   // [fix100i] keep looks-hidden meshes hidden
   }
+  if (MP.late) MP.late(dt);   // [content] MP: last poses before the picture (a friend over your shoulder, gestures, sat at a car window)
   world.update(dt, G.t, S ? S.pos : pivot, inside);
   LANTERN.update(dt, G.t);
   SND.listener(camPos.x, camPos.y, camPos.z, yaw + Math.PI);
@@ -3792,6 +3799,7 @@ function hud(dt) {
   }
   $('objCh').textContent = calm && !MP ? 'PROLOGUE · ' + String(mapName()).toUpperCase() : calm ? 'PROLOGUE · SATURDAY' : `CHAPTER ${st2 + 1} · ${CH.title}`;
   oh += EV.objHTML();   // [content] side jobs + world events
+  oh += SAFE.objHTML();   // [content] a raid on your safehouse
   if (TOUCH) oh = touchWords(oh);
   if ($('objList')._h !== oh) { $('objList').innerHTML = oh; $('objList')._h = oh; document.documentElement.style.setProperty('--objB', Math.round($('obj').getBoundingClientRect().bottom) + 'px'); }
   // compass with where you're going on it
@@ -3808,6 +3816,7 @@ function hud(dt) {
     : st2 === 1 && G.inv.gascan > 0 && world.truck && !world.truck.fueled && G.notes.includes('dale1') ? [world.truck, 'TRUCK'] : null;
   if (tg && tg[0]) { const a = Math.atan2(tg[0].x - P.s.pos.x, tg[0].z - P.s.pos.z), rel = wrapPi(a - G.camYaw), d = Math.hypot(tg[0].x - P.s.pos.x, tg[0].z - P.s.pos.z); if (Math.abs(rel) < 1.4) ch += `<span class="m" style="left:${clamp(hw - rel / 1.4 * hw, Math.max(70, cw * 0.3), Math.min(cw - 70, cw * 0.7))}px;white-space:nowrap">▼ ${tg[1]} ${d.toFixed(0)}m</span>`; }
   ch += EV.compassHTML(P.s.pos, G.camYaw, cw);   // [content]
+  ch += SAFE.compassHTML(P.s.pos, G.camYaw, cw);   // [content] ⚑ your safehouse
   $('compass').innerHTML = ch;
   // weapon
   const A = P.arms;

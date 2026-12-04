@@ -38,7 +38,7 @@ const HOLD = new Set(['Death_D', 'Hit_Knockback']), LOOP = new Set(['Fixing_Knee
 // settings (settings.opts) — mp.js makes them happen in the game. Defaults = how online play always worked.
 export const OPT_DEF = { mode: 'story', /* [content] mpmodes.js */ spawn: 'group', pvp: 0, ff: 1, revive: 5, lives: 0, zmul: 1, bosses: 1, giant: 1, tod: 'auto', weather: 'random', loot: 'shared', voice: 1, text: 1 };
 export const OPT_UI = [
-  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue']]],   // [content] mpmodes.js runs the modes
+  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue'], ['radio', 'Hold the radio'], ['escort', 'Escort the medic'], ['hunt', 'Scavenger hunt']]],   // [content] mpmodes.js runs the modes (+ radio / escort / hunt)
   ['spawn', 'SPAWN', [['group', 'All together'], ['random', 'Random spread']]],
   ['pvp', 'PLAYERS ARE', [[0, 'One team'], [1, 'Enemies (PvP)']]],
   ['ff', 'FRIENDLY FIRE', [[1, 'On'], [0, 'Off']]],
@@ -526,10 +526,16 @@ function syncActs(s, act, up) {
     if (s.up !== n && s.ups[n]) s.playUp(n, { from: t, rate, loop: !!(fl & 2), fade: 0.08 });
   } else if (s.up && s.ups[s.up] && s.ups[s.up].opt.loop) { s.ups[s.up].target = 0; s.up = null; }
 }
-function deadPose(s, dead) {
-  if (dead && !s.dead) { s.dead = true; s.resetActs(); s.play('Death_D', { hold: true, fade: 0.12 }); }
+function deadPose(s, dead, laid = false) {
+  if (dead && !s.dead) { s.dead = true; s.resetActs(); const D = s.acts.Death_D; s.play('Death_D', laid && D ? { hold: true, from: D.dur - 0.05, fade: 0.35 } : { hold: true, fade: 0.12 }); }   /* [content] laid: put down after being carried (already flat, no fall) */
   else if (!dead && s.dead) { s.dead = false; s.resetActs(); }
 }
+// [content] mp.js: carried(id) → who has that friend over their shoulder (null: nobody) (their body is posed by post); post(p, R, a, dt) → gestures,
+// carrying, leaning out of a car window, on a friend's puppet (after the body's own animation, before its gun and name tag)
+export const pupHooks = { carried: null, post: null };
+const isGunId = id => !!(id && WEAPONS[id] && !WEAPONS[id].throwable);
+// [content] a restart (the room voted for it): forget what the old world already sent, so the new one goes out in full
+export function restartSync() { doorKey = []; searchedSet.clear(); sticky.length = 0; secretsSeen.clear(); for (const k in shared) delete shared[k]; }
 const eyeV = V(), headV = V(), projV = V();
 function playersStep(dt) {
   const cam = X.camera, P = X.getP();
@@ -541,8 +547,10 @@ function playersStep(dt) {
     u.hp = a[13]; u.alive = !!a[14]; R.veh = a[17] || null;
     if ((a[19] | 0) !== R.armBits) dressPuppet(R, a[19] | 0);   /* [wave3] their armour changed */
     if (u.alive) u.out = false;   /* [wave3] gave up: the tag says so (mp.js sets u.out) */
-    { const dl = u.out ? 'GAVE UP' : 'DOWN · HELP THEM UP'; if (R.downLbl !== dl) { R.downLbl = dl; const e = R.tag.querySelector('u'); if (e) e.textContent = dl; } }
-    deadPose(s, !u.alive);
+    { const dl = u.out ? 'GAVE UP' : (pupHooks.carried && pupHooks.carried(p.id) != null) ? 'DOWN · BEING CARRIED' : 'DOWN · HELP THEM UP'; if (R.downLbl !== dl) { R.downLbl = dl; const e = R.tag.querySelector('u'); if (e) e.textContent = dl; } }
+    const cby = pupHooks.carried ? pupHooks.carried(p.id) : null, carried = cby != null;   // [content] over a friend's shoulder: posed alive-limp, not lying
+    if (carried) { if (s.dead) { s.dead = false; s.resetActs(); } R.carried = true; }
+    else { deadPose(s, !u.alive, !!R.carried); R.carried = false; }
     // in a car (driving, or riding with someone): the car on our screen goes where theirs is; they're inside it
     // ['c' car | 'b' bike, index, x, z, yaw] — or ['r', driver id] for a passenger
     if (R.veh && (R.veh[0] === 'c' || R.veh[0] === 'b') && X.moveVehicle) {
@@ -550,12 +558,14 @@ function playersStep(dt) {
       if (va && vb && va[0] === vb[0] && va[1] === vb[1]) X.moveVehicle([va[0], va[1], lerp(va[2], vb[2], o.k), lerp(va[3], vb[3], o.k), va[4] + wrapPi(vb[4] - va[4]) * o.k]);
       else X.moveVehicle(R.veh);
     }
-    const show = !(R.veh && R.veh[0] !== 'b') && a[18] !== 0;
+    const lean = !!(R.veh && R.veh[0] === 'r' && isGunId(a[12]) && u.alive);   // [content] a passenger with a gun sits at the window: seen, and shooting out of it
+    const show = lean || (!(R.veh && R.veh[0] !== 'b') && a[18] !== 0);
     s.setVisible(show);
     if (!show) { R.tag.style.display = 'none'; hideWeapons(R); continue; }
     syncActs(s, a[10], a[11]);
     const aimYaw = o.A ? o.A[6] + wrapPi(o.B[6] - o.A[6]) * o.k : a[6];
-    drive(s, o, dt, { aimYaw, aimPitch: a[7], combat: a[8], crouch: !!a[9], jump: !!a[15] && s.jump.st === 'ground' });
+    drive(s, o, dt, { aimYaw, aimPitch: a[7], combat: a[8], crouch: !!a[9] && !lean, jump: !!a[15] && s.jump.st === 'ground' });
+    if (pupHooks.post) try { pupHooks.post(p, R, a, dt, lean); } catch (e) { if (!R.postErr) { R.postErr = 1; console.error(e); } }   // [content]
     s.pivot.updateMatrixWorld(true);
     holdWeapon(R, a[12], dt);
     refreshHitShapes(u);
@@ -565,7 +575,7 @@ function playersStep(dt) {
     const dist = cam.position.distanceTo(headV);
     R.losT -= dt;
     if (R.losT <= 0 && P) { R.losT = 0.2; eyeV.copy(cam.position); R.seen = !X.world.los || X.world.los(eyeV, headV); }
-    const on = projV.z < 1 && Math.abs(projV.x) < 1.2 && Math.abs(projV.y) < 1.2 && R.seen && dist < 80;
+    const on = projV.z < 1 && Math.abs(projV.x) < 1.2 && Math.abs(projV.y) < 1.2 && R.seen && dist < 80 && cby !== localId;   // [content] (not over the one on your own shoulder)
     R.tag.style.display = on ? '' : 'none';
     if (on) {
       const sc = clamp(9 / dist, 0.5, 1.15);

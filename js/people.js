@@ -889,7 +889,7 @@ export function heliCall(lz, door, radius, board) {
     const ok = u.role === 'surv' || (u.role === 'bro' && u.called && !u.left);
     if (!ok) continue;
     const d = Math.hypot(u.s.pos.x - lz.x, u.s.pos.z - lz.z);
-    if (d > radius && !(u.role === 'bro' && u.st === 'follow') && !(u.role === 'surv' && u.tag)) continue;
+    if (d > radius && !(u.role === 'bro' && u.st === 'follow') && !(u.role === 'surv' && (u.tag || u.squad))) continue;
     if (u.s.act) u.s.stopAct(0.2);
     u.heli = { x: door.x, z: door.z }; u.path = null; u.enter = null; u.holdT = 0; u.target = null; n++;
     later2(() => u.alive && !u.gone && u.say(u.role === 'bro' ? ['The helicopter! Come ON!', 'That\'s our ride! GO GO GO!'] : ['The helicopter! RUN!', 'Wait for me! WAIT!', 'Don\'t leave without me!'], 2.4), rnd(0.1, 1.2));
@@ -1067,7 +1067,7 @@ function talkLine(u) {
 }
 export function talkable(px, pz) {
   let best = null, bd = 2.2;
-  for (const u of PPL.list) { if (!u.active || !u.alive || u.gone || u.st === 'flee' || u.st === 'ko' || u.hostile) continue; const d = Math.hypot(u.s.pos.x - px, u.s.pos.z - pz); if (d < bd) { bd = d; best = u; } }
+  for (const u of PPL.list) { if (!u.active || !u.alive || u.gone || u.st === 'flee' || u.st === 'ko' || u.hostile) continue; if (PPL.squadSkip && PPL.squadSkip(u)) continue; /* [content] squad.js asks them itself */ const d = Math.hypot(u.s.pos.x - px, u.s.pos.z - pz); if (d < bd) { bd = d; best = u; } }
   return best;
 }
 
@@ -2010,6 +2010,7 @@ export function peopleStep(dt, focus) {
       if (k <= 0) u.handT = 0; else { u.handK.getWorldPosition(tmp); const f = V(tmp.x - S.pos.x, 0, tmp.z - S.pos.z).normalize(), sd = V().crossVectors(f, V(0, 1, 0)).normalize(); S.reach(1, { p: tmp.clone(), f, s: sd, curl: 0.8, blend: true }, k * 0.9); }
     }
     if (u.mel && u.weapon) { u.mel.pose(S.visible); const ev = u.mel.update(ddt); if (ev === 'hit') landBlow(u); }
+    if (u.squad && PPL.squadPost) PPL.squadPost(u, ddt);   /* [content] squad.js: the gun in their hands */
     if (u.doorsOpen.length) closeBehind(u);
     // where a shot, a swing, a blast or a zombie's hands can find them: kept on the body four times a second, or every
     // frame with one of the dead in reach (shots and the player's swings refresh it themselves when they test it)
@@ -2416,6 +2417,7 @@ function think(u, dt, P, W) {
   const pd = S.pos.distanceTo(P.s.pos);
   if (u.st === 'ko') return koStep(u, dt, P, cmd);
   if (u.stagT > 0) { u.stagT -= dt; return cmd; }   // knocked back a step: no thinking for a moment
+  if (u.mmEsc) { const c = u.mmEsc(u, dt, P, cmd); if (c) return c; }   /* [content] mpmodes.js ESCORT: the medic walks where the mode says */
   if (u.heli) return heliStep(u, dt, P, W, cmd);
   if (u.hostile) return hostileStep(u, dt, P, W, cmd, pd);
   if (u.holdT > 0 && !u.exit && !u.trip && !u.enter?.ph && holding(u, dt, P, cmd)) return cmd;
@@ -2477,6 +2479,7 @@ function think(u, dt, P, W) {
     return cmd;
   }
   // ---------------- survivors: they play it the way you do ----------------
+  if (u.squad && PPL.squadAI) { const r = PPL.squadAI(u, dt, P, W, cmd, pd); if (r) return r; }   /* [content] squad.js: your squad's orders */
   if (u.role === 'surv') return survivor(u, dt, P, W, cmd, pd);
   // ---------------- everyone else ----------------
   const zn = nearestZombie(u, u.doomed ? 7 : 16);
@@ -3289,3 +3292,22 @@ for (const u of PPL.list) sayOn(u);
 export function wire() { for (const u of PPL.list) { sayOn(u); u.pace = pace; } }
 export function bubbles() { return PPL.list.filter(u => u.bubble && u.active && !u.gone && u.s.visible); }
 void lerp; void damp; void dressZombie;
+
+// ---------------------------------------------------------------- [content] squad.js: the pieces it drives your squad with
+// (the same legs, routes, doors, voices and blows every survivor here uses)
+export const KIT = { go, follow, steer, findPath, chase, nearestZombie, run, vox, setPose, gazeUnit, doorway, taken, handOn, holdFor, landBlow, syncList, dress, isFem, later: later2 };
+// somebody new on the street: one of the people hiding in a house comes out the front door (or, with nobody hiding, one
+// out of sight somewhere), with this name and (key) this look. fem: a woman's body. Returns the person or null.
+export function spawnSurvivor(x, z, name, fem, key = null) {
+  const free = v => !v.zu && !v.boarded && !v.amb && !v.daleBody && v.role !== 'bro' && v.role !== 'medic' && !v.squad && !['GARY', 'RAJ', 'LINDA', 'DEB', 'TOM', 'DANNY'].includes(v.name) && (!v.active || (v.gone && !v.downAt) || (v.alive && !v.s.visible && v.role !== 'surv' && v.st !== 'down'));
+  const want = fem ? (v => v.body === 'michelle') : (v => v.body !== 'michelle');
+  const L = PPL.list.filter(free), cam = X.camera.position;
+  const u = L.find(want) || PPL.list.find(v => want(v) && v.active && v.alive && !v.gone && !v.zu && !v.squad && !v.amb && !v.boarded && ['walker', 'chat', 'garden'].includes(v.role) && v.st !== 'down' && Math.hypot(v.s.pos.x - cam.x, v.s.pos.z - cam.z) > 30) || L[0] || null;
+  if (!u) return null;
+  if (u.inHouse) { if (u.inHouse.occupied === u) u.inHouse.occupied = null; u.inHouse = null; }
+  reset(u, 'surv', name, x, z, rnd(-3, 3), 'idle'); becomeSurvivor(u);
+  if (key) { try { u.femOut = null; dress(u, key); } catch (e) { /* (a look is a nicety) */ } }
+  u.distrust = false; u.tag = false;
+  syncList();
+  return u;
+}

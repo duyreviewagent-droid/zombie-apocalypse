@@ -23,6 +23,7 @@ import ACT from './act/core.js';
 import { C } from './state.js';
 import { damage } from './combat.js';
 import * as NET from './net.js';
+import { hostileNear } from './animals.js';   // [content] wildlife: crows, rats, deer, coyotes, the odd dead dog
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -131,12 +132,18 @@ const GAITS = {   // phase offsets per foot [LF, RF, LH, RH], duty (share of the
 class DogModel {
   constructor(breed, scene) {
     const B = this.B = breed, T = textures(), lo = mobile(), seg = lo ? 10 : 16;
-    this.root = new THREE.Group(); this.root.name = 'dog';
+    /* species knobs (animals.js: a deer, a coyote, a dead dog): leg length / thickness, body width, neck, overall size */
+    const sp = this.sp = B.sp || 'dog', legK = B.legK || 1, legR = B.legR || 1, bw = B.bodyW || 1, nk = B.neckK || 1, ntilt = B.neckTilt ?? 0.78, deer = sp === 'deer';
+    this.FR = { ...FRONT, L1: FRONT.L1 * legK, L2: FRONT.L2 * legK, L3: FRONT.L3 * legK };
+    this.HI = { ...HIND, L1: HIND.L1 * legK, L2: HIND.L2 * legK, L3: HIND.L3 * legK };
+    { const dy = 0.45 * (legK - 1); this.PS = { stand: { ...POSES.stand, ty: POSES.stand.ty + dy }, sit: { ...POSES.sit, ty: POSES.sit.ty + dy * 0.55 }, lie: { ...POSES.lie, ty: POSES.lie.ty + dy * 0.1 }, down: { ...POSES.down } }; }
+    this.sc = B.scale || 1;
+    this.root = new THREE.Group(); this.root.name = B.sp || 'dog'; this.root.scale.setScalar(this.sc);
     const fur = this.fur = new THREE.MeshStandardMaterial({ vertexColors: true, map: T.fur, roughness: 0.92, metalness: 0 });
     if (!lo) { fur.bumpMap = T.fur; fur.bumpScale = 0.035; }
     const dark = new THREE.MeshStandardMaterial({ color: 0x0b0a0a, roughness: 0.25, metalness: 0.05 });
     const pink = new THREE.MeshStandardMaterial({ color: 0xc85a68, roughness: 0.45 });
-    const coll = new THREE.MeshStandardMaterial({ color: B.collar, roughness: 0.6 });
+    const coll = new THREE.MeshStandardMaterial({ color: B.collar || 0x3a2a1c, roughness: 0.6 });
     const metal = new THREE.MeshStandardMaterial({ color: 0xc9c3b0, roughness: 0.3, metalness: 0.8 });
     const shadow = !lo;
     const mk = (geo, mat, parent) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = false; parent.add(m); return m; };
@@ -149,79 +156,115 @@ class DogModel {
       mix3(tan, dk, k, c);
       const u = sstep(-0.05, -0.14, y); mix3(c, bel, u * 0.8, c);
       const s = 0.93 + hash3(x * 31, y * 31, z * 31) * 0.1; c[0] *= s; c[1] *= s; c[2] *= s;
+      if (B.rot) rotten(x, y, z, c);
     };
+    /* a dead dog: mangy bald patches and open wounds (raw red going black at the edges) */
+    const rotten = (x, y, z, c) => { const n = hash3(Math.floor(x * 14), Math.floor(y * 14), Math.floor(z * 14)), m = hash3(Math.floor(x * 6 + 3), Math.floor(y * 6), Math.floor(z * 6 + 1));
+      if (m > 0.78) mix3(c, [0.52, 0.42, 0.4], 0.75, c); if (n > 0.86) mix3(c, n > 0.93 ? [0.36, 0.03, 0.02] : [0.12, 0.03, 0.02], 0.9, c); };
+    this.rotten = rotten;
     // ---- torso
     const torso = this.torso = new THREE.Group(); this.root.add(torso);
     const tg = merge([ell(0.13, 0.16, 0.24, 0, 0.0, 0.07, seg), ell(0.122, 0.165, 0.14, 0, -0.01, 0.19, seg), ell(0.108, 0.12, 0.17, 0, 0.03, -0.12, seg), ell(0.112, 0.128, 0.12, 0, 0.035, -0.24, seg),
       ell(0.05, 0.1, 0.08, 0.075, 0.03, 0.2, 8), ell(0.05, 0.1, 0.08, -0.075, 0.03, 0.2, 8),   /* shoulder blades */
       ell(0.06, 0.1, 0.09, 0.07, 0.0, -0.23, 8), ell(0.06, 0.1, 0.09, -0.07, 0.0, -0.23, 8)]);   /* haunches */
+    if (bw !== 1) tg.scale(bw, 1, 1);
     paint(tg, coat); mk(tg, fur, torso);
+    if (B.rot) {   /* ribs showing through the hide */
+      const rg = []; for (let i = 0; i < 5; i++) for (const sd of [1, -1]) rg.push(new THREE.TorusGeometry(0.1, 0.009, 4, 10, 1.3).rotateY(Math.PI / 2).rotateX(-0.2).translate(sd * 0.118 * bw, -0.02, 0.15 - i * 0.055).scale(1, 1, 1));
+      const rgm = merge(rg); paint(rgm, (x, y, z, c) => { mix3(B.belly, [0.6, 0.5, 0.45], 0.5, c); }); mk(rgm, fur, torso);
+    }
     // ---- neck, collar, head
     const neck = this.neck = new THREE.Group(); neck.position.set(0, 0.06, 0.26); torso.add(neck);
-    const ng = new THREE.CapsuleGeometry(0.082, 0.16, 4, seg).translate(0, 0.08, 0).scale(1, 1, 1.15).rotateX(0.78);
+    const ng = new THREE.CapsuleGeometry(0.082 * (deer ? 0.75 : 1), 0.16 * nk, 4, seg).translate(0, 0.08 * nk, 0).scale(1, 1, 1.15).rotateX(ntilt);
     paint(ng, (x, y, z, c) => { if (B.saddle) mix3(tan, dk, sstep(0.0, 0.07, z * -0.6 + y * 0.6 + 0.02), c); else coat(x, y + 0.05, z, c); mix3(c, bel, sstep(0.0, 0.08, z - y * 0.4) * 0.5, c); });
     mk(ng, fur, neck);
-    const cg = new THREE.TorusGeometry(0.088, 0.013, 6, seg + 4).rotateX(0.78 - Math.PI / 2).translate(0, 0.036, 0.035);
-    this.collar = mk(cg, coll, neck);   // (the chooser's glow goes on the collar: a glowing coat washes the colours out)
-    const tag = new THREE.CylinderGeometry(0.016, 0.016, 0.004, 10).rotateX(Math.PI / 2 + 0.78).translate(0, -0.036, 0.108); mk(tag, metal, neck);
-    const head = this.head = new THREE.Group(); head.position.set(0, 0.13, 0.125); neck.add(head);
+    if (B.collar !== null) {
+      const cg = new THREE.TorusGeometry(0.088, 0.013, 6, seg + 4).rotateX(0.78 - Math.PI / 2).translate(0, 0.036, 0.035);
+      this.collar = mk(cg, coll, neck);   // (the chooser's glow goes on the collar: a glowing coat washes the colours out)
+      if (!B.rot) { const tag = new THREE.CylinderGeometry(0.016, 0.016, 0.004, 10).rotateX(Math.PI / 2 + 0.78).translate(0, -0.036, 0.108); mk(tag, metal, neck); }
+    }
+    const head = this.head = new THREE.Group(); { const hl = 0.18 * nk; head.position.set(0, hl * Math.cos(ntilt) - 0.0, hl * Math.sin(ntilt)); } neck.add(head);
     const ml = B.muzzle;
-    const hg = merge([ell(0.074, 0.07, 0.092, 0, 0.022, -0.005, seg), ell(0.068, 0.054, 0.07, 0, -0.012, 0.035, seg),
+    const hg = deer ? merge([ell(0.058, 0.062, 0.08, 0, 0.022, -0.005, seg), ell(0.048, 0.046, 0.07, 0, 0.0, 0.05, seg),
+      new THREE.CylinderGeometry(0.024, 0.044, ml, seg, 1).rotateX(Math.PI / 2).translate(0, -0.016, 0.07 + ml / 2),
+      ell(0.027, 0.024, 0.032, 0, -0.012, 0.07 + ml - 0.01, 10)]) : merge([ell(0.074, 0.07, 0.092, 0, 0.022, -0.005, seg), ell(0.068, 0.054, 0.07, 0, -0.012, 0.035, seg),
       new THREE.CylinderGeometry(0.03, 0.05, ml, seg, 1).rotateX(Math.PI / 2).translate(0, -0.018, 0.05 + ml / 2),
       ell(0.03, 0.022, 0.03, 0, -0.005, 0.05 + ml - 0.01, 10),
       ell(0.035, 0.018, 0.05, 0.03, 0.045, 0.045, 8), ell(0.035, 0.018, 0.05, -0.03, 0.045, 0.045, 8)]);   /* brows */
     paint(hg, (x, y, z, c) => {
-      if (B.saddle) { mix3(tan, dk, Math.max(sstep(0.08, 0.13, z) * 0.95, sstep(0.05, 0.09, y) * 0.55, sstep(0.0, 0.03, -z) * sstep(0.03, 0.07, y) * 0.6), c); }
+      if (deer) { mix3(B.tan, B.dark, sstep(0.02, 0.09, y) * 0.5, c); if (y < -0.03) mix3(c, B.belly, 0.7, c); if (z > 0.2) mix3(c, [0.1, 0.08, 0.07], sstep(0.2, 0.24, z) * 0.6, c); if (B.rot) rotten(x, y, z, c); return; }
+      if (B.saddle && B.dm !== false) { mix3(tan, dk, Math.max(sstep(0.08, 0.13, z) * 0.95, sstep(0.05, 0.09, y) * 0.55, sstep(0.0, 0.03, -z) * sstep(0.03, 0.07, y) * 0.6), c); }
       else { mix3(tan, dk, 0.15, c); if (z > 0.15) mix3(c, [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8], 0.5, c); }
       const s = 0.94 + hash3(x * 40, y * 40, z * 40) * 0.08; c[0] *= s; c[1] *= s; c[2] *= s;
+      if (B.rot) rotten(x, y, z, c);
     });
     mk(hg, fur, head);
-    const dg = merge([ell(0.024, 0.018, 0.018, 0, 0.0, 0.05 + ml + 0.008, 10), ell(0.012, 0.012, 0.01, 0.04, 0.032, 0.072, 8), ell(0.012, 0.012, 0.01, -0.04, 0.032, 0.072, 8)]);
-    mk(dg, dark, head);   // nose, eyes
+    const noseZ = deer ? 0.07 + ml + 0.012 : 0.05 + ml + 0.008, eyeG = deer ? [ell(0.016, 0.016, 0.013, 0.045, 0.032, 0.06, 8), ell(0.016, 0.016, 0.013, -0.045, 0.032, 0.06, 8)] : [ell(0.012, 0.012, 0.01, 0.04, 0.032, 0.072, 8), ell(0.012, 0.012, 0.01, -0.04, 0.032, 0.072, 8)];
+    if (B.rot) {   /* cloudy dead eyes */
+      mk(ell(0.024, 0.018, 0.018, 0, 0.0, noseZ, 10), dark, head);
+      mk(merge(eyeG), new THREE.MeshStandardMaterial({ color: 0xc9cbbf, roughness: 0.3, emissive: 0x15170f }), head);
+    } else mk(merge([ell(0.024, 0.018, 0.018, 0, 0.0, noseZ, 10), ...eyeG]), dark, head);   // nose, eyes
     const jaw = this.jaw = new THREE.Group(); jaw.position.set(0, -0.045, 0.04); head.add(jaw);
     const jg = new THREE.CylinderGeometry(0.022, 0.036, ml + 0.02, seg, 1).rotateX(Math.PI / 2).scale(1, 0.6, 1).translate(0, -0.004, (ml + 0.02) / 2 + 0.005);
-    paint(jg, (x, y, z, c) => { mix3(B.saddle ? dk : tan, dk, B.saddle ? 1 : 0.2, c); });
+    paint(jg, (x, y, z, c) => { const dm = B.saddle && B.dm !== false; mix3(dm ? dk : tan, dk, dm ? 1 : 0.2, c); if (deer || B.dm === false) mix3(c, B.belly, 0.6, c); });
     mk(jg, fur, jaw);
+    if (B.rot) {   /* bared teeth: the bottom row on the jaw, the top row under the muzzle (the lips rotted back) */
+      const lo2 = [], hi2 = [], tm = new THREE.MeshStandardMaterial({ color: 0xd4c9a4, roughness: 0.4 });
+      for (let i = 0; i < 6; i++) { const a = (i / 5 - 0.5) * 2.0, x = Math.sin(a) * 0.022, zz = ml * 0.75 + Math.cos(a) * 0.02;
+        lo2.push(new THREE.ConeGeometry(0.0045, 0.018, 4).translate(x, 0.011, zz)); hi2.push(new THREE.ConeGeometry(0.0045, 0.018, 4).rotateX(Math.PI).translate(x, -0.042, 0.04 + zz)); }
+      mk(merge(lo2), tm, jaw); mk(merge(hi2), tm, head);
+    }
     this.tongue = mk(ell(0.022, 0.006, 0.05, 0, 0.006, 0.08, 8), pink, jaw);
     // ears
     this.ears = [];
     for (const sd of [1, -1]) {
       const e = new THREE.Group(); head.add(e);
       let eg;
-      if (B.ears === 'up') { e.position.set(sd * 0.042, 0.075, -0.025); eg = new THREE.ConeGeometry(0.042, 0.115, 8).scale(1, 1, 0.38).translate(0, 0.055, 0); e.rotation.z = -sd * 0.22; }
+      if (deer) { e.position.set(sd * 0.04, 0.07, -0.03); eg = ell(0.036, 0.075, 0.012, 0, 0.06, 0, 10); e.rotation.z = -sd * 0.85; }
+      else if (B.ears === 'up') { const ek = B.earK || 1; e.position.set(sd * 0.042, 0.075, -0.025); eg = new THREE.ConeGeometry(0.042 * ek, 0.115 * ek, 8).scale(1, 1, 0.38).translate(0, 0.055 * ek, 0); e.rotation.z = -sd * 0.22; }
       else { e.position.set(sd * 0.066, 0.045, -0.01); eg = ell(0.013, 0.062, 0.045, 0, -0.045, 0.0, 10); e.rotation.z = sd * 0.18; }
-      paint(eg, (x, y, z, c) => { mix3(B.saddle ? tan : tan, dk, B.saddle ? 0.85 : 0.3, c); });
+      paint(eg, (x, y, z, c) => { mix3(tan, dk, deer ? 0.35 : B.saddle ? 0.85 : 0.3, c); if (B.rot) rotten(x, y, z, c); });
       mk(eg, fur, e); e.userData.sd = sd; this.ears.push(e);
     }
     // ---- tail: three pieces, each one hanging from the last
     this.tail = [];
-    { let par = torso, pos = [0, 0.075, -0.33]; const R = B.tailR, L = 0.13;
+    { let par = torso, pos = [0, 0.075, -0.33]; const R = B.tailR, L = B.tailL || 0.13;
       for (let i = 0; i < 3; i++) {
         const g = new THREE.Group(); g.position.set(...pos); par.add(g);
         const r0 = R * (1 - i * 0.18), r1 = R * (1 - (i + 1) * 0.18 + (B.saddle && i === 2 ? 0.1 : 0));
         const tgm = new THREE.CylinderGeometry(r1, r0, L, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -L / 2);
         const geo = merge([tgm, ell(r0, r0, r0, 0, 0, 0, 8), ...(i === 2 ? [ell(r1, r1, r1 * 1.6, 0, 0, -L, 8)] : [])]);
-        paint(geo, (x, y, z, c) => { mix3(tan, dk, B.saddle ? clamp(0.6 + y * 8 + i * 0.15, 0, 1) : 0.2, c); });
+        paint(geo, (x, y, z, c) => { mix3(tan, dk, B.saddle ? clamp(0.6 + y * 8 + i * 0.15, 0, 1) : 0.2, c); if (deer && y < 0.005) mix3(c, [0.95, 0.94, 0.9], 0.9, c); if (B.rot) rotten(x, y, z, c); });
         mk(geo, fur, g); this.tail.push(g); par = g; pos = [0, 0, -L];
       }
     }
     // ---- legs
     this.legs = [];
     const legCol = (front, seg2) => (x, y, z, c) => { mix3(tan, dk, B.saddle ? (front ? 0 : seg2 === 0 ? 0.35 * sstep(-0.02, 0.06, z) : 0) : 0.15, c); const s = 0.94 + hash3(x * 50, y * 50, z * 50) * 0.08; c[0] *= s; c[1] *= s; c[2] *= s; };
-    for (const [i, D, sd] of [[0, FRONT, 1], [1, FRONT, -1], [2, HIND, 1], [3, HIND, -1]]) {
-      const front = D === FRONT;
-      const hip = new THREE.Group(); hip.position.set(sd * D.hip[0], D.hip[1], D.hip[2]); torso.add(hip);
+    for (const [i, D, sd] of [[0, this.FR, 1], [1, this.FR, -1], [2, this.HI, 1], [3, this.HI, -1]]) {
+      const front = D === this.FR, lr = legR;
+      const hip = new THREE.Group(); hip.position.set(sd * D.hip[0] * bw, D.hip[1], D.hip[2]); torso.add(hip);
       const up = new THREE.Group(); hip.add(up);
-      const ug = front ? merge([limb(D.L1, 0.046, 0.034, 9), ell(0.05, 0.1, 0.06, 0, -0.07, 0.005, 9)]) : merge([limb(D.L1, 0.058, 0.036, 9), ell(0.062, 0.11, 0.085, 0, -0.06, -0.005, 9)]);
+      const ug = front ? merge([limb(D.L1, 0.046 * lr, 0.034 * lr, 9), ell(0.05 * lr, 0.1, 0.06, 0, -0.07, 0.005, 9)]) : merge([limb(D.L1, 0.058 * lr, 0.036 * lr, 9), ell(0.062 * lr, 0.11, 0.085, 0, -0.06, -0.005, 9)]);
       paint(ug, legCol(front, 0)); mk(ug, fur, up);
       const mid = new THREE.Group(); mid.position.y = -D.L1; up.add(mid);
-      const mg = limb(D.L2, front ? 0.03 : 0.034, front ? 0.024 : 0.024, 8); paint(mg, legCol(front, 1)); mk(mg, fur, mid);
+      const mg = limb(D.L2, (front ? 0.03 : 0.034) * lr, 0.024 * lr, 8); paint(mg, legCol(front, 1)); mk(mg, fur, mid);
       const dist = new THREE.Group(); dist.position.y = -D.L2; mid.add(dist);
-      const dg2 = limb(D.L3, 0.023, 0.021, 7); paint(dg2, legCol(front, 2)); mk(dg2, fur, dist);
+      const dg2 = limb(D.L3, 0.023 * lr, 0.021 * lr, 7); paint(dg2, legCol(front, 2)); mk(dg2, fur, dist);
       const paw = new THREE.Group(); paw.position.y = -D.L3; dist.add(paw);
-      const pg = merge([ell(0.03, 0.02, 0.042, 0, 0.0, 0.016, 9), ...[-1, 0, 1].map(t => ell(0.011, 0.012, 0.014, t * 0.016, -0.004, 0.05, 6))]);
-      paint(pg, legCol(front, 2)); mk(pg, fur, paw);
+      if (deer) { const hv = merge([ell(0.02, 0.026, 0.03, 0, 0.004, 0.012, 8), ell(0.012, 0.01, 0.012, 0, 0.03, -0.015, 6)]); mk(hv, dark, paw); }   /* a split black hoof (and the dew claw) */
+      else { const pg = merge([ell(0.03, 0.02, 0.042, 0, 0.0, 0.016, 9), ...[-1, 0, 1].map(t => ell(0.011, 0.012, 0.014, t * 0.016, -0.004, 0.05, 6))]);
+        paint(pg, legCol(front, 2)); mk(pg, fur, paw); }
       this.legs.push({ i, D, sd, front, hip, up, mid, dist, paw, ph: 0 });
+    }
+    if (deer && B.antlers) {   /* a buck: two curved beams with tines, bone coloured */
+      const ap = [], seg2 = (a, b, r0, r1) => { const L = a.distanceTo(b), c = new THREE.CylinderGeometry(r1, r0, L, 6, 1, false).translate(0, L / 2, 0); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize())); c.translate(a.x, a.y, a.z); ap.push(c); };
+      for (const sd of [1, -1]) {
+        const pts = [V(sd * 0.03, 0.075, 0.0), V(sd * 0.07, 0.15, -0.04), V(sd * 0.1, 0.22, 0.0), V(sd * 0.09, 0.27, 0.07), V(sd * 0.05, 0.29, 0.12)];
+        for (let k = 0; k < pts.length - 1; k++) seg2(pts[k], pts[k + 1], 0.012 - k * 0.002, 0.01 - k * 0.002);
+        for (const k of [1, 2, 3]) seg2(pts[k], pts[k].clone().add(V(-sd * 0.01, 0.09 - k * 0.012, 0.015)), 0.007, 0.003);
+      }
+      mk(merge(ap), new THREE.MeshStandardMaterial({ color: 0x8a7458, roughness: 0.75 }), this.head);
     }
     // a soft contact shadow on the ground (phones: instead of a real shadow)
     const bm = new THREE.MeshBasicMaterial({ map: T.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -243,7 +286,7 @@ class DogModel {
     const W = this.w, k = dampK(a.pose === 'down' ? 3 : 4.5, dt);
     for (const p of ['stand', 'sit', 'lie', 'down']) W[p] = lerp(W[p], a.pose === p ? 1 : 0, k);
     const sum = W.stand + W.sit + W.lie + W.down || 1;
-    const v = Math.abs(a.speed || 0);
+    const v = Math.abs(a.speed || 0) / this.sc;
     this.mv = lerp(this.mv, clamp(v / 0.6, 0, 1) * (W.stand / sum), dampK(6, dt));
     // gait weights by speed: walk under ~1.7 m/s, trot to ~4.5, gallop above
     const gw = this.gw, tw = v < 1.6 ? 'walk' : v < 4.4 ? 'trot' : 'gallop', gk = dampK(5, dt);
@@ -255,7 +298,7 @@ class DogModel {
     this.phase = (this.phase + freq * dt * (this.mv > 0.02 ? 1 : 0)) % 1;
     const stride = v * duty / Math.max(0.5, freq);   // how far a planted foot travels back: no sliding
     // the body
-    const ps = POSES, b = { ty: 0, tz: 0, pitch: 0, roll: 0 };
+    const ps = this.PS, b = { ty: 0, tz: 0, pitch: 0, roll: 0 };
     for (const p of ['stand', 'sit', 'lie', 'down']) { const wp = W[p] / sum; b.ty += ps[p].ty * wp; b.tz += ps[p].tz * wp; b.pitch += ps[p].pitch * wp; b.roll += ps[p].roll * wp; }
     const mvK = this.mv, ph2 = this.phase * Math.PI * 2;
     b.ty += mvK * ((gw.walk * 0.008 + gw.trot * 0.018) / gs * Math.cos(ph2 * 2) + gw.gallop / gs * 0.035 * Math.sin(ph2));
@@ -319,7 +362,7 @@ class DogModel {
     if (la) { const R = this.root, dx = la.x - R.position.x, dz = la.z - R.position.z; wantY = clamp(wrapPi(Math.atan2(dx, dz) - R.rotation.y), -1.3, 1.3); const hd = Math.hypot(dx, dz) || 1; wantP = clamp(-Math.atan2((la.y ?? R.position.y + 1.2) - (R.position.y + b.ty + 0.25), hd), -0.6, 0.6); }
     look.yaw = lerp(look.yaw, wantY * (1 - wD), dampK(5, dt)); look.pitch = lerp(look.pitch, wantP, dampK(4, dt));
     const sn = this.sniffK, gr = this.growlK, rs = this.restK * wL / Math.max(0.01, wL);
-    this.neck.rotation.set(sn * 0.95 + gr * 0.3 + rs * wL * 0.55 + mvK * gw.gallop / gs * 0.25 - wSi * 0.15 + wD * 0.6, look.yaw * 0.45, 0);
+    this.neck.rotation.set(sn * (this.sp === 'deer' ? 1.75 : 0.95) + gr * 0.3 + rs * wL * 0.55 + mvK * gw.gallop / gs * 0.25 - wSi * 0.15 + wD * 0.6, look.yaw * 0.45, 0);
     const bob = mvK * (gw.walk * 0.04 * Math.sin(ph2 * 2) + gw.trot * 0.02 * Math.sin(ph2 * 2)) / gs;
     this.head.rotation.set(-(b.pitch + this.neck.rotation.x) + look.pitch + sn * 0.45 + gr * 0.25 + rs * wL * 0.35 + bob - this.barkT * 0.25 + wD * 0.5, look.yaw * 0.55, -b.roll * 0.4 * (1 - wD));
     // jaw: barks snap it open; panting holds it open with the tongue out
@@ -766,6 +809,11 @@ function ai(dt) {
     const near = Math.hypot(up.x - px, up.z - pz) < 6.5 || zd < 3.5;
     if (D.owned && (D.mode === 'follow' || zd < 1.8) && D.hp > 25 && near && D.biteCD <= 0 && !u.giant && !u.bossT && !(u.z && u.z.down > 0) && sameFloor && !D.act && (!W.los || W.los(V(D.x, D.y + 0.45, D.z), V(up.x, D.y + 0.45, up.z)))) D.act = { k: 'attack', u, t: 0 };   /* (only one it can get to: not through a wall or a fence) */
   }
+  // a dead dog out there (animals.js): it can smell that one too — hackles up, a growl, a bark when it comes close
+  if (!zn && D.mode !== 'down' && D.how !== 'stray') { const h = hostileNear(D.x, D.z, 30);
+    if (h) { D.alert = 1; look = { x: h.pos.x, y: h.pos.y + 0.5, z: h.pos.z }; D.growl = Math.max(D.growl, 0.8);
+      if (h.d > 10 || D.hush) { if (D.growlCD <= 0) { D.growlCD = 2 + Math.random() * 1.5; SFX.growl(pos3(), 1.2, D.hush ? 0.7 : 1); } }
+      else if (D.barkCD <= 0) { D.barkCD = 1.2 + Math.random(); bark(D.m, pos3(), 3, D.breedI === 0); barkN++; } } }
   // what it's doing right now (an action overrides the mode)
   const act = D.act;
   if (act) {
@@ -866,38 +914,38 @@ function sniffTarget() {
 let findPath = null;
 import('./people.js').then(m => { findPath = m.findPath; }).catch(() => { });
 const pvA = V(), pvB = V();
-function route(goal) {
-  const W = ZA().world, far = Math.hypot(goal.x - D.x, goal.z - D.z);
-  if (!findPath || !W.NAV || !W.NAV.nx || far < 2 || !W.los || W.los(pvA.set(D.x, D.y + 0.45, D.z), pvB.set(goal.x, D.y + 0.45, goal.z))) { D.path = null; return goal; }
+function route(goal, d = D) {
+  const W = ZA().world, far = Math.hypot(goal.x - d.x, goal.z - d.z);
+  if (!findPath || !W.NAV || !W.NAV.nx || far < 2 || !W.los || (!(d.stuckT > 0.6) && !d.path && W.los(pvA.set(d.x, d.y + 0.45, d.z), pvB.set(goal.x, d.y + 0.45, goal.z)))) { d.path = null; return goal; }   /* (stuck on something it can see through, a chain-link fence: it finds the way round too) */
   const now = performance.now();
-  if (!D.path || !D.pathGoal || Math.hypot(D.pathGoal.x - goal.x, D.pathGoal.z - goal.z) > 1.5 || now - D.pathAt > 1500) {
-    D.path = findPath(D.x, D.z, goal.x, goal.z, mobile() ? 5000 : 9000); D.pathI = 0; D.pathAt = now; D.pathGoal = { x: goal.x, z: goal.z };
+  if (!d.path || !d.pathGoal || Math.hypot(d.pathGoal.x - goal.x, d.pathGoal.z - goal.z) > 1.5 || now - d.pathAt > 1500) {
+    d.path = findPath(d.x, d.z, goal.x, goal.z, mobile() ? 5000 : 9000); d.pathI = 0; d.pathAt = now; d.pathGoal = { x: goal.x, z: goal.z };
   }
-  const P = D.path; if (!P || !P.length) return goal;
-  while (D.pathI < P.length - 1 && Math.hypot(P[D.pathI][0] - D.x, P[D.pathI][1] - D.z) < 0.6) D.pathI++;
-  const q = P[D.pathI]; return { x: q[0], z: q[1] };
+  const P = d.path; if (!P || !P.length) return goal;
+  while (d.pathI < P.length - 1 && Math.hypot(P[d.pathI][0] - d.x, P[d.pathI][1] - d.z) < 0.6) d.pathI++;
+  const q = P[d.pathI]; return { x: q[0], z: q[1] };
 }
 
 // moving: turn toward the goal, accelerate, slide along walls (world.collide), climb stairs (groundY)
-function move(dt, goal, speed) {
+function move(dt, goal, speed, d = D) {
   const W = ZA().world;
   let want = 0;
-  if (goal) { const fin = goal; goal = route(goal); if (goal !== fin) { const r = Math.hypot(fin.x - D.x, fin.z - D.z); speed = Math.min(speed, Math.max(1.2, r * 1.3)); } }
-  if (goal) { const dx = goal.x - D.x, dz = goal.z - D.z, d = Math.hypot(dx, dz); if (d > 0.05) { const ty = Math.atan2(dx, dz), dy = wrapPi(ty - D.yaw), tr = clamp(dy, -7 * dt, 7 * dt); D.turn = tr / Math.max(dt, 1e-4); D.yaw = wrapPi(D.yaw + tr); want = Math.min(speed, d * 2.5) * Math.max(0, Math.cos(dy)) ** 0.7; } }
-  else D.turn = lerp(D.turn, 0, dampK(6, dt));
-  D.v = lerp(D.v, want, dampK(want > D.v ? 3.2 : 6, dt));
-  if (D.kx || D.kz) { D.x += D.kx * dt; D.z += D.kz * dt; D.kx *= Math.exp(-6 * dt); D.kz *= Math.exp(-6 * dt); if (Math.abs(D.kx) + Math.abs(D.kz) < 0.05) D.kx = D.kz = 0; }
-  const ox = D.x, oz = D.z;
-  D.x += Math.sin(D.yaw) * D.v * dt; D.z += Math.cos(D.yaw) * D.v * dt;
-  const p = { x: D.x, z: D.z, gy: D.y }; W.collide(p, 0.24); D.x = p.x; D.z = p.z;
+  if (goal) { const fin = goal; goal = route(goal, d); if (goal !== fin) { const r = Math.hypot(fin.x - d.x, fin.z - d.z); speed = Math.min(speed, Math.max(1.2, r * 1.3)); } }
+  if (goal) { const dx = goal.x - d.x, dz = goal.z - d.z, gd = Math.hypot(dx, dz); if (gd > 0.05) { const ty = Math.atan2(dx, dz), dy = wrapPi(ty - d.yaw), tr = clamp(dy, -7 * dt, 7 * dt); d.turn = tr / Math.max(dt, 1e-4); d.yaw = wrapPi(d.yaw + tr); want = Math.min(speed, gd * 2.5) * Math.max(0, Math.cos(dy)) ** 0.7; } }
+  else d.turn = lerp(d.turn, 0, dampK(6, dt));
+  d.v = lerp(d.v, want, dampK(want > d.v ? 3.2 : 6, dt));
+  if (d.kx || d.kz) { d.x += d.kx * dt; d.z += d.kz * dt; d.kx *= Math.exp(-6 * dt); d.kz *= Math.exp(-6 * dt); if (Math.abs(d.kx) + Math.abs(d.kz) < 0.05) d.kx = d.kz = 0; }
+  const ox = d.x, oz = d.z;
+  d.x += Math.sin(d.yaw) * d.v * dt; d.z += Math.cos(d.yaw) * d.v * dt;
+  const p = { x: d.x, z: d.z, gy: d.y }; W.collide(p, 0.24); d.x = p.x; d.z = p.z;
   // keep clear of you
-  const P = ZA().P, ax = D.x - P.s.pos.x, az = D.z - P.s.pos.z, ad = Math.hypot(ax, az); if (ad < 0.62 && ad > 1e-3) { D.x = P.s.pos.x + ax / ad * 0.62; D.z = P.s.pos.z + az / ad * 0.62; }
-  if (W.keepSide) { const sf = { x: ox, z: oz, set: true }; W.keepSide(sf, p); if (p.x !== D.x || p.z !== D.z) { D.x = ox; D.z = oz; } }
-  D.y = W.groundY(D.x, D.z, D.y + 0.35); D.gy = D.y;
+  const P = ZA().P, ax = d.x - P.s.pos.x, az = d.z - P.s.pos.z, ad = Math.hypot(ax, az); if (ad < 0.62 && ad > 1e-3) { d.x = P.s.pos.x + ax / ad * 0.62; d.z = P.s.pos.z + az / ad * 0.62; }
+  if (W.keepSide) { const sf = { x: ox, z: oz, set: true }; W.keepSide(sf, p); if (p.x !== d.x || p.z !== d.z) { d.x = ox; d.z = oz; } }
+  d.y = W.groundY(d.x, d.z, d.y + 0.35); d.gy = d.y;
   // stuck?
-  const prog = Math.hypot(D.x - D.lastX, D.z - D.lastZ); D.lastX = D.x; D.lastZ = D.z;
-  if (goal && want > 0.8 && prog < want * dt * 0.25) D.stuckT += dt; else D.stuckT = Math.max(0, D.stuckT - dt * 2);
-  if (D.stuckT > 0.8 && goal) { D.yaw = wrapPi(D.yaw + (Math.random() < 0.5 ? 1 : -1) * 1.2 * dt * 10); }
+  const prog = Math.hypot(d.x - d.lastX, d.z - d.lastZ); d.lastX = d.x; d.lastZ = d.z;
+  if (goal && want > 0.8 && prog < want * dt * 0.25) d.stuckT += dt; else d.stuckT = Math.max(0, d.stuckT - dt * 2);
+  if (d.stuckT > 0.8 && goal) { d.yaw = wrapPi(d.yaw + (Math.random() < 0.5 ? 1 : -1) * 1.2 * dt * 10); }
   return prog / Math.max(dt, 1e-4);
 }
 function syncModel(dt, a = null) {
@@ -924,8 +972,9 @@ function sendDog(dt) {
 }
 function recvDog(from, d) {
   const z = ZA(); if (!z || !z.scene) return;
-  let R = REMOTE.get(from);
-  if (!R || R.br !== d.br) { if (R) R.m.dispose(); R = { m: new DogModel(BREEDS[clamp(d.br | 0, 0, BREEDS.length - 1)], z.scene), br: d.br, x: d.x, z: d.z, y: d.y || 0, yaw: d.yw || 0, v: 0, bk: d.bk }; REMOTE.set(from, R); }
+  const key = d.lo ? from + ':lost' : from;   /* (somebody's lost-dog side job: drawn the same way) */
+  let R = REMOTE.get(key);
+  if (!R || R.br !== d.br) { if (R) R.m.dispose(); R = { m: new DogModel(BREEDS[clamp(d.br | 0, 0, BREEDS.length - 1)], z.scene), br: d.br, x: d.x, z: d.z, y: d.y || 0, yaw: d.yw || 0, v: 0, bk: d.bk }; REMOTE.set(key, R); }
   R.tx = +d.x; R.tz = +d.z; R.ty = +d.y || 0; R.tyaw = +d.yw || 0; R.tv = +d.v || 0; R.pose = CODE_POSE[d.p | 0] || 'stand'; R.g = d.g; R.s = d.s; R.h = d.h; R.seen = performance.now(); R.hide = !!d.hide; R.nm = d.nm;
   if (Math.hypot(R.tx - R.x, R.tz - R.z) > 12) { R.x = R.tx; R.z = R.tz; R.y = R.ty; }
   if (d.bk !== R.bk) { R.bk = d.bk; bark(R.m, { x: R.x, y: R.y + 0.55, z: R.z }, 2, (d.br | 0) === 0, 0.9); }
@@ -969,14 +1018,302 @@ addEventListener('keydown', e => {
   if (D && D.owned) whistle();
 });
 
+// ---------------------------------------------------------------- THE LOST DOG (a side job on every map) [content]
+// A LOST DOG flyer stapled to a wooden pole near where you start (the same pole in everybody's game online). Read it
+// (aim + E / tap) and the job starts: the dog was last seen somewhere out there (a marker over the area); get close
+// and it's hiding, scared stiff. Calm it down (E / tap it) and it follows you; walk it home (the house on the flyer,
+// or back to the pole where there's no street of houses) for the zLux reward. Lose it (more than ~40 m) and it lies
+// down and waits where it is. Online: everybody has their own job; the lost dog is drawn for the others like yours.
+const LOST = { pole: null, tried: false, ph: 'none', d: null, area: null, home: null, reward: 0, name: '', breedI: 1, endT: 0, runSeen: null, waitSaid: false };
+const FLY = { x: 99999, z: 99999, y: 1.5, floorY: 0 }, LSPOT = { x: 99999, z: 99999, y: 0.45, floorY: 0 };
+const LNAMES = ['Biscuit', 'Peanut', 'Cooper', 'Milo', 'Penny', 'Rosie', 'Teddy', 'Honey', 'Murphy', 'Lola', 'Pepper', 'Ollie'];
+for (const n of ['Penny', 'Rosie', 'Honey', 'Lola', 'Pepper']) SHE.add(n);
+const REWARD = { easy: 40, medium: 60, hard: 75, extreme: 90, apocalypse: 110, zombiex: 150 };
+function poleFree(W, x, z) {
+  const B = W.bounds; if (!B || x < B.x0 + 5 || x > B.x1 - 5 || z < B.z0 + 5 || z > B.z1 - 5) return false;
+  const g0 = W.groundY(x, z, 0, true);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, px = x + Math.sin(a) * 1.1, pz = z + Math.cos(a) * 1.1; if (!W.walkable(px, pz) || (W.houseAt && W.houseAt(px, pz, 0.5)) || Math.abs(W.groundY(px, pz, 0, true) - g0) > 0.2) return false; }
+  if (!ACT.spaceFree(x, z, 1.8)) return false;
+  if (KEN && Math.hypot(KEN.K.x - x, KEN.K.z - z) < 6) return false;
+  for (const b of W.near(x, z, 2)) if (!b.off && !b.noWalk && b.y1 > 0.15 && b.y0 < g0 + 2.5) { const dx = x - b.x, dz = z - b.z, lx = Math.abs(dx * b.c - dz * b.s) - b.hx, lz = Math.abs(dx * b.s + dz * b.c) - b.hz; if (Math.hypot(Math.max(0, lx), Math.max(0, lz)) < 0.9) return false; }
+  return true;
+}
+function findPole(W, start, mapId) {
+  const R = seeded('dogflyer:' + mapId);
+  const gk = (x, z) => { try { return W.groundKind ? W.groundKind(x, z, 0) : ''; } catch { return ''; } };
+  const street = (x, z) => { if (gk(x, z) === 'asphalt') return false; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283, k = gk(x + Math.sin(a) * 2.2, z + Math.cos(a) * 2.2); if (k === 'asphalt' || k === 'concrete') return true; } return false; };
+  for (let n = 0; n < 500; n++) { const a = R() * 6.283, d = 7 + R() * (n < 250 ? 30 : n < 400 ? 40 : 80), x = start.x + Math.sin(a) * d, z = start.z + Math.cos(a) * d;
+    if (n < 250 && !street(x, z)) continue;   /* by a street or a path first (where people put flyers), anywhere after */
+    if (poleFree(W, x, z)) return { x, z, y: W.groundY(x, z, 0, true), yaw: Math.atan2(start.x - x, start.z - z) }; }
+  return null;
+}
+// the flyer itself, painted on a canvas: LOST DOG, a photo, the name, the reward, tear-off phone tabs
+function flyerCanvas(J, torn = 0) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 360; const g = c.getContext('2d'), w = 256, h = 360, R = seeded('fly' + J.name);
+  g.fillStyle = '#f3efe3'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${150 + R() * 40 | 0},${130 + R() * 30 | 0},90,${(R() * 0.08).toFixed(3)})`; g.beginPath(); g.arc(R() * w, R() * h, 8 + R() * 40, 0, 7); g.fill(); }   // rain stains
+  g.fillStyle = '#b3201a'; g.font = 'bold 46px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.fillText('LOST DOG', w / 2, 52);
+  // the photo: a grey snapshot with the dog standing in it
+  const px = 28, py = 64, pw = 200, ph = 118; const gr = g.createLinearGradient(0, py, 0, py + ph); gr.addColorStop(0, '#9aa39a'); gr.addColorStop(0.6, '#7d8676'); gr.addColorStop(1, '#5a6150'); g.fillStyle = gr; g.fillRect(px, py, pw, ph);
+  const B = BREEDS[J.breedI], col = a => `rgb(${a.map(v => Math.round(Math.min(1, v * 1.1) * 255)).join(',')})`;
+  g.save(); g.translate(px + pw / 2, py + ph * 0.6); g.fillStyle = col(B.tan); g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 1;
+  const el = (x, y, rx, ry, r = 0, f = col(B.tan)) => { g.fillStyle = f; g.beginPath(); g.ellipse(x, y, rx, ry, r, 0, 7); g.fill(); g.stroke(); };
+  for (const [x, l] of [[-34, 0], [-24, 1], [26, 0], [36, 1]]) { g.fillStyle = col(l ? B.tan : B.dark.map((v, i) => (v + B.tan[i]) / 2)); g.fillRect(x - 4, 0, 8, 34); }
+  el(0, -4, 46, 20); if (B.saddle) el(0, -12, 34, 11, 0, col(B.dark));
+  g.lineWidth = 7; g.strokeStyle = col(B.tan); g.beginPath(); g.moveTo(-44, -10); g.quadraticCurveTo(-64, -18, -66, -34); g.stroke(); g.lineWidth = 1; g.strokeStyle = 'rgba(0,0,0,.25)';
+  el(46, -22, 13, 15, -0.5); el(58, -36, 16, 13); el(72, -32, 11, 7, 0.2, col(B.saddle ? B.dark : B.tan)); el(76, -33, 3.5, 3, 0, '#111');
+  if (B.ears === 'up') { g.fillStyle = col(B.saddle ? B.dark : B.tan); g.beginPath(); g.moveTo(50, -44); g.lineTo(54, -62); g.lineTo(60, -45); g.fill(); } else el(52, -36, 6, 11, 0.3, col(B.dark.map((v, i) => (v + B.tan[i]) / 2)));
+  el(63, -39, 2.2, 2.2, 0, '#111'); g.restore();
+  g.strokeStyle = '#fff'; g.lineWidth = 4; g.strokeRect(px, py, pw, ph);
+  g.fillStyle = '#1b1a18'; g.font = 'bold 34px "Arial Black", Arial, sans-serif'; g.fillText(J.name.toUpperCase(), w / 2, 222);
+  g.font = '14px Arial, sans-serif'; g.fillStyle = '#333'; g.fillText(cap(B.name) + ' · very friendly', w / 2, 243); g.fillText('scared of loud noises', w / 2, 260);
+  g.fillStyle = '#b3201a'; g.fillRect(34, 270, w - 68, 34); g.fillStyle = '#fff'; g.font = 'bold 22px "Arial Black", Arial, sans-serif'; g.fillText('REWARD  Z ' + J.reward, w / 2, 295);
+  g.fillStyle = '#333'; g.font = '13px Arial, sans-serif'; g.fillText(J.homeLabel || 'Please bring ' + pr(J.name)[1] + ' home', w / 2, 320);
+  // tear-off tabs (a few already taken)
+  for (let i = 0; i < 8; i++) { const x = 8 + i * 30; if (i === 2 || i === 5) { g.clearRect(x, 330, 30, 30); g.fillStyle = 'rgba(0,0,0,0)'; continue; } g.strokeStyle = 'rgba(0,0,0,.35)'; g.setLineDash([2, 2]); g.beginPath(); g.moveTo(x, 330); g.lineTo(x, h); g.stroke(); g.setLineDash([]); g.save(); g.translate(x + 19, h - 3); g.rotate(-Math.PI / 2); g.fillStyle = '#333'; g.font = '9px Arial'; g.textAlign = 'left'; g.fillText('555-0' + (140 + i), 0, 0); g.restore(); }
+  if (torn) { g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.moveTo(w, 0); g.lineTo(w - 40, 0); g.lineTo(w, 50); g.fill(); g.globalCompositeOperation = 'source-over'; }
+  return c;
+}
+function buildPole(W, scene, K, J) {
+  const g = new THREE.Group(), lo = mobile(); g.position.set(K.x, K.y, K.z); g.rotation.y = K.yaw; scene.add(g);
+  const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  // creosoted wood: grey-brown, long cracks running up it, old staples and nail holes
+  const woodT = cv(64, 256, (c, w, h) => { c.fillStyle = '#7d6a58'; c.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { const x = Math.random() * w; c.strokeStyle = `rgba(${Math.random() < 0.5 ? '30,22,16' : '120,105,90'},${(0.2 + Math.random() * 0.4).toFixed(2)})`; c.lineWidth = 0.6 + Math.random() * 1.4; c.beginPath(); c.moveTo(x, Math.random() * h); c.lineTo(x + (Math.random() - 0.5) * 3, Math.random() * h); c.stroke(); }
+    for (let i = 0; i < 60; i++) { c.fillStyle = 'rgba(190,190,185,.7)'; c.fillRect(Math.random() * w, Math.random() * h, 2, 1); } });
+  woodT.repeat.set(2, 6);
+  const woodM = new THREE.MeshStandardMaterial({ map: woodT, roughness: 0.92 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.14, 6.4, lo ? 9 : 16), woodM); pole.position.y = 3.2; pole.castShadow = !lo; pole.receiveShadow = true; g.add(pole);
+  // the cross-arm with two glass insulators (a phone / power pole)
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.7, 6).rotateZ(Math.PI / 2).scale(1, 1.2, 0.9), woodM); arm.position.set(0, 5.9, 0.02); g.add(arm);
+  const glass = new THREE.MeshStandardMaterial({ color: 0x4f8a6a, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85 });
+  for (const x of [-0.7, 0.7]) { const ins = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.045, 0], [0.05, 0.04], [0.035, 0.06], [0.04, 0.1], [0.02, 0.13], [0, 0.135]].map(p => new THREE.Vector2(p[0], p[1])), 10), glass); ins.position.set(x, 5.95, 0.02); g.add(ins); }
+  // the flyer, wrapped round the pole (a slice of cylinder) and older faded ones under it
+  const tex = new THREE.CanvasTexture(flyerCanvas(J)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const fm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, transparent: true, alphaTest: 0.3 });
+  const r = 0.128, fl = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.003, 0.42, 14, 1, true, -1.15, 2.3), fm); fl.position.y = 1.55; g.add(fl);
+  const oldT = cv(64, 64, (c, w, h) => { c.fillStyle = '#d9d2bd'; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(60,50,40,.35)'; for (let i = 0; i < 8; i++) c.fillRect(6, 6 + i * 7, 20 + Math.random() * 30, 3); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.moveTo(0, h); c.lineTo(w * 0.7, h); c.lineTo(0, h * 0.4); c.fill(); });
+  const om = new THREE.MeshStandardMaterial({ map: oldT, roughness: 0.9, transparent: true, alphaTest: 0.3 });
+  for (const [y, t0, rr] of [[2.05, 2.2, 0.124], [1.12, -2.6, 0.13]]) { const o = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.22, 8, 1, true, t0, 1.4), om); o.position.y = y; g.add(o); }
+  // staples at the corners
+  const st = []; for (const [a, y] of [[-1.05, 1.74], [1.05, 1.74], [-1.05, 1.37], [1.05, 1.37]]) st.push(new THREE.BoxGeometry(0.012, 0.004, 0.004).translate(Math.sin(a) * (r + 0.004), y, Math.cos(a) * (r + 0.004)).toNonIndexed());
+  g.add(new THREE.Mesh(mergeGeometries(st), new THREE.MeshStandardMaterial({ color: 0xc0c4c8, metalness: 0.9, roughness: 0.3 })));
+  for (const o of g.children) { o.matrixAutoUpdate = false; o.updateMatrix(); }
+  g.updateMatrixWorld(true);
+  const b = W.solid(K.x, K.z, 0.14, 0.14, 0, K.y + 6.4, 'wood', K.y); W.moveBox && W.moveBox(b, b.x, b.z, b.yaw);
+  return { g, fm, tex, b, K, fl };
+}
+function lostHome(W, pole) {
+  // a real house with a front yard (Maple's streets): its front door, 40-160 m from the pole
+  const cands = [];
+  for (const H of W.houses || []) { if (!H.sid || H.store) continue; const lz = H.hd + 1.8, x = H.x + lz * Math.sin(H.yaw), z = H.z + lz * Math.cos(H.yaw), d = Math.hypot(x - pole.x, z - pole.z);
+    if (d < 40 || d > 160 || !W.walkable(x, z)) continue; cands.push({ x, z, H, d }); }
+  if (!cands.length) return { x: pole.x + Math.sin(pole.yaw) * 1.3, z: pole.z + Math.cos(pole.yaw) * 1.3, pole: true, label: 'the flyer pole' };
+  const c = cands[Math.floor(Math.random() * cands.length)];
+  const num = 10 + (c.H.id * 7) % 89;
+  return { x: c.x, z: c.z, H: c.H, label: `${num} ${['Maple', 'Elm', 'Oak', 'Birch'][c.H.id % 4]} St`, door: { x: c.H.x + (c.H.hd + 0.4) * Math.sin(c.H.yaw), z: c.H.z + (c.H.hd + 0.4) * Math.cos(c.H.yaw) } };
+}
+function setupLost() {
+  const z = ZA(), W = z.world, P = z.P;
+  if (LOST.d) { LOST.d.m.dispose(); LOST.d = null; }
+  LOST.ph = 'none'; LOST.area = null; LOST.waitSaid = false;
+  const diff = (z.save && z.save.diff) || 'medium';
+  LOST.reward = REWARD[diff] || 60; LOST.name = LNAMES[Math.floor(Math.random() * LNAMES.length)]; LOST.breedI = Math.floor(Math.random() * BREEDS.length);
+  if (D && LOST.breedI === D.breedI) LOST.breedI = (LOST.breedI + 1) % BREEDS.length;
+  if (!LOST.tried) {
+    LOST.tried = true;
+    try { const st = (z.MAPINFO && z.MAPINFO.start) || { x: P.s.pos.x, z: P.s.pos.z }; const K = findPole(W, st, W.mapId || 'maple'); if (K) { LOST.home = lostHome(W, K); LOST.homeLabel = LOST.home.pole ? 'Bring ' + pr(LOST.name)[1] + ' back to this pole' : 'Home: ' + LOST.home.label; LOST.pole = buildPole(W, z.scene, K, LOST); } } catch (e) { console.warn('[dog] flyer', e); LOST.pole = null; }
+  } else if (LOST.pole) {   // a new run: a new dog on the same pole (repaint the flyer)
+    LOST.home = lostHome(W, LOST.pole.K); LOST.homeLabel = LOST.home.pole ? 'Bring ' + pr(LOST.name)[1] + ' back to this pole' : 'Home: ' + LOST.home.label;
+    const t = new THREE.CanvasTexture(flyerCanvas(LOST)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; LOST.pole.tex.dispose(); LOST.pole.fm.map = t; LOST.pole.tex = t; LOST.pole.fm.needsUpdate = true;
+  }
+  if (LOST.pole) { const K = LOST.pole.K; FLY.x = K.x + Math.sin(K.yaw) * 0.2; FLY.z = K.z + Math.cos(K.yaw) * 0.2; FLY.floorY = K.y; }
+}
+function startLost() {
+  const z = ZA(), W = z.world, K = LOST.pole.K;
+  let spot = null; const B = W.bounds;
+  for (let i = 0; i < 300 && !spot; i++) { const a = Math.random() * 6.283, d = 45 + Math.random() * (i < 150 ? 60 : 110), x = K.x + Math.sin(a) * d, zz = K.z + Math.cos(a) * d;
+    if (B && (x < B.x0 + 6 || x > B.x1 - 6 || zz < B.z0 + 6 || zz > B.z1 - 6)) continue;
+    if (!W.walkable(x, zz) || (W.houseAt && W.houseAt(x, zz, 0.5)) || (KEN && KEN.inside(x, zz))) continue;
+    if (Math.abs(W.groundY(x, zz, 0) - K.y) > 4) continue;
+    if (findPath && i < 200) { const p = findPath(K.x, K.z, x, zz, mobile() ? 6000 : 12000); if (!p || !p.length) continue; }
+    spot = { x, z: zz }; }
+  if (!spot) { say('The flyer is too faded to read', 'grey'); return; }
+  const d = LOST.d = { m: new DogModel(BREEDS[LOST.breedI], z.scene), breedI: LOST.breedI, name: LOST.name, x: spot.x, z: spot.z, y: W.groundY(spot.x, spot.z, 0), yaw: Math.random() * 6.28, v: 0, turn: 0, kx: 0, kz: 0, stuckT: 0, lastX: spot.x, lastZ: spot.z, gy: 0, happy: 0.2, whineT: 2, pose: 'lie', hidden: false, sendT: 0, bk: 0 };
+  d.gy = d.y; d.m.root.position.set(d.x, d.y, d.z);
+  const a = Math.random() * 6.283, r = 4 + Math.random() * 9; LOST.area = { x: spot.x + Math.sin(a) * r, z: spot.z + Math.cos(a) * r };
+  LOST.ph = 'find'; LOST.seen = false;
+  say(`Side job: find ${LOST.name} — last seen by the marker. Z ${LOST.reward} reward`, 'good', 'target');
+}
+function readFlyer(ctx) {
+  ctx.face(LOST.pole.K.x, LOST.pole.K.z);
+  try { ctx.sound('act/mp_paper', ctx.at, { gain: 0.5 }); } catch { }
+  const n = LOST.name, [, him] = pr(n);
+  ctx.minigame(host => {
+    host.title('LOST DOG');
+    const c = flyerCanvas(LOST); c.style.cssText = 'display:block;margin:0 auto;height:min(50vh,300px);width:auto;max-width:100%;border-radius:2px;box-shadow:0 4px 18px rgba(0,0,0,.6);transform:rotate(-1.2deg)';
+    host.el.appendChild(c);
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%;margin-top:8px'; host.el.appendChild(row);
+    if (LOST.ph === 'none') { row.appendChild(host.button(`I'll find ${him}`, () => { host.close(1); startLost(); })); row.appendChild(host.button('Not now', () => host.close(null))); }
+    else row.appendChild(host.button(LOST.ph === 'done' ? `${n} is home` : 'OK', () => host.close(null)));
+    host.foot(LOST.ph === 'none' ? `Z ${LOST.reward} zLux to whoever brings ${n} home.` : LOST.ph === 'done' ? 'Someone wrote THANK YOU on it.' : `You're looking for ${n}.`);
+  }, { title: 'LOST DOG' });
+}
+ACT.registerSpot({ id: 'dog.flyer', map: '*', radius: 1.6, where: () => [FLY],
+  label: () => 'LOST DOG flyer', sub: () => LOST.ph === 'none' ? `read it · Z ${LOST.reward} reward` : LOST.ph === 'done' ? `${LOST.name} is home` : `looking for ${LOST.name}`,
+  canUse: (G, Pl) => !!(LOST.pole && Math.abs((Pl.s.gy || 0) - LOST.pole.K.y) < 1.2),
+  use: ctx => readFlyer(ctx) });
+ACT.registerSpot({ id: 'dog.lost', map: '*', radius: 3.0, where: () => [LSPOT], bias: -0.03,
+  label: () => LOST.ph === 'find' ? `Calm ${LOST.name} down` : `${LOST.name}: come on`, sub: () => LOST.ph === 'find' ? 'slowly... the lost dog from the flyer' : 'it waits for you',
+  canUse: (G, Pl) => !!(LOST.d && !LOST.d.hidden && (LOST.ph === 'find' || LOST.ph === 'wait') && Math.hypot(Pl.s.pos.x - LOST.d.x, Pl.s.pos.z - LOST.d.z) < 3),
+  use: ctx => {
+    const d = LOST.d, n = LOST.name, [he, him] = pr(n);
+    ctx.face(d.x, d.z); try { ctx.anim('Fixing_Kneeling'); ctx.later(() => ctx.animStop(0.35), 1.6); } catch { }
+    SFX.whine({ x: d.x, y: d.y + 0.5, z: d.z }, 0.9, 0.8); d.happy = 0.9; d.calmT = 1.6;
+    if (LOST.ph === 'find') say(`You hold out your hand... ${n} sniffs it, and ${he} wags. ${cap(he)} follows you now — take ${him} to ${LOST.home.pole ? 'the flyer pole' : LOST.home.label}.`, 'good', 'heart');
+    else say(`${n} gets up and comes with you`, 'grey');
+    LOST.ph = 'bring'; LOST.waitSaid = false;
+  } });
+function lostFrame(dt, live) {
+  const z = ZA(), G = z.G, P = z.P;
+  if (LOST.pole) { for (const I of spots('dog.flyer')) { I.x = FLY.x; I.z = FLY.z; I.floorY = FLY.floorY; I.obj = LOST.pole.fl; } }
+  else for (const I of spots('dog.flyer')) { I.x = 99999; I.z = 99999; }
+  const d = LOST.d;
+  if (!d) { for (const I of spots('dog.lost')) { I.x = 99999; I.z = 99999; } return; }
+  const px = P.s.pos.x, pz = P.s.pos.z, pgy = P.s.gy || 0, dP = Math.hypot(px - d.x, pz - d.z);
+  const p3 = () => ({ x: d.x, y: d.y + 0.5, z: d.z });
+  // in a car with you: it rides along out of sight
+  const DR = z.DRIVE, driving = !!(DR && DR.active && DR.active());
+  if (LOST.ph === 'bring' && driving) { d.hidden = true; d.m.root.visible = false; d.x = px; d.z = pz; return; }
+  if (d.hidden && LOST.ph !== 'gone') { d.hidden = false; d.m.root.visible = true; const a = P.s.yaw + Math.PI + 0.6; d.x = px + Math.sin(a) * 1.6; d.z = pz + Math.cos(a) * 1.6; if (!z.world.walkable(d.x, d.z)) { d.x = px; d.z = pz; } d.y = z.world.groundY(d.x, d.z, pgy + 0.3); d.lastX = d.x; d.lastZ = d.z; }
+  if (LOST.ph === 'gone') return;
+  if (!live) { d.m.root.position.set(d.x, d.y, d.z); return; }
+  let goal = null, speed = 0, pose = 'stand', look = null, scared = false, wag = null;
+  d.whineT -= dt; d.calmT = Math.max(0, (d.calmT || 0) - dt);
+  const zn = nearestZombie(d.x, d.z, 9);
+  const H = LOST.home, dH = Math.hypot(H.x - d.x, H.z - d.z);
+  if (LOST.ph === 'find') {
+    // hiding: lying low; up and nervous when you come close; bolts away from the dead
+    scared = true; d.happy = 0.2;
+    if (zn) { const ax = d.x - zn.u.s.pos.x, az = d.z - zn.u.s.pos.z, L = Math.hypot(ax, az) || 1; goal = { x: d.x + ax / L * 6, z: d.z + az / L * 6 }; speed = 6; if (d.whineT <= 0) { d.whineT = 2; SFX.yelp(p3(), 1); } }
+    else if (dP < 7) { pose = d.calmT > 0 ? 'sit' : 'stand'; look = { x: px, y: pgy + 1.4, z: pz }; if (d.whineT <= 0) { d.whineT = 3 + Math.random() * 3; SFX.whine(p3(), 0.8); } }
+    else { pose = 'lie'; if (dP < 25 && d.whineT <= 0) { d.whineT = 5 + Math.random() * 5; SFX.whine(p3(), 1.1, 1.2); } }
+    if (dP < 18 && !LOST.seen) { LOST.seen = true; say(`There — ${LOST.name}, from the flyer. ${cap(pr(LOST.name)[0])}'s scared. Go slow.`, 'grey'); }
+  } else if (LOST.ph === 'wait') {
+    pose = 'lie'; look = dP < 15 ? { x: px, y: pgy + 1.4, z: pz } : null; d.happy = 0.4; if (dP < 2.5) { LOST.ph = 'bring'; say(`${LOST.name} gets up and follows you again`, 'grey'); }
+  } else if (LOST.ph === 'bring') {
+    d.happy = 0.75;
+    if ((dH < 3.2 && dP < 12) || (dH < 10 && Math.hypot(px - H.x, pz - H.z) < 3.5)) { LOST.ph = 'home'; LOST.endT = 0; bark(d.m, p3(), 3, d.breedI === 0, 0.9); d.bk++; }
+    else {
+      const fx = Math.sin(P.s.yaw), fz = Math.cos(P.s.yaw), side = -0.95;
+      const tx = px - fx * 1.5 + fz * side, tz = pz - fz * 1.5 - fx * side, dT = Math.hypot(tx - d.x, tz - d.z);
+      if (dP < 12 && dH < 10) { goal = H; speed = 4; }   // it knows where it is: home!
+      else if (dT > 0.6 && dP > 1.3) { goal = { x: tx, z: tz }; speed = clamp(dT * 1.3, 1, dP > 9 ? 7.5 : dP > 4 ? 5.2 : 3); }
+      else { pose = 'stand'; look = { x: px, y: pgy + 1.5, z: pz }; }
+      if (dP > 5) { if (dP < (d.bestD ?? 1e9) - 0.5) { d.bestD = dP; d.noProg = 0; } else d.noProg = (d.noProg || 0) + dt; } else { d.bestD = dP; d.noProg = 0; }
+      if (dP > 40 || (d.noProg > 8 && dP > 20)) { LOST.ph = 'wait'; d.bestD = 1e9; d.noProg = 0; say(`You lost ${LOST.name} — ${pr(LOST.name)[0]} lay down back there to wait`, 'warn'); }
+      if (zn && zn.d < 4) scared = true;
+    }
+  } else if (LOST.ph === 'home') {
+    LOST.endT += dt; const dr = H.door || H; goal = Math.hypot(dr.x - d.x, dr.z - d.z) > 0.4 ? dr : null; speed = 3.5; d.happy = 1; wag = 1;
+    if (!goal) { pose = 'sit'; look = { x: dr.x + (dr.x - d.x), y: d.y + 1, z: dr.z + (dr.z - d.z) }; }
+    if (LOST.endT > 3.2) {
+      LOST.ph = 'done'; d.m.root.visible = false; d.hidden = true; LOST.d = null; d.m.dispose();
+      if (online()) try { NET.event('dog', { lo: 1, x: d.x, z: d.z, y: d.y, yw: 0, v: 0, p: 1, bk: 0, br: d.breedI, nm: d.name, hp: 100, hide: 1 }); } catch { }
+      const n = LOST.reward; try { z.addItem('zlux', n); } catch { G.inv.zlux = (G.inv.zlux || 0) + n; }
+      try { z.SND.pickup && z.SND.pickup('item'); } catch { }
+      say(H.pole ? `${LOST.name}'s family must check the pole — there's an envelope stapled under the flyer: Z ${n}` : `The door opens a crack, ${LOST.name} squeezes in. An envelope slides out under the door: Z ${n}`, 'good', 'heart');
+      try { const S = z.STATS; S && S.event && S.event('activity', { id: 'dog.lost' }); } catch { }
+      for (const I of spots('dog.lost')) { I.x = 99999; I.z = 99999; }
+      return;
+    }
+  }
+  if (goal && pose !== 'stand') pose = 'stand';
+  const v = move(dt, goal, speed, d);
+  d.pose = pose;
+  const ed = earDist(d); d.m.root.visible = ed < (mobile() ? 90 : 140);
+  d.m.root.position.set(d.x, d.y, d.z); d.m.root.rotation.y = d.yaw;
+  if (d.m.root.visible) d.m.animate(dt, { pose, speed: Math.min(d.v, v * 1.15 + 0.05), turn: d.turn, lookAt: look, happy: d.happy, pant: d.v > 3 ? 1 : 0, alert: zn ? 1 : 0, scared, wag });
+  LSPOT.x = d.x; LSPOT.z = d.z; LSPOT.floorY = d.y;
+  for (const I of spots('dog.lost')) { I.x = d.x; I.z = d.z; I.floorY = d.y; I.obj = d.m.torso.children[0]; }
+  // online: draw it for the others too
+  if (online() && (d.sendT -= dt) <= 0) { d.sendT = 0.25; const r = q => Math.round(q * 100) / 100;
+    try { NET.event('dog', { lo: 1, x: r(d.x), z: r(d.z), y: r(d.y), yw: r(d.yaw), v: r(d.v), p: POSE_CODE[pose] || 0, bk: d.bk % 1000, g: 0, s: 0, h: d.happy > 0.7 ? 1 : 0, br: d.breedI, nm: d.name, hp: 100, hide: d.hidden ? 1 : 0 }); } catch { } }
+}
+// where to go: a marker over the area / the dog / home (GTA-style, like the radio side jobs), and a line in the objectives
+let ldMark = null, ldObj = null;
+function lostHUD() {
+  const z = ZA(), G = z.G, P = z.P;
+  const on = G.state === 'play' && LOST.d && ['find', 'bring', 'wait', 'home'].includes(LOST.ph);
+  let t = null;
+  if (on) {
+    const d = LOST.d, dP = Math.hypot(P.s.pos.x - d.x, P.s.pos.z - d.z);
+    if (LOST.ph === 'find') t = dP < 16 ? { x: d.x, y: d.y + 1.2, z: d.z, label: LOST.name } : { x: LOST.area.x, y: z.world.groundY(LOST.area.x, LOST.area.z, 0) + 1.6, z: LOST.area.z, label: 'Last seen: ' + LOST.name };
+    else if (LOST.ph === 'wait') t = { x: d.x, y: d.y + 1.2, z: d.z, label: LOST.name + ' is waiting' };
+    else t = { x: LOST.home.x, y: z.world.groundY(LOST.home.x, LOST.home.z, 0) + 1.8, z: LOST.home.z, label: LOST.home.pole ? 'Flyer pole' : LOST.home.label };
+  }
+  if (!t) { if (ldMark) ldMark.style.display = 'none'; if (ldObj && ldObj.parentNode) { ldObj.remove(); objB(); } return; }
+  if (!ldMark) { ldMark = document.createElement('div'); ldMark.className = 'evMark job'; ldMark.style.display = 'none'; document.body.appendChild(ldMark); }
+  const pv = V(t.x, t.y, t.z).project(z.camera), dd = Math.hypot(P.s.pos.x - t.x, P.s.pos.z - t.z);
+  if (pv.z > 1 || Math.abs(pv.x) > 1.05 || Math.abs(pv.y) > 1.05 || dd < 2.5) ldMark.style.display = 'none';
+  else {
+    ldMark.style.display = '';
+    const k = t.label + '|' + Math.round(dd); if (ldMark._k !== k) { ldMark._k = k; ldMark.innerHTML = `${PAW_SVG(18)}<b>${t.label}</b><span>${Math.round(dd)} m</span>`; }
+    ldMark.style.transform = `translate(${((pv.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - pv.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+  }
+  // the objectives panel (not on a phone: the marker is enough there, the panel is small)
+  const phone = z.DEV && z.DEV.phone && isTouch(), O = document.getElementById('obj');
+  if (phone || !O) return;
+  if (!ldObj) { ldObj = document.createElement('div'); ldObj.className = 'o side'; ldObj.id = 'ldObj'; }
+  if (ldObj.parentNode !== O) { O.appendChild(ldObj); objB(); }
+  const what = LOST.ph === 'find' ? `Find <b>${LOST.name}</b>` : LOST.ph === 'wait' ? `Go back for <b>${LOST.name}</b>` : `Take ${LOST.name} to <b>${LOST.home.pole ? 'the flyer pole' : LOST.home.label}</b>`;
+  const h = `${PAW_SVG(15)}<span><small>SIDE JOB · LOST DOG · Z ${LOST.reward}</small><br>${what} <small>${Math.round(dd)} m</small></span>`;
+  if (ldObj._h !== h) { ldObj._h = h; ldObj.innerHTML = h; }
+}
+function objB() { try { const O = document.getElementById('obj'); if (O) document.documentElement.style.setProperty('--objB', Math.round(O.getBoundingClientRect().bottom) + 'px'); } catch { } }
+
+// ---------------------------------------------------------------- your dog's health on the HUD [content]
+// desktop: a thin bar under your own vitals (paw, name, bar); touch: a ring round the paw button (no new space taken)
+const PAW_SVG = (s = 16) => `<svg class="ic" viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor" aria-hidden="true"><ellipse cx="12" cy="16" rx="4.6" ry="3.8"/><ellipse cx="6" cy="10.5" rx="1.9" ry="2.4"/><ellipse cx="9.6" cy="6.8" rx="1.9" ry="2.5"/><ellipse cx="14.4" cy="6.8" rx="1.9" ry="2.5"/><ellipse cx="18" cy="10.5" rx="1.9" ry="2.4"/></svg>`;
+let hudEl = null, hudK = '';
+function dogHUD() {
+  const z = ZA(), G = z.G, show = !!(D && D.owned && G.state !== 'title');
+  const hp = D ? Math.round(D.hp) : 0, col = hp > 50 ? '#8fe08a' : hp > 25 ? '#e8c04a' : '#e05a4a';
+  if (!document.getElementById('dogHudCSS')) { const s = document.createElement('style'); s.id = 'dogHudCSS'; s.textContent = `
+    #vDog { grid-column: 1 / -1; grid-template-columns: 15px 1fr auto; color: #e8b04a; }
+    #vDog .bar div { background: var(--dogc, #8fe08a); }
+    #vDog .nm { font-family: 'Oswald', sans-serif; font-size: 11px; letter-spacing: .1em; color: var(--muted, #aaa); grid-column: 3; grid-row: 1; margin-left: 6px; white-space: nowrap; }
+    #vDog.down { animation: flick 1.2s infinite; }
+    html.touch #vDog { display: none !important; }
+    #dogCall { position: relative; }
+    #dogCall .dogRing { position: absolute; inset: -3px; display: block; padding: 0; min-width: 0; height: auto; width: auto; font: inherit; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--dogc, #8fe08a) calc(var(--dhp, 100) * 1%), rgba(255,255,255,.12) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px)); }
+    #dogCall.down { animation: flick 1s infinite; }
+  `; document.head.appendChild(s); }
+  // desktop / no touch: the row in the vitals panel
+  const mini = document.querySelector('#vitals .mini');
+  if (mini && !hudEl && show) { hudEl = document.createElement('div'); hudEl.className = 'mg'; hudEl.id = 'vDog'; hudEl.title = 'your dog'; hudEl.innerHTML = `${PAW_SVG(14)}<div class="bar"><div></div></div><span class="nm"></span><span class="n"></span>`; mini.appendChild(hudEl); }
+  if (hudEl) {
+    hudEl.style.display = show ? '' : 'none';
+    const k = show ? `${hp}|${D.name}|${D.mode}` : '';
+    if (show && k !== hudK) { hudK = k; hudEl.style.setProperty('--dogc', col); hudEl.querySelector('.bar div').style.width = hp + '%'; hudEl.querySelector('.nm').textContent = D.name.toUpperCase(); hudEl.querySelector('.n').textContent = D.mode === 'down' ? 'DOWN — BANDAGE' : hp + '%'; hudEl.classList.toggle('down', D.mode === 'down'); }
+  }
+  // touch: the paw button's ring
+  if (pawBtn) {
+    let r = pawBtn.querySelector('.dogRing'); if (!r) { r = document.createElement('span'); r.className = 'dogRing'; pawBtn.appendChild(r); }
+    if (show) { const dn = D.mode === 'down'; pawBtn.style.setProperty('--dhp', dn ? 100 : hp); pawBtn.style.setProperty('--dogc', dn ? '#e05a4a' : col); pawBtn.classList.toggle('down', D.mode === 'down'); pawBtn.setAttribute('aria-label', `Call ${D.name} (${hp}% health)`); }
+  }
+}
+
 // ---------------------------------------------------------------- every frame (the activities' tick)
 function frame(dt) {
   const z = ZA(); if (!z || !z.G || !z.P || !z.world || !z.world.walkable) return true;
   const G = z.G;
-  if (G.state === 'title') { if (D) D.m.root.visible = false; updateTouchBtn(); return true; }
-  if (runSeen !== G.runId && (G.state === 'play' || G.state === 'intro' || G.state === 'news')) { runSeen = G.runId; try { setupRun(); } catch (e) { console.error('[dog] setup', e); } hookNet(); }
-  if (!D) return true;
+  if (G.state === 'title') { if (D) D.m.root.visible = false; if (LOST.d) LOST.d.m.root.visible = false; updateTouchBtn(); try { dogHUD(); lostHUD(); } catch { } return true; }
+  if (runSeen !== G.runId && (G.state === 'play' || G.state === 'intro' || G.state === 'news')) { runSeen = G.runId; try { setupRun(); } catch (e) { console.error('[dog] setup', e); } try { setupLost(); } catch (e) { console.error('[dog] lost', e); } hookNet(); }
   dt = Math.min(dt, 0.1);
+  { const lv = G.state === 'play' || G.state === 'bag' || G.state === 'note' || G.state === 'phone' || (G.state === 'minigame' && online());
+    try { lostFrame(dt, lv); lostHUD(); } catch (e) { if (!lostFrame.err) { lostFrame.err = 1; console.error('[dog] lost', e); } } }
+  try { dogHUD(); } catch (e) { if (!dogHUD.err) { dogHUD.err = 1; console.error('[dog] hud', e); } }
+  if (!D) return true;
   // the gate swinging
   if (KEN && Math.abs(KEN.open - KEN.want) > 0.001) { KEN.open = lerp(KEN.open, KEN.want, dampK(4, dt)); KEN.gateG.rotation.y = -1.9 * KEN.open; KEN.gateG.updateMatrix(); }
   if (KEN) { const gp = KEN.gatePos(0.45); GATE.x = gp.x; GATE.z = gp.z; GATE.floorY = KEN.K.y; for (const I of spots('dog.gate')) { I.x = gp.x; I.z = gp.z; I.floorY = KEN.K.y; I.obj = KEN.gateG; } }
@@ -1011,3 +1348,6 @@ export const DOG = { get dog() { return D; }, get kennel() { return KEN; }, remo
   penDebug: () => { const z = ZA(), d = {}; const r = findKennel(z.world, z.MAPINFO.start, z.world.mapId || 'maple', d); return { r, d }; },
   own: () => { if (D && !D.owned) { ownDog(); D.act = { k: 'greet', t: 0 }; if (KEN) { KEN.want = 1; KEN.gateB.off = true; } } }, setup: () => { runSeen = null; } };
 try { window.ZA_DOG = DOG; } catch { }
+DOG.lost = LOST; DOG.startLost = () => { if (LOST.pole && LOST.ph === 'none') startLost(); return LOST.ph; };
+// animals.js builds its deer, coyotes and dead dogs on the same rig, and walks them with the same feet
+export { DogModel, SFX as DOG_SFX, move as moveBeast, BREEDS as DOG_BREEDS };
