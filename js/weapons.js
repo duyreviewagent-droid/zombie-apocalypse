@@ -7,6 +7,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth, damp } from './soldier.js';
 import { C } from './state.js';
+import { ITEMS, LOOT_KINDS } from './loot.js';   // [content]
+import { ITEM_ICON, ICON_P } from './icons.js';   // [content]
+import { DEV } from './mobile.js';   // [content]
 
 export const WEAPONS = {
   pistol: { id: 'pistol', name: '9MM PISTOL', key: 3, hold: 'pistol', dmg: 34, rpm: 380, auto: false, mag: 15, reserve: 0, reload: 1.7, hip: 0.03, aim: 0.008, recoil: 0.055, range: 50, snd: 'pistol', ammo: 'ammo9', loud: 70 },
@@ -14,8 +17,46 @@ export const WEAPONS = {
   sniper: { id: 'sniper', name: 'HUNTING RIFLE', key: 5, hold: 'rifle', dmg: 120, rpm: 50, auto: false, mag: 5, reserve: 0, reload: 3.0, hip: 0.07, aim: 0.0008, recoil: 0.11, range: 300, snd: 'sniper', bolt: 0.9, scope: 4, ammo: 'rifleAmmo', loud: 110 },
   bottle: { id: 'bottle', name: 'GLASS BOTTLE', hold: 'throw', mag: 1, reserve: 0, throwable: true, item: 'bottle' },
   molotov: { id: 'molotov', name: 'MOLOTOV', hold: 'throw', dmg: 0, mag: 1, reserve: 0, throwable: true, item: 'molotov' },
+  // [content] the quiet ones and the signal: a scoped hunting crossbow (bolts you can pull back out), a compound bow (hold
+  // to draw, let go to loose), a 12-gauge flare pistol (a red flare that lights the street and pulls the dead to it),
+  // and a string of firecrackers (thrown: pops for a few seconds, every zombie in earshot goes to look)
+  crossbow: { id: 'crossbow', name: 'CROSSBOW', hold: 'rifle', dmg: 110, rpm: 60, auto: false, mag: 1, reserve: 0, reload: 2.3, hip: 0.03, aim: 0.0025, recoil: 0.035, range: 90, snd: 'crossbow', ammo: 'bolts', loud: 4, arrow: 'bolt', speed: 82, scope: 2.5, silent: true },
+  bow: { id: 'bow', name: 'COMPOUND BOW', hold: 'bow', dmg: 90, rpm: 70, auto: false, mag: 1, reserve: 0, reload: 0.75, hip: 0.035, aim: 0.006, recoil: 0.02, range: 70, snd: 'bow', ammo: 'arrows', loud: 3, arrow: 'arrow', speed: 68, draw: 0.55, silent: true },
+  flaregun: { id: 'flaregun', name: 'FLARE GUN', hold: 'pistol', dmg: 30, rpm: 60, auto: false, mag: 1, reserve: 0, reload: 1.6, hip: 0.03, aim: 0.012, recoil: 0.07, range: 60, snd: 'pistol', ammo: 'flares', loud: 55, flare: true },
+  firecracker: { id: 'firecracker', name: 'FIRECRACKERS', hold: 'throw', mag: 1, reserve: 0, throwable: true, item: 'firecracker' },
 };
-export const SLOTS = ['pistol', 'shotgun', 'sniper'];
+export const SLOTS = ['pistol', 'shotgun', 'sniper', 'crossbow', 'bow', 'flaregun'];
+export const SPECIALS = ['crossbow', 'bow', 'flaregun'];   // [content] slot 6 cycles through the ones you have
+// [content] the new things in the pack, where they turn up, and what the stores ask for them
+for (const [id, I] of Object.entries({
+  crossbow: { name: 'Hunting crossbow', icon: '🏹', cat: 'gun' }, bow: { name: 'Compound bow', icon: '🏹', cat: 'gun' }, flaregun: { name: 'Flare gun', icon: '🔫', cat: 'gun' },
+  bolts: { name: 'Crossbow bolts', icon: '➶', cat: 'ammo', use: 'Load' }, arrows: { name: 'Carbon arrows', icon: '➶', cat: 'ammo', use: 'Load' }, flares: { name: 'Red flares', icon: '🧨', cat: 'ammo', use: 'Load' },
+  firecracker: { name: 'Firecrackers', icon: '🧨', cat: 'throw', use: DEV.touch ? 'Throw' : 'Throw (J)' },
+})) if (!ITEMS[id]) ITEMS[id] = I;
+Object.assign(ITEM_ICON, { crossbow: 'crossbow', bow: 'cbow', flaregun: 'flaregun', bolts: 'bolts', arrows: 'bolts', flares: 'flares', firecracker: 'firecracker' });
+for (const [kind, add] of Object.entries({
+  shed: [['crossbow', 0.5, 1, 1], ['bolts', 1.4, 2, 5], ['firecracker', 1.2, 1, 2]], garage: [['flaregun', 0.7, 1, 1], ['flares', 1.4, 1, 3], ['firecracker', 1.5, 1, 3], ['bolts', 0.6, 2, 4]],
+  attic: [['bow', 0.6, 1, 1], ['arrows', 1.2, 3, 6], ['firecracker', 1, 1, 2]], atticBox: [['firecracker', 1.5, 1, 3], ['arrows', 0.6, 2, 4]], closet: [['crossbow', 0.25, 1, 1], ['bolts', 0.7, 2, 4], ['bow', 0.25, 1, 1]],
+  police: [['flaregun', 0.7, 1, 1], ['flares', 1.6, 2, 3]], truck: [['flaregun', 0.6, 1, 1], ['flares', 1.4, 1, 3], ['crossbow', 0.3, 1, 1]], car: [['flares', 0.6, 1, 2]], store: [['firecracker', 1.4, 1, 3]],
+  register: [['firecracker', 0.8, 1, 2]], cabinet: [['firecracker', 0.5, 1, 1]],
+})) { const T = LOOT_KINDS[kind]; if (T) for (const it of add) if (!T.items.some(x => x[0] === it[0])) T.items.push(it); }
+// [item, price, stock, how many per buy] — shop.js adds these to each map's store
+export const SHOP_EXTRA = {
+  maple: [['firecracker', 8, 4, 2], ['flares', 25, 2, 2], ['flaregun', 70, 1]],
+  desert: [['firecracker', 8, 3, 2], ['arrows', 20, 2, 4], ['bow', 130, 1]],
+  prison: [['firecracker', 9, 3, 2], ['bolts', 20, 2, 4]],
+  jungle: [['bolts', 20, 2, 4], ['crossbow', 150, 1], ['arrows', 20, 2, 4], ['flares', 25, 2, 2], ['flaregun', 70, 1]],
+  stadium: [['firecracker', 8, 4, 2], ['flares', 25, 2, 2], ['flaregun', 70, 1], ['bolts', 20, 1, 4], ['crossbow', 150, 1]],
+};
+// [content] line icons for the HUD, the pack and the slots (icons.js draws them like its own)
+Object.assign(ICON_P, {
+  crossbow: '<path d="M3 13.5h12.5l2 -1.2"/><path d="M5 13.5l-2 4h3.2l1.6-2.6"/><path d="M15.5 13.5c1.8-3.6 4-6 6.5-7.5M15.5 13.5c1.4 3.2 3.4 5.4 6 6.6"/><path d="M22 6l-4.6 7.5L22 20.1"/><path d="M9.5 11.5h4"/>',
+  cbow: '<path d="M8 2.5c5.5 3 8 6.3 8 9.5s-2.5 6.5-8 9.5"/><path d="M8 2.5v19"/><path d="M3 12h17.5"/><path d="M20.5 12l-2.6-1.6v3.2z"/><path d="M3 12l-1-1.4M3 12l-1 1.4"/>',
+  flaregun: '<path d="M3 8h13.5v4.5H11l-1 2.2H7.8L7 20H3.6l1.3-7.5H3z"/><path d="M16.5 8.6h2.2v3.3h-2.2"/><path d="M20.5 7.5l1.6-1.6M21 10.2h1.8M20.5 13l1.6 1.6"/>',
+  bolts: '<path d="M4 20L17 7M7 21L20 8"/><path d="M17 7l1.4-3.6L21 6zM20 8l1.6-1.1"/><path d="M4 20v-3M4 20h3M7 21l-.2-3M7 21h3"/>',
+  flares: '<rect x="6" y="9" width="7" height="12" rx="1"/><path d="M6 12.5h7"/><path d="M9.5 9V7"/><path d="M9.5 6c0-1.5 1-2.5 2-3.5.2 1.5 1.6 2 1.6 3.5a1.8 1.8 0 0 1-3.6 0z"/><path d="M16 9l3-2M16.5 12.5h3"/>',
+  firecracker: '<rect x="4" y="10" width="4" height="11" rx="1"/><rect x="8.5" y="9" width="4" height="12" rx="1"/><rect x="13" y="11" width="4" height="10" rx="1"/><path d="M4 15h13"/><path d="M10.5 9c0-2 1.5-3.2 3.5-4.2"/><path d="M15.5 3.5l1.2-1.2M16.5 5.5h1.8M15 2.5V1"/>',
+});
 
 // ---------------------------------------------------------------- materials
 let M = null;
@@ -105,6 +146,143 @@ function makeShell(scene) {
   g.add(cyl(0.0099, 0.0099, 0.016, K.brass, 0, 0, -0.026, 10));
   g.add(cyl(0.0108, 0.0108, 0.002, K.brass, 0, 0, -0.034, 10));
   g.visible = false; scene.add(g); return g;
+}
+
+// ---------------------------------------------------------------- [content] the new arsenal's models
+// a canvas camo (bark browns and leaf greens in soft blotches) for the crossbow's stock and the bow's riser
+function camoTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#5b5440'; g.fillRect(0, 0, 256, 256);
+  const cols = ['#3d3a2a', '#6e6648', '#2c2f22', '#7a7356', '#4a4a33', '#3b3326'];
+  for (let i = 0; i < 90; i++) { g.fillStyle = cols[i % cols.length]; g.globalAlpha = 0.55 + Math.random() * 0.4; g.beginPath(); const x = Math.random() * 256, y = Math.random() * 256, r = 6 + Math.random() * 22; g.ellipse(x, y, r, r * (0.3 + Math.random() * 0.5), Math.random() * 3, 0, 7); g.fill(); }
+  g.globalAlpha = 1; g.strokeStyle = 'rgba(20,18,12,0.5)';
+  for (let i = 0; i < 40; i++) { g.lineWidth = 0.6 + Math.random() * 1.4; g.beginPath(); let x = Math.random() * 256, y = Math.random() * 256; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 30; y += Math.random() * 20; g.lineTo(x, y); } g.stroke(); }   // twigs
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
+}
+function arsMats(K) {
+  if (K.camo) return K;
+  K.camo = new THREE.MeshStandardMaterial({ map: camoTex(), roughness: 0.68, metalness: 0.05, roughnessMap: K.steel.roughnessMap });
+  K.carbon = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.32, metalness: 0.4 });
+  K.vaneA = new THREE.MeshStandardMaterial({ color: 0xe8561c, roughness: 0.45, metalness: 0 });
+  K.vaneB = new THREE.MeshStandardMaterial({ color: 0xe9ece4, roughness: 0.5, metalness: 0 });
+  K.nock = new THREE.MeshStandardMaterial({ color: 0x8cff3a, roughness: 0.3, emissive: 0x3c8a10, emissiveIntensity: 0.6 });
+  K.cord = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.85, metalness: 0 });
+  K.flareO = new THREE.MeshStandardMaterial({ color: 0xe0561a, roughness: 0.5, metalness: 0.02, roughnessMap: K.steel.roughnessMap });
+  K.paperR = new THREE.MeshStandardMaterial({ color: 0xb3181a, roughness: 0.82 });
+  K.paperG = new THREE.MeshStandardMaterial({ color: 0xd6a83c, roughness: 0.6, metalness: 0.3 });
+  K.fuseM = new THREE.MeshStandardMaterial({ color: 0x3c6a2a, roughness: 0.9 });
+  K.fiber = [0x5aff3c, 0xffe23a, 0xff3a2a].map(c => new THREE.MeshBasicMaterial({ color: c }));
+  return K;
+}
+// a bolt (0.42 m) or a carbon arrow (0.74 m): origin at the nock, +Z to the point. Broadhead, three vanes, a lit nock
+const ARROW_SRC = {};
+function buildArrow(kind) {
+  const K = arsMats(mats()), g = new THREE.Group(), bolt = kind === 'bolt', L = bolt ? 0.42 : 0.74, r = bolt ? 0.0046 : 0.0040;
+  g.add(cyl(r, r, L - 0.045, K.carbon, 0, 0, 0.012 + (L - 0.045) / 2, 8));
+  g.add(cyl(r * 1.15, r * 1.15, 0.014, K.nock, 0, 0, 0.006, 8));                       // the lit nock
+  g.add(cyl(r * 1.25, r * 1.05, 0.02, K.gunmetal, 0, 0, L - 0.04, 8));                   // ferrule
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.04, 3).rotateX(Math.PI / 2), K.pin); head.position.z = L - 0.012; g.add(head);   // 3-blade broadhead
+  const vp = bolt ? [[0.012, 0], [0.07, 0], [0.064, 0.011], [0.03, 0.013]] : [[0.02, 0], [0.1, 0], [0.094, 0.012], [0.045, 0.015]];
+  for (let i = 0; i < 3; i++) { const v = prof(vp, 0.0009, i === 0 ? K.vaneA : K.vaneB, 0.0002); v.geometry.translate(0, r, 0).rotateZ(i * Math.PI * 2 / 3); g.add(v); }
+  weld(g); g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  g.userData.len = L; return g;
+}
+export function makeArrowMesh(kind) { const src = ARROW_SRC[kind] || (ARROW_SRC[kind] = buildArrow(kind)); const m = src.clone(true); m.userData = { ...src.userData }; return m; }
+// a bow string / crossbow string segment (a unit-length cylinder, stretched between two points every frame)
+const strGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
+function strand(K, r = 0.0016) { const m = new THREE.Mesh(strGeo, K.cord); m.scale.set(r, 1, r); m.castShadow = false; m.userData.r = r; return m; }
+const sA = new THREE.Vector3(), sD = new THREE.Vector3(), sY = new THREE.Vector3(0, 1, 0);
+function setStrand(m, a, b) { sD.subVectors(b, a); const l = sD.length() || 1e-4; m.position.copy(a).addScaledVector(sD, 0.5); m.quaternion.setFromUnitVectors(sY, sD.divideScalar(l)); m.scale.set(m.userData.r, l, m.userData.r); }
+function buildArsenal(id, K0, g, d, add) {
+  const K = arsMats(K0);
+  if (id === 'crossbow') {
+    // a scoped hunting crossbow: a camo thumbhole stock, a machined flight rail, a riser with two swept-back limbs and
+    // their cam wheels, the foot stirrup, the cocking latch; the string snaps forward when it fires
+    add(prof([[-0.37, -0.085], [-0.37, 0.055], [-0.24, 0.06], [-0.11, 0.064], [-0.04, 0.05], [0.09, 0.05], [0.09, 0.02], [0.02, 0.014], [0.012, 0.0], [0.002, -0.036], [-0.012, -0.07], [-0.024, -0.08], [-0.05, -0.08], [-0.058, -0.064], [-0.066, -0.042], [-0.085, -0.03], [-0.2, -0.06]], 0.038, K.camo, 0.007,
+      [[[-0.15, 0.03], [-0.08, 0.026], [-0.07, -0.004], [-0.1, -0.018], [-0.15, -0.012]]]));   // thumbhole stock
+    add(box(0.044, 0.15, 0.018, K.rubber, 0, -0.012, -0.375, 0.005));                    // butt pad
+    add(box(0.036, 0.03, 0.56, K.matte, 0, 0.058, 0.33, 0.005));                         // the flight rail
+    add(box(0.008, 0.0025, 0.52, K.hole, 0, 0.0735, 0.34, 0));                          // its groove
+    add(box(0.044, 0.05, 0.13, K.gunmetal, 0, 0.05, 0.075, 0.006));                     // trigger box and latch
+    add(box(0.012, 0.012, 0.03, K.matte, 0, 0.082, 0.1, 0.002));                         // the latch claw
+    add(guard(0.012, 0.062, -0.002, K.matte, 0.02)); add(box(0.004, 0.022, 0.006, K.gunmetal, 0, -0.006, 0.04, 0.0015));   // guard, trigger
+    add(box(0.036, 0.04, 0.17, K.camo, 0, 0.028, 0.3, 0.012));                          // fore-end
+    for (let i = 0; i < 4; i++) add(box(0.037, 0.006, 0.01, K.rubber, 0, 0.012, 0.25 + i * 0.03, 0.002));   // finger grooves
+    add(box(0.08, 0.055, 0.05, K.matte, 0, 0.06, 0.6, 0.01));                          // riser
+    for (const s of [-1, 1]) {
+      const limb = add(box(0.32, 0.013, 0.048, K.carbon, s * 0.152, 0.062, 0.575, 0.004)); limb.rotation.y = s * 0.32;
+      const cam = add(new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.016, 18), K.gunmetal)); cam.position.set(s * 0.3, 0.062, 0.498);
+      const ax = add(new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.03, 8), K.pin)); ax.position.copy(cam.position);
+    }
+    { const st = add(new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.0055, 6, 16, Math.PI).rotateX(Math.PI / 2), K.matte)); st.position.set(0, 0.045, 0.6); }   // foot stirrup
+    const SY = 0.122;   // the scope
+    add(cyl(0.0127, 0.0127, 0.19, K.matte, 0, SY, 0.1, 16));
+    add(cyl(0.021, 0.0127, 0.05, K.matte, 0, SY, 0.22, 16)); add(cyl(0.021, 0.021, 0.025, K.matte, 0, SY, 0.255, 16));
+    add(cyl(0.0145, 0.017, 0.04, K.matte, 0, SY, -0.01, 14)); add(cyl(0.017, 0.017, 0.022, K.rubber, 0, SY, -0.04, 14));
+    { const t = add(new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.016, 12), K.matte)); t.position.set(0, SY + 0.019, 0.1); }
+    for (const z of [0.04, 0.16]) { add(cyl(0.015, 0.015, 0.012, K.gunmetal, 0, SY, z, 14)); add(box(0.014, SY - 0.075, 0.012, K.gunmetal, 0, (SY + 0.075) / 2 - 0.004, z, 0.002)); }
+    { const l = add(new THREE.Mesh(new THREE.CircleGeometry(0.019, 16), K.lens)); l.position.set(0, SY, 0.2685); const l2 = add(new THREE.Mesh(new THREE.CircleGeometry(0.0145, 14), K.lens)); l2.position.set(0, SY, -0.0515); l2.rotation.y = Math.PI; }
+    d.strA = add(strand(K)); d.strB = add(strand(K));
+    d.bowStr = { a: new THREE.Vector3(0.3, 0.062, 0.478), b: new THREE.Vector3(-0.3, 0.062, 0.478), y: 0.074, rest: 0.47, full: 0.098 };
+    d.arrowMesh = add(makeArrowMesh('bolt')); d.arrowMesh.position.set(0, 0.078, 0.098);
+    d.muzzle.set(0, 0.078, 0.56); d.eject = null; d.stock = 0.37;
+    d.grips.L = new THREE.Vector3(0, 0.01, 0.3);
+    d.quiver = 'hip';
+  } else if (id === 'bow') {
+    // a compound bow: a machined camo riser (deflexed, with cut-outs), split limbs, the cams, the cables and their guard,
+    // a three-pin sight, a whisker-biscuit rest and a front stabiliser. Held upright in the left hand, drawn with the right
+    const RX = -0.026;   // the riser sits to the right of the arrow
+    add(prof([[0.0, -0.33], [0.03, -0.25], [0.052, -0.12], [0.036, -0.05], [0.04, 0.06], [0.062, 0.12], [0.052, 0.25], [0.004, 0.33], [-0.03, 0.33], [-0.004, 0.22], [-0.004, 0.1], [-0.034, 0.055], [-0.042, 0.0], [-0.032, -0.06], [-0.004, -0.1], [-0.022, -0.25], [-0.036, -0.33]], 0.028, K.camo, 0.005,
+      [[[0.012, 0.14], [0.04, 0.13], [0.03, 0.21]], [[0.012, -0.14], [0.04, -0.13], [0.026, -0.22]]]).translateX(RX));
+    add(box(0.036, 0.1, 0.05, K.rubber, RX, -0.005, -0.012, 0.014));                    // the grip
+    for (const e of [-1, 1]) {
+      add(box(0.04, 0.04, 0.05, K.matte, RX, e * 0.31, -0.012, 0.008));                  // limb pocket
+      for (const sx of [-0.011, 0.011]) { const l = add(box(0.01, 0.2, 0.034, K.carbon, RX + sx, e * 0.387, -0.075, 0.004)); l.rotation.x = -e * 0.7; }
+      const cam = add(new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.012, 22).rotateZ(Math.PI / 2), K.gunmetal)); cam.position.set(RX, e * 0.47, -0.15);
+      const mod = add(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.014, 14).rotateZ(Math.PI / 2), K.matte)); mod.position.set(RX, e * 0.47 + e * 0.012, -0.14);
+      const ax = add(new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.03, 8).rotateZ(Math.PI / 2), K.pin)); ax.position.set(RX, e * 0.47, -0.15);
+    }
+    for (const x of [0.004, 0.012]) { const c = add(strand(K, 0.0013)); setStrand(c, new THREE.Vector3(RX + x, 0.45, -0.125), new THREE.Vector3(RX + x, -0.45, -0.125)); }   // the cables
+    add(cyl(0.004, 0.004, 0.12, K.carbon, RX + 0.005, -0.11, -0.07, 8));               // cable guard
+    // the sight: a bracket off the riser, the round guard, three glowing fibre pins
+    add(box(0.05, 0.012, 0.02, K.matte, RX + 0.025, 0.1, 0.045, 0.003));
+    { const ring = add(new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.004, 6, 20), K.matte)); ring.position.set(0, 0.1, 0.06); }
+    for (let i = 0; i < 3; i++) { const p = add(new THREE.Mesh(new THREE.SphereGeometry(0.0022, 6, 4), K.fiber[i])); p.position.set(0.006, 0.108 - i * 0.008, 0.06); add(box(0.016, 0.0015, 0.0015, K.matte, 0.014, 0.108 - i * 0.008, 0.06, 0)); }
+    { const rest = add(new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0035, 6, 14), K.rubber)); rest.position.set(0, 0.03, 0.005); }   // whisker-biscuit rest
+    add(cyl(0.009, 0.009, 0.26, K.carbon, RX, -0.07, 0.15, 10)); add(cyl(0.018, 0.018, 0.045, K.rubber, RX, -0.07, 0.29, 14));   // stabiliser + damper
+    d.strA = add(strand(K)); d.strB = add(strand(K));
+    d.bowStr = { a: new THREE.Vector3(RX, 0.47, -0.188), b: new THREE.Vector3(RX, -0.47, -0.188), y: 0.03, rest: -0.19, full: -0.71 };
+    d.arrowMesh = add(makeArrowMesh('arrow')); d.arrowMesh.position.set(0, 0.03, -0.19);
+    d.muzzle.set(0, 0.03, 0.06); d.eject = null; d.stock = 0;
+    d.grips.L = new THREE.Vector3(RX, -0.005, -0.012);
+  } else if (id === 'flaregun') {
+    // a 12-gauge flare pistol: blaze-orange moulded frame with a big gloved-hand trigger guard, a wide barrel that tips
+    // down on its hinge to load, a black hammer and latch
+    add(prof([[0.07, 0.042], [0.07, 0.028], [0.06, 0.0], [0.03, -0.014], [0.02, -0.006], [0.004, -0.074], [-0.002, -0.092], [-0.05, -0.092], [-0.048, -0.064], [-0.032, -0.006], [-0.046, 0.026], [-0.04, 0.044], [-0.012, 0.05]], 0.03, K.flareO, 0.004,
+      [[[0.024, 0.016], [0.058, 0.016], [0.054, -0.004], [0.04, -0.01], [0.024, -0.008]]]));
+    for (let i = 0; i < 6; i++) add(box(0.031, 0.003, 0.004, K.frame, 0, -0.03 - i * 0.01, -0.028 + i * 0.0015, 0.001)).rotation.x = -0.25;   // grip texture
+    add(box(0.006, 0.022, 0.007, K.frame, 0, 0.002, 0.038, 0.002)).rotation.x = -0.2;   // trigger
+    { const h = add(box(0.01, 0.022, 0.014, K.frame, 0, 0.058, -0.036, 0.003)); h.rotation.x = 0.45; }   // hammer
+    add(box(0.012, 0.008, 0.02, K.frame, 0, 0.058, 0.0, 0.002));                       // barrel latch
+    const br = add(new THREE.Group()); br.position.set(0, 0.03, 0.066); d.breakMesh = br;   // the barrel, on its hinge
+    br.add(cyl(0.017, 0.017, 0.15, K.flareO, 0, 0.025, 0.07, 18));
+    br.add(cyl(0.0195, 0.0195, 0.014, K.flareO, 0, 0.025, 0.142, 18));
+    br.add(cyl(0.0125, 0.0125, 0.004, K.hole, 0, 0.025, 0.1495, 14));
+    br.add(cyl(0.0195, 0.0195, 0.012, K.frame, 0, 0.025, -0.004, 18));                 // breech ring
+    br.add(box(0.006, 0.006, 0.01, K.frame, 0, 0.044, 0.13, 0.002));                   // front sight
+    br.add(box(0.012, 0.012, 0.022, K.gunmetal, 0, 0.0, 0.0, 0.003));                  // hinge knuckle
+    d.muzzle.set(0, 0.055, 0.218); d.eject = null; d.stock = 0;
+    d.grips.L = new THREE.Vector3(0.022, -0.022, -0.005);
+  } else if (id === 'firecracker') {
+    // a brick of red paper firecrackers bound with a gold band, the green fuse twisted out of the top (centre at y = 0)
+    for (const [x, z] of [[0, 0], [0.019, 0], [-0.019, 0], [0.0095, 0.016], [-0.0095, 0.016], [0.0095, -0.016], [-0.0095, -0.016]]) { const t = add(new THREE.Mesh(new THREE.CylinderGeometry(0.0092, 0.0092, 0.078, 10), K.paperR)); t.position.set(x, 0, z); }
+    { const b = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.026, 16), K.paperG)); b.position.y = -0.004; }
+    for (const y of [0.039, -0.039]) { const cp = add(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.002, 14), K.paperR)); cp.position.y = y; }
+    const cv = new THREE.CatmullRomCurve3([[0, 0.035, 0], [0.002, 0.055, 0.003], [0.012, 0.07, 0.006], [0.024, 0.074, 0.002]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    add(new THREE.Mesh(new THREE.TubeGeometry(cv, 10, 0.0022, 5, false), K.fuseM));
+    d.fuse = new THREE.Object3D(); d.fuse.position.set(0.024, 0.074, 0.002); g.add(d.fuse);
+    d.ring = new THREE.Object3D(); d.spoon = new THREE.Object3D(); g.add(d.ring, d.spoon);
+  }
 }
 
 // ---------------------------------------------------------------- models
@@ -265,8 +443,10 @@ function buildModel(id) {
     const ring = add(new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0022, 6, 14), K.pin)); ring.position.set(-0.02, 0.05, 0); ring.rotation.y = Math.PI / 2;
     d.ring = ring; d.spoon = spoon;
   }
+  else if (id === 'crossbow' || id === 'bow' || id === 'flaregun' || id === 'firecracker') buildArsenal(id, K, g, d, add);   // [content]
   if (d.slideMesh) weld(d.slideMesh, []);
-  if (id !== 'bottle' && id !== 'molotov') weld(g, [d.magMesh, d.pumpMesh, d.boltMesh, d.slideMesh, d.rocketMesh, d.ring, d.spoon].filter(Boolean));   // [realism] fewer draw calls
+  if (d.breakMesh) weld(d.breakMesh, []);   // [content]
+  if (id !== 'bottle' && id !== 'molotov') weld(g, [d.magMesh, d.pumpMesh, d.boltMesh, d.slideMesh, d.rocketMesh, d.ring, d.spoon, d.arrowMesh, d.strA, d.strB, d.breakMesh, d.fuse].filter(Boolean));   // [realism] fewer draw calls
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   return { g, d };
 }
@@ -279,6 +459,7 @@ export function makeWeaponMesh(id) {
   // re-find the moving parts in the clone (same child order)
   const find = m => m ? g.children[src.g.children.indexOf(m)] : null;
   d.magMesh = find(src.d.magMesh); d.pumpMesh = find(src.d.pumpMesh); d.boltMesh = find(src.d.boltMesh); d.rocketMesh = find(src.d.rocketMesh); d.ring = find(src.d.ring); d.spoon = find(src.d.spoon); d.rag = find(src.d.rag); d.slideMesh = find(src.d.slideMesh); d.fuel = find(src.d.fuel);
+  d.arrowMesh = find(src.d.arrowMesh); d.strA = find(src.d.strA); d.strB = find(src.d.strB); d.breakMesh = find(src.d.breakMesh); d.fuse = find(src.d.fuse);   // [content]
   d.pumpParts = g.children.filter(c => c.userData.pump);
   if (d.magMesh) d.magHome = d.magMesh.position.clone();
   g.userData = d;
@@ -318,9 +499,9 @@ export class Arms {
     this.recoil = 0; this.recoilV = 0; this.kickYaw = 0;
     this.cool = 0; this.reloadT = -1; this.reloadDur = 0; this.cycleT = -1; this.switchT = 0;
     this.throwT = -1; this.cookT = 0; this.trigger = false; this.prevTrigger = false; this.burst = 0;
-    this.events = opts.onEvent || (() => {});
+    { const ev0 = opts.onEvent || (() => {}); this.events = (t, d) => { if (C.ars && C.ars.sfx(t, this, d)) return; ev0(t, d); }; }   // [content] the bow's and crossbow's own sounds
     this.throwId = 'bottle'; this.throwMeshes = {};
-    for (const t of ['bottle', 'molotov']) { const m = makeWeaponMesh(t); m.visible = false; scene.add(m); this.throwMeshes[t] = m; }
+    for (const t of ['bottle', 'molotov', 'firecracker']) { const m = makeWeaponMesh(t); m.visible = false; scene.add(m); this.throwMeshes[t] = m; }
     const rag = this.throwMeshes.molotov.userData.rag; if (rag) { rag.material = rag.material.clone(); rag.traverse(o => { if (o.isMesh) o.material = rag.material; }); this.ragCol = rag.material.color.clone(); }
     this.drops = [];   // spent magazines falling out of the gun
     this.grenadeMesh = this.throwMeshes.bottle;
@@ -371,11 +552,12 @@ export class Arms {
     this.sol.playUp('OverhandThrow', { rate: 1.15, fade: 0.1 });
     // a bottle is just thrown; a Molotov's rag is lit first (a lighter's strike, then the rag catches)
     if (id === 'molotov') { this.events('light', {}); const rag = this.grenadeMesh.userData.rag; if (rag && this.ragCol) rag.material.color.copy(this.ragCol); }
+    if (id === 'firecracker') this.events('light', {});   // [content] a lighter to the fuse
     return true;
   }
   update(dt, st) {
     // st: { trigger, aim, sprint }
-    this.cool -= dt; this.switchT -= dt;
+    this.cool -= dt; this.switchT -= dt; this._dt = dt;   // [content]
     this.aimW = damp(this.aimW, st.aim ? 1 : 0, 12, dt);
     this.sprintW = damp(this.sprintW, st.sprint ? 1 : 0, 6, dt);
     { const Wc = this.W, heavy = Wc && (Wc.id === 'shotgun' || Wc.bolt);   // heavy guns rise further and settle slower
@@ -399,7 +581,8 @@ export class Arms {
       } else {
         const ev = (t, n) => { if (k >= t && !this.relEvents[n]) { this.relEvents[n] = true; this.events(n, { id: this.cur }); } };
         if (k >= 0.18 && !this.relEvents.magOut && this.relEmpty) this.dropMag();   // an empty one is dumped; a part-used one goes back in the pouch
-        ev(0.18, 'magOut'); ev(0.62, 'magIn'); if (W.id !== 'rpg' && this.relEmpty) ev(0.84, 'charge');
+        if (W.arrow || W.flare) { if (W.id === 'crossbow') ev(0.36, 'charge'); if (W.flare) { ev(0.18, 'flareOpen'); ev(0.84, 'flareShut'); } ev(0.66, 'nock'); }   // [content]
+        else { ev(0.18, 'magOut'); ev(0.62, 'magIn'); if (W.id !== 'rpg' && this.relEmpty) ev(0.84, 'charge'); }
         if (k >= 1) {
           const wasEmpty = a.mag === 0;
           const cap = W.mag + (!wasEmpty && !W.bolt && !W.shellReload && W.id !== 'rpg' ? 1 : 0);   // 15+1 with one in the chamber
@@ -430,12 +613,14 @@ export class Arms {
       if (!this.thrown && this.throwT >= rel) {
         this.thrown = true;
         const p = this.sol.B.RightHand.getWorldPosition(new THREE.Vector3());
-        this.events('throw', { pos: p, id: this.throwId });
+        if (WEAPONS[this.throwId] && WEAPONS[this.throwId].item === 'firecracker' && C.ars) C.ars.throwIt(this, this.throwId, p);   // [content] combat.js lights and throws it
+        else this.events('throw', { pos: p, id: this.throwId });
       }
       if (this.throwT > this.sol.kind.clips.OverhandThrow.duration * 0.92) this.throwT = -1;
     }
   }
   trigger2(st, W, a) {
+    if (W.draw) return this.drawTrigger(st, W, a);   // [content] the bow: hold to draw, let go to loose
     let fired = false;
     if (st.trigger && !W.throwable) {
       const fresh = !this.prevTrigger;
@@ -459,6 +644,37 @@ export class Arms {
     if (!st.trigger) this.burst = 0; else if (fired) this.burst++;
     return fired;
   }
+  // [content] the bow: holding the trigger draws the string back (W.draw seconds to full draw), letting go looses the
+  // arrow at that much power (under a third of a draw just lets it back down). A reload nocks the next arrow.
+  drawTrigger(st, W, a) {
+    let fired = false; const dt = this._dt || 0.016;
+    const can = this.canFire() && a.mag > 0;
+    if (st.trigger && can) { if (!(this.drawT > 0)) this.events('draw', {}); this.drawT = Math.min(1, (this.drawT || 0) + dt / W.draw); }
+    else if (this.drawT > 0) {
+      if (!st.trigger && can && this.drawT > 0.3) {
+        a.mag--; this.drawPower = this.drawT; this.cool = 60 / W.rpm; fired = true;
+        this.recoilV += W.recoil * 50; this.kickYaw += (Math.random() - 0.5) * 0.004; this.twang = 0;
+        this.events('fire', { id: this.cur, kick: W.recoil });
+      } else this.events('letdown', {});
+      this.drawT = 0;
+    }
+    if (!fired && a.mag <= 0 && this.cool <= 0 && this.reloadT < 0 && this.throwT < 0 && (a.res > 0 || this.infinite) && !this.sol.dead) this.startReload();
+    if (st.trigger && !this.prevTrigger && a.mag <= 0 && a.res <= 0 && !this.infinite && this.canFire()) { this.events('dry', {}); this.cool = 0.25; }
+    this.prevTrigger = st.trigger;
+    return fired;
+  }
+  // [content] where a bow / crossbow string's nock is now (gun space z), and the strands drawn to it
+  stringPose(d, W, relK) {
+    const S = d.bowStr, a = this.ammo[this.cur], loaded = a && a.mag > 0;
+    let z;
+    if (W.draw) { this.drawVis = (this.drawVis || 0) + ((this.drawT || 0) - (this.drawVis || 0)) * Math.min(1, (this._dt || 0.016) * 18); z = lerp(S.rest, S.full, smooth(0, 1, this.drawVis)); }
+    else { const k = relK >= 0 ? smooth(0.12, 0.4, relK) : loaded ? 1 : 0; z = lerp(S.rest, S.full, k); }
+    if (this.twang != null) { this.twang += this._dt || 0.016; if (this.twang < 0.35) z += Math.sin(this.twang * 90) * 0.012 * (1 - this.twang / 0.35); else this.twang = null; }   // the string hums after the shot
+    const n = sA.set(0, S.y, z);
+    setStrand(d.strA, S.a, n); setStrand(d.strB, S.b, n);
+    if (d.arrowMesh) { d.arrowMesh.visible = (loaded && !(relK >= 0 && relK < 0.62)) || relK > 0.62; d.arrowMesh.position.set(0, S.y + (W.draw ? 0 : 0.004), z); }
+    return z;
+  }
   // where the bullets come from, and which way the barrel points
   holster() { this.cur = null; this.reloadT = -1; this.cycleT = -1; for (const id in this.guns) this.guns[id].visible = false; }
   muzzle(out) { const g = this.gun; return g ? toW(g, g.userData.muzzle, out) : this.sol.B.Head.getWorldPosition(out); }
@@ -481,9 +697,12 @@ export class Arms {
         C.fx.torch(rp, 1); if (C.fx.holdLight) C.fx.holdLight(this, rp, 1.6, 4.5, 0xff8a33);
         if (this.ragCol) rag.material.color.copy(this.ragCol).lerp(CHAR, clamp((this.throwT - 0.22) * 2.5, 0, 0.85));
       }
+      const fz = this.grenadeMesh.userData.fuse;   // [content] the firecrackers' fuse fizzing in your hand
+      if (this.throwId === 'firecracker' && fz && this.throwT > 0.2 && C.fx && sol.visible && Math.random() < 0.6) { this.grenadeMesh.updateMatrixWorld(true); C.fx.sparks(fz.getWorldPosition(tmp3), 2); }
     } else this.grenadeMesh.visible = false;
     if (!g || !W || W.throwable) return;
     g.visible = sol.visible;
+    if (W.hold === 'bow') return this.poseBow(dt, st, sol, B, W, g);   // [content]
     const aimed = sol.combatW;                       // 0 relaxed ... 1 shouldered
     const sprint = this.sprintW * (1 - aimed);
     const sh = B.RightArm.getWorldPosition(pA), lsh = B.LeftArm.getWorldPosition(pB);
@@ -543,6 +762,8 @@ export class Arms {
       d.slideMesh.position.z = d.slideZ - 0.035 * Math.max(sk, lock);
     }
     if (d.rocketMesh) d.rocketMesh.visible = this.ammo[this.cur].mag > 0 || (relK > 0.62);
+    if (d.strA) this.stringPose(d, W, relK);   // [content] the crossbow's string: cocked, or forward after a shot
+    if (d.breakMesh) d.breakMesh.rotation.x = relK >= 0 ? smooth(0.06, 0.22, relK) * (1 - smooth(0.8, 0.94, relK)) * 0.8 : 0;   // [content] the flare gun tips open to load
     // ---- hands ----
     const T = this.targets || (this.targets = { R: { p: new THREE.Vector3(), f: new THREE.Vector3(), s: new THREE.Vector3(), trigger: true, blend: true }, L: { p: new THREE.Vector3(), f: new THREE.Vector3(), s: new THREE.Vector3(), blend: true } });
     // right hand on the pistol grip (or on the bolt while cycling a bolt-action)
@@ -575,6 +796,40 @@ export class Arms {
     sol.reach(1, T.R, wR * (1 - sol.upW * (throwing ? 1 : 0.6)));
     if (!this.busy[-1]) sol.reach(-1, T.L, wL * (throwing ? 0.9 : 1 - sol.upW * 0.6));
   }
+  // [content] the compound bow: upright in the left hand at arm's length (lowered at your side when relaxed), the right
+  // hand on the string — drawn back to the corner of the mouth as you hold the trigger; a reload fetches an arrow from the
+  // quiver on your hip and nocks it
+  poseBow(dt, st, sol, B, W, g) {
+    const d = g.userData, a = this.ammo[this.cur];
+    const relK = this.reloadT >= 0 ? this.reloadT / this.reloadDur : -1;
+    const drawK = smooth(0, 0.25, this.drawT || 0);
+    const aimed = Math.max(sol.combatW, drawK);
+    const lsh = B.LeftArm.getWorldPosition(pB), sh = B.RightArm.getWorldPosition(pA);
+    const recoil = this.recoil;
+    basis(sol.aimYaw + this.kickYaw, sol.aimPitch + recoil * 0.8, -0.14, qa);
+    const aPos = tmp.copy(lsh).addScaledVector(F, 0.6 - recoil * 0.3).addScaledVector(U, -0.025).addScaledVector(R, 0.07);
+    const bodyYaw = sol.yaw + sol.twist, fr = tmp2.set(Math.sin(bodyYaw), 0, Math.cos(bodyYaw)), lf = new THREE.Vector3(Math.cos(bodyYaw), 0, -Math.sin(bodyYaw));
+    basis(bodyYaw + 0.12, -1.1 + this.sprintW * 0.25, 0.25, qb);
+    const rPos = lsh.clone().addScaledVector(fr, 0.16 + this.sprintW * 0.05).addScaledVector(lf, 0.06); rPos.y -= 0.5;
+    const up = 1 - clamp(this.switchT / 0.45, 0, 1), k = aimed * smooth(0, 1, up) * (this.throwT >= 0 ? 0 : 1);
+    g.position.lerpVectors(rPos, aPos, k); g.quaternion.slerpQuaternions(qb, qa, k); g.updateMatrixWorld(true);
+    const nz = this.stringPose(d, W, relK);
+    const T = this.bowT || (this.bowT = { R: { p: new THREE.Vector3(), f: new THREE.Vector3(), s: new THREE.Vector3(), blend: true }, L: { p: new THREE.Vector3(), f: new THREE.Vector3(), s: new THREE.Vector3(), blend: true } });
+    toW(g, d.grips.L, T.L.p); dirW(g, -0.8, -0.15, 0.55, T.L.f); dirW(g, 0, 1, 0.05, T.L.s);
+    // the right hand: on the string (aimed), off to the quiver and back (reloading), free (relaxed)
+    toW(g, new THREE.Vector3(0.012, d.bowStr.y - 0.012, nz - 0.02), T.R.p); dirW(g, 0.3, -0.1, 1, T.R.f); dirW(g, 0, 1, 0, T.R.s);
+    let wR = k;
+    if (relK >= 0) {
+      const yaw = bodyYaw, quiver = B.Hips.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-Math.cos(yaw) * 0.22 - Math.sin(yaw) * 0.05, 0.12, Math.sin(yaw) * 0.22 - Math.cos(yaw) * 0.05));
+      const nock = T.R.p.clone();
+      T.R.p.copy(relK < 0.3 ? sh.clone().lerp(quiver, smooth(0, 0.3, relK)) : relK < 0.45 ? quiver : quiver.lerp(nock, smooth(0.45, 0.75, relK)));
+      if (relK > 0.3 && relK < 0.62 && d.arrowMesh) { d.arrowMesh.visible = true; const loc = g.worldToLocal(T.R.p.clone()); d.arrowMesh.position.set(loc.x, loc.y, loc.z - 0.02); }
+      wR = Math.max(wR, smooth(0, 0.15, relK) * (1 - smooth(0.9, 1, relK)));
+    }
+    if (wR > 0.01) sol.reach(1, T.R, wR * (1 - sol.upW * 0.6));
+    if (!this.busy[-1]) sol.reach(-1, T.L, 1 - sol.upW * 0.6);
+    if (sol.curlFingers) { sol.curlFingers(-1, 1, 1); if (wR > 0.3) sol.curlFingers(1, 0.75, 1); }
+  }
   reloadHand(k, L, g, W, B) {
     const d = g.userData;
     const pouch = B.Spine2.getWorldPosition(new THREE.Vector3());
@@ -587,6 +842,9 @@ export class Arms {
       const per = W.reload, t = ((this.reloadT - 0.2) % per) / per;
       const port = toW(g, d.portLocal, new THREE.Vector3());
       p = this.reloadT < 0.2 ? grip.lerp(port, this.reloadT / 0.2) : t < 0.5 ? port.clone().lerp(pouch, smooth(0, 0.5, t)) : pouch.clone().lerp(port, smooth(0.5, 1, t));
+    } else if (W.arrow && d.bowStr) {   // [content] crossbow: pull the string back to the latch, a bolt from the hip quiver, onto the rail
+      const S = d.bowStr, str = toW(g, new THREE.Vector3(0.05, S.y, lerp(S.rest, S.full, smooth(0.12, 0.4, k))), new THREE.Vector3()), rail = toW(g, new THREE.Vector3(0.02, S.y + 0.02, 0.3), new THREE.Vector3());
+      p = k < 0.12 ? grip.clone().lerp(str, smooth(0, 0.12, k)) : k < 0.4 ? str : k < 0.52 ? str.clone().lerp(pouch, smooth(0.4, 0.52, k)) : k < 0.62 ? pouch.clone() : k < 0.74 ? pouch.clone().lerp(rail, smooth(0.62, 0.74, k)) : k < 0.86 ? rail : rail.clone().lerp(grip, smooth(0.86, 1, k));
     } else if (W.id === 'rpg') {   // a rocket from the pack, into the muzzle
       const back = B.Spine2.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-Math.sin(yaw) * 0.25, 0.1, -Math.cos(yaw) * 0.25));
       const mz = toW(g, d.muzzle, new THREE.Vector3());

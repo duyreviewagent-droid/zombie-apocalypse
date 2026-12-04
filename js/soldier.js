@@ -238,6 +238,7 @@ export class Soldier {
     this.gy = null; this.gyT = y; this.pos.gy = y; this.mant = null;
     this.pivot.rotation.set(0, yaw, 0);
     this.fl = null;   // [push] (a teleport: the planted feet let go)
+    this.sB = 0; this.turnS = 0;   /* [wave3] */
   }
   // put the feet on a floor at height y right now (no fall, no smoothing)
   setGround(y) { this.gy = this.gyT = y; this.pos.gy = y; this.jump.y = 0; this.jump.fall = false; if (this.jump.st === 'air') this.jump.st = 'ground'; }
@@ -374,11 +375,18 @@ export class Soldier {
         else if (cmd.face != null) legT = cmd.face;
       }
     }
-    let turn = 0;
-    if (legT != null) { const maxRate = this.speed < 0.3 ? 5 : lerp(7, 4, smooth(0, k.vr, this.speed)); turn = clamp(wrapPi(legT - this.yaw) * 8, -maxRate, maxRate); }
-    if (airborne) turn *= 0.2;
-    this.turnRate = damp(this.turnRate, turn, 12, dt);
-    this.yaw = wrapPi(this.yaw + this.turnRate * dt);
+    /* [wave3] body turn: a near-critically damped follow (gain 6, rate lag 16: no swinging past the heading and back,
+       which read as a twitch on every ~0.6 rad change of direction), integrated in <=1/60 s slices so a long frame on a
+       phone (dt up to 0.1 s) turns along the same smooth curve instead of one big lurch */
+    const maxRate = legT == null ? 0 : this.speed < 0.3 ? 5 : lerp(7, 4, smooth(0, k.vr, this.speed));
+    const nT = Math.min(6, Math.ceil(dt * 60 - 1e-6)) || 1, hT = dt / nT, yaw0 = this.yaw;
+    for (let q = 0; q < nT; q++) {
+      let turn = legT != null ? clamp(wrapPi(legT - this.yaw) * 6, -maxRate, maxRate) : 0;
+      if (airborne) turn *= 0.2;
+      this.turnRate = damp(this.turnRate, turn, 16, hT);
+      this.yaw = wrapPi(this.yaw + this.turnRate * hT);
+    }
+    { const dY = wrapPi(this.yaw - yaw0); if (Math.abs(dY) > 0.25) this.yaw = wrapPi(yaw0 + Math.sign(dY) * 0.25); }   /* (a hitch frame swings the body at most 0.25 rad; the rest follows next frame) */
     if (this.dead || this.act) this.turnRate = 0;
     // dying: the body turns (gently, over the fall) to land the way combat.js picked — clear of walls and furniture
     if (this.dead && this.fallYaw != null) {   // [extra] only while it's still going over: a body already on the floor never sweeps round across it
@@ -394,15 +402,22 @@ export class Soldier {
     this.pitchLean = damp(this.pitchLean, (clamp(airborne ? 0 : fwdAcc * 0.012, -0.04, 0.06) + running * 0.04 * (1 - this.combatW)) * (1 - J.w), 8, dt);
 
     // ---- locomotion blend: idle -> walk -> run (or crouch idle -> crouch walk) on one stride phase ----
-    const s = Math.max(this.speed / gk, airborne || locked ? 0 : Math.min(Math.abs(this.turnRate) * 0.12, 0.35)), vw = k.vw, vr = k.vr;
+    this.turnS = damp(this.turnS || 0, airborne || locked ? 0 : Math.min(Math.abs(this.turnRate) * 0.12, 0.35), 7, dt);   /* [wave3] stepping round on the spot eases in/out (it snapped the knees from idle to walk in 2 frames) */
+    const s = Math.max(this.speed / gk, this.turnS), vw = k.vw, vr = k.vr;
     const Lw = vw * k.info.walk.duration, Lr = vr * k.info.run.duration, Lc = k.vc * k.info.crouch.duration;
     let wi, ww, wr, cyc;
-    if (s <= vw) { const a = smooth(0, vw * 0.6, s); wi = 1 - a; ww = a; wr = 0; cyc = Lw; }
+    /* [wave3] pulling up: the stride gives way to the standing pose over ~0.25 s, not in the last 4 frames (the feet were
+       dragged 12-15 cm a frame into the idle stance) */
+    const sB = this.sB = s >= (this.sB ?? 0) || dt > 0.5 ? s : damp(Math.min(this.sB, vw * 0.6), s, 9, dt);
+    if (s <= vw) { const a = smooth(0, vw * 0.6, sB); wi = 1 - a; ww = a; wr = 0; cyc = Lw; }
     else { const b = clamp((s - vw) / (vr - vw), 0, 1); wi = 0; ww = 1 - b; wr = b; cyc = lerp(Lw, Lr, b); }
-    const ca = smooth(0, k.vc * 0.6, s);
+    const ca = smooth(0, k.vc * 0.6, sB);
     cyc = lerp(cyc, Lc, this.crouchW);
     const rate = airborne ? 0 : (wi < 0.98 || ca > 0.02 ? Math.max(s, 0.4 * smooth(0, 0.4, s)) : s) / cyc * this.dir;
     this.prevPhase = this.phase;
+    /* [wave3] standing dead still, the stride waits at a passing point (one foot under the body, the other beside it — the
+       closest the walk comes to standing), so the first step out of idle lifts a foot instead of sliding both across the floor */
+    if (sB < 1e-3 && !k.zombie && !airborne) { const pk = 0.27; this.phase = Math.abs(wrapPi((this.phase - pk) * 2 * Math.PI)) < Math.PI / 2 ? pk : (pk + 0.5) % 1; }
     this.phase = ((this.phase + rate * dt) % 1 + 1) % 1;
     const A = this.A;
     A.walk.time = ((this.phase + k.offW) % 1) * k.info.walk.duration;
@@ -444,7 +459,7 @@ export class Soldier {
     const cam = C.camera; if (!lodSet) setLod();
     // (phones and tablets: 'far' starts sooner, and far / off-screen ones are posed even less often)
     this.camD2 = cam ? (this.pivot.position.x - cam.position.x) ** 2 + (this.pivot.position.z - cam.position.z) ** 2 : 0;   // [fix100]
-    const far = this.animLod && !this.fly && cam && this.camD2 > LOD_FAR2;
+    const far = this._far = !!(this.animLod && !this.fly && cam && this.camD2 > LOD_FAR2 * (this._far ? 0.81 : 1));   /* [wave3] 10% of slack each way: one walking along the line didn't flick between smooth/stepped (and its shadow on/off) */
     // off-screen ones still move (and their shadows), just every 6th frame
     const off = this.animLod && !this.fly && !this.noLod && cam && !inView(this.pivot.position);
     this.lodN = off ? (this.lodN + 1) % LOD_OFF : far ? (this.lodN + 1) % LOD_FARN : 0;
@@ -756,8 +771,22 @@ export class Soldier {
     const L = this.fl ||= { ok: false, f: [0, 1].map(() => ({ a: new THREE.Vector3(), t: new THREE.Vector3(), ox: 0, oz: 0, w: 0 })) };
     const sc = this.root.scale.y, ra = R ? R.a * sc : 0, rt = R ? R.t * sc : 0, I = this.ik;
     const gain = on ? (1 - actTotal) * (1 - J.w * 0.5) : 0;
+    /* [wave3] stood still with a foot left out of place by the stop (held there by the planting), it takes a small step back
+       under the body after a moment — lifted and set down over ~0.4 s, one foot then the other — instead of standing in a
+       stretched stance until the next walk (or sliding back in) */
+    const still = on && this.speed < 0.05 && (this.turnS || 0) < 0.02 && actTotal < 0.05 && J.w < 0.05;
+    L.stillT = still ? (L.stillT || 0) + dt : 0;
     for (let k = 0; k < 2; k++) {
-      const F = L.f[k], P = k ? 'Right' : 'Left';
+      const F = L.f[k], P = k ? 'Right' : 'Left', O = L.f[1 - k];
+      if (!still) { F.st = null; F.stE = -1; }
+      if (F.st == null && still && near && L.stillT > 0.3 && O.st == null && (O.stE ?? -1) < L.stillT - 0.12 && Math.hypot(F.ox, F.oz) > 0.045 * sc) { F.st = 0; F.sx = F.ox; F.sz = F.oz; }
+      let lift = 0;
+      if (F.st != null) {
+        F.st += dt; const u = Math.min(1, F.st / 0.4), e = 1 - smooth(0, 1, u);
+        F.ox = F.sx * e; F.oz = F.sz * e; lift = 0.045 * sc * Math.sin(Math.PI * Math.min(1, u * 1.1));
+        if (u >= 1) { F.st = null; F.stE = L.stillT; }
+        F.lf = lift;
+      } else if (F.lf) { lift = F.lf *= Math.exp(-12 * dt); if (lift < 1e-3) F.lf = 0; }   /* [wave3] a step cut short (walking off mid-step) sets the foot down over ~0.1 s; it used to drop 3-4 cm in one frame and kick the knee ~8 cm */
       if (near) {
         const ft = B[P + 'Foot'], toe = B[P + 'ToeBase'];
         ft.getWorldPosition(pa); toe.getWorldPosition(pb);
@@ -766,20 +795,38 @@ export class Soldier {
         const ca0 = 1 - smooth(0.018, 0.045, ha), ct0 = 1 - smooth(0.018, 0.045, ht);
         const ca = Math.min(ca0, F.ca ?? 0), ct = Math.min(ct0, F.ct ?? 0), c = Math.max(ca, ct) * gain;   // down this frame AND the last (a foot still coming down isn't skating)
         F.ca = ca0; F.ct = ct0;
-        if (on && L.ok && c > 0.01) {
+        if (on && L.ok && c > 0.01 && F.st == null) {
           // how far the weight-bearing point moved since last frame (heel and ball weighted by how firmly each is down)
           const sx = ((pa.x - F.a.x) * ca + (pb.x - F.t.x) * ct) / (ca + ct), sz = ((pa.z - F.a.z) * ca + (pb.z - F.t.z) * ct) / (ca + ct);
           if (sx * sx + sz * sz < 0.09) { F.ox -= sx * c; F.oz -= sz * c; }
         }
         const rel = on ? 1 - Math.max(ca0, ct0) * gain : 0;   // lifting: let the correction go (fully gone by mid-swing)
-        if (rel > 0.01) { const e = Math.exp(-14 * rel * dt); F.ox *= e; F.oz *= e; }
-        const m = Math.hypot(F.ox, F.oz), mx = 0.16 * sc; if (m > mx) { F.ox *= mx / m; F.oz *= mx / m; }
+        if (rel > 0.01 && F.st == null) { const e = Math.exp(-14 * rel * dt); F.ox *= e; F.oz *= e; }
+        const m = Math.hypot(F.ox, F.oz), mx = 0.22 * sc; if (m > mx) { F.ox *= mx / m; F.oz *= mx / m; }   /* [wave3] (the hard stop is further out: what shows is eased past 8 cm, below) */
         F.a.copy(pa); F.t.copy(pb);
         // toes / heel never sink into the floor
-        F.up = Math.max(0, -ht - 0.004, -ha - 0.004) * (1 - actTotal);
+        F.up = Math.max(lift, Math.max(0, -ht - 0.004, -ha - 0.004) * (1 - actTotal));
       } else F.up = 0;
-      if (Math.abs(F.ox) > 0.002 || Math.abs(F.oz) > 0.002 || F.up > 0.002) this.legIK(P, F.up, F.ox, F.oz);
     }
+    /* [wave3] what the feet are actually moved by: eased past 8 cm toward a 0.15 m limit (a foot held back too far used to hit a hard
+       stop and lurch); and never so far inward that it crosses the other one (a strafe or a sharp turn slid the planted
+       foot across the body and the legs scissored) */
+    const lx = Math.cos(this.yaw), lz = -Math.sin(this.yaw), k0 = 0.08 * sc, kS = 0.07 * sc;
+    for (const F of L.f) { const m = Math.hypot(F.ox, F.oz), e = m > k0 ? (k0 + kS * Math.tanh((m - k0) / kS)) / m : 1; F.dx = F.ox * e; F.dz = F.oz * e; }
+    if (near) {
+      const FL = L.f[0], FR = L.f[1], gap = 0.1 * sc;
+      const sep = (FL.a.x + FL.dx - FR.a.x - FR.dx) * lx + (FL.a.z + FL.dz - FR.a.z - FR.dz) * lz;
+      if (sep < gap) {
+        const inL = Math.max(0, -(FL.dx * lx + FL.dz * lz)), inR = Math.max(0, FR.dx * lx + FR.dz * lz), tot = inL + inR;
+        if (tot > 1e-5) {
+          const f = Math.min(1, (gap - sep) / tot);
+          FL.dx += lx * inL * f; FL.dz += lz * inL * f; FR.dx -= lx * inR * f; FR.dz -= lz * inR * f;
+          // the held-back amount that would cross is given up for good (the foot slides out, it doesn't spring back in)
+          for (const F of L.f) { const m = Math.hypot(F.dx, F.dz), u = m > k0 ? (k0 + kS * Math.atanh(Math.min(0.999, (m - k0) / kS))) / m : 1; F.ox = F.dx * u; F.oz = F.dz * u; }
+        }
+      }
+    }
+    for (let k = 0; k < 2; k++) { const F = L.f[k]; if (Math.abs(F.dx) > 0.002 || Math.abs(F.dz) > 0.002 || F.up > 0.002) this.legIK(k ? 'Right' : 'Left', F.up, F.dx, F.dz); }
     L.ok = !!on;
   }
   // [fix100] two-bone leg IK: lift this foot by r metres (world up), knee keeps its own bend direction, foot stays level
@@ -793,9 +840,20 @@ export class Soldier {
     const l1 = pa.distanceTo(pb), l2 = pb.distanceTo(pc);
     const tgt = pf.copy(pc); tgt.y += Math.max(0, r); tgt.x += dx; tgt.z += dz;   // [push]
     const dn = pd.copy(tgt).sub(pa); let dist = dn.length(); if (dist < 1e-4) return;
-    dn.divideScalar(dist); dist = clamp(dist, Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.999);
+    dn.divideScalar(dist);
+    /* [wave3] soft reach: past 97% of the leg's length the foot only creeps further out, so the knee eases straight instead of
+       locking with a snap (and the foot falls a touch short of the target rather than the leg popping) */
+    const lmax = l1 + l2, lhi = lmax * 0.998, ls = Math.min(lhi, Math.max(lmax * 0.97, pa.distanceTo(pc)));   /* (from the clip's own reach: a leg the clip already holds straight isn't pulled short) */
+    if (dist > ls) dist = lhi - ls > 1e-5 ? ls + (lhi - ls) * (1 - Math.exp(-(dist - ls) / (lhi - ls))) : ls;
+    dist = Math.max(dist, Math.abs(l1 - l2) + 0.01);
+    if (dist < pa.distanceTo(tgt) - 1e-4) tgt.copy(pa).addScaledVector(dn, dist);
     const cosA = clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
-    const pole = pe.copy(pb).sub(pa); pole.addScaledVector(dn, -pole.dot(dn));
+    /* [wave3] which way the knee bends: from the shin's own hinge (its local -X on every body here), not from the captured
+       knee's offset off the hip-foot line: on a nearly straight leg that offset is a few mm of noise and flips side, and the
+       knee jumped by a hand's width in one frame */
+    lo.getWorldQuaternion(qF2); vIK.set(-1, 0, 0).applyQuaternion(qF2);
+    const pole = pe.crossVectors(dn, vIK);
+    if (pole.lengthSq() < 1e-4) { pole.copy(pb).sub(pa); pole.addScaledVector(dn, -pole.dot(dn)); }
     if (pole.lengthSq() < 1e-6) pole.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); pole.normalize();
     const knee = pg.copy(pa).addScaledVector(dn, l1 * cosA).addScaledVector(pole, l1 * sinA);
     aimBone(up, lo, vIK.copy(knee).sub(pa));

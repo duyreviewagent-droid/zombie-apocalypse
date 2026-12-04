@@ -124,13 +124,14 @@ function uiTick(force) {
   const mm = Math.floor(R.t / 60), ss = String(Math.floor(R.t % 60)).padStart(2, '0'), tm = `down ${mm}:${ss}`;
   if (R.npc) return text('SOMEONE\'S COMING!', `${R.npc.name} is coming to help you up`, tm, true);
   const mp = X.mp(), up = X.friendsUp();
-  if (mp && up) return text('YOU\'RE DOWN', `A friend can help you up — they hold E next to you for ${X.holdT ? X.holdT() : 5} s`, tm);
+  if (mp && up) return text('YOU\'RE DOWN', `A friend can help you up — they hold E (or USE) next to you for ${X.holdT ? X.holdT() : 5} s`, tm);
   if (mp && !up) return text('YOU\'RE DOWN', 'Everyone is down! Only a townsperson nearby can help now — if nobody comes, it\'s game over', tm);
   text('YOU\'RE DOWN', R.t < T1 ? 'Stay still… maybe somebody nearby will find you' : 'Hoping somebody nearby comes…', tm);
 }
 function giveUp() {
   if (!R.down) return;
   cancel();
+  if (X.mp() && X.gaveUp) try { X.gaveUp(); } catch { }   /* [wave3] online: the others stop trying to help you up */
   X.endRun('died');
   if (!X.mp()) setTimeout(() => { const b = document.getElementById('rCkpt'); if (b) b.click(); }, 60);   // back to the last checkpoint (if there is one)
 }

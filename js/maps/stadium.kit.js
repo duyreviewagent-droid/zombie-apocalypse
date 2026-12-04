@@ -260,6 +260,23 @@ export function geos() {
   G.lens = new THREE.PlaneGeometry(0.8, 0.6);
   G.goalPost = new THREE.CylinderGeometry(0.06, 0.06, 1, 12);
   G.flag = new THREE.PlaneGeometry(0.45, 0.32).translate(0.225, 0, 0);
+  /* [wave3] flags that hang like cloth (they read as flat red slabs from across the plaza): the hoist on the left
+     edge (x = 0, uv.x = 0), a soft ripple baked in that grows toward the fly end, which droops a little; the
+     material (flagMaterials) moves it in the wind. flagCloth: 1.8 × 1.2 m, centred on y. feather: a 0.66 × 2.3 m
+     feather / teardrop banner, base at y = 0, rounded top, bellied out */
+  {
+    const cloth = (geo, w, amp, fn) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), u = x / w; const v = fn ? fn(x, y, u) : [x, y]; p.setXYZ(i, v[0], v[1], (Math.sin(u * 7.5 + y * 0.8) * 0.7 + Math.sin(u * 15 + 0.7) * 0.25) * amp * (0.25 + u)); } geo.computeVertexNormals(); return geo; };
+    G.flagCloth = cloth(new THREE.PlaneGeometry(1.8, 1.2, 12, 3).translate(0.9, 0, 0), 1.8, 0.06, (x, y, u) => [x, y - u * u * 0.08]);
+    /* [wave3] a replica shirt on a hanger, flat-on (shape in metres: uvs = the outline, merchMaterials maps them) */
+    { const S2 = new THREE.Shape(); S2.moveTo(-0.07, 0); S2.quadraticCurveTo(0, -0.06, 0.07, 0); S2.lineTo(0.17, -0.03); S2.lineTo(0.3, -0.13); S2.lineTo(0.24, -0.26); S2.lineTo(0.17, -0.21);
+      S2.lineTo(0.18, -0.72); S2.quadraticCurveTo(0, -0.75, -0.18, -0.72); S2.lineTo(-0.17, -0.21); S2.lineTo(-0.24, -0.26); S2.lineTo(-0.3, -0.13); S2.lineTo(-0.17, -0.03); S2.closePath();
+      G.shirt = new THREE.ExtrudeGeometry(S2, { depth: 0.012, bevelEnabled: false, curveSegments: 3 }).translate(0, 0, -0.006).rotateY(Math.PI / 2);
+      G.hanger = merge([new THREE.TorusGeometry(0.035, 0.005, 3, 8, Math.PI * 1.4).rotateY(Math.PI / 2).translate(0, 0.045, 0), new THREE.BoxGeometry(0.012, 0.012, 0.38).rotateX(0).translate(0, 0.0, 0)]); }
+    G.feather = cloth(new THREE.PlaneGeometry(0.66, 2.3, 4, 10).translate(0.33, 1.15, 0), 0.66, 0.035, (x, y, u) => {
+      const t = y / 2.3, top = t > 0.7 ? Math.sqrt(Math.max(0, 1 - ((t - 0.7) / 0.3) ** 2)) : 1, foot = t < 0.18 ? 0.55 + 0.45 * t / 0.18 : 1, k = Math.max(0.1, top * foot);
+      return [x * k, y - (1 - top) * 0.03 * u];
+    });
+  }
   G.ball = new THREE.IcosahedronGeometry(0.11, 2);
   G.turnstile = merge([
     new RoundedBoxGeometry(0.5, 1.0, 0.7, 2, 0.04).translate(0, 0.5, 0),
@@ -287,6 +304,89 @@ export function geos() {
   G.barrel = new THREE.CylinderGeometry(0.3, 0.3, 0.9, 16).translate(0, 0.45, 0);
   G.camera = merge([new THREE.BoxGeometry(0.3, 0.32, 0.6).translate(0, 1.55, 0), new THREE.CylinderGeometry(0.08, 0.1, 0.3, 10).rotateX(Math.PI / 2).translate(0, 1.55, 0.42), new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6).translate(0, 0.7, 0)]);
   return G;
+}
+
+// [wave3] the club flags: printed polyester, matt, both sides, moving in the wind. One small vertex wave on the GPU
+// (along the cloth's own normal, growing from the hoist (uv.x = 0) to the fly; the phase rolls along the flag and
+// differs flag to flag by where it stands), so they all stay in one merged draw each. uni.fT: seconds (stadium.js).
+let FLAGS = null;
+export function flagMaterials() {
+  if (FLAGS) return FLAGS;
+  const uni = { fT: { value: 0 } };
+  const weave = (g, w, h) => { const r = rng(5); for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + r() * 0.04})`; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1); } };
+  const crest = (g, x, y, rad, ring, fill, fg) => {
+    g.fillStyle = ring; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); g.fillStyle = fill; g.beginPath(); g.arc(x, y, rad * 0.84, 0, 7); g.fill();
+    // an anchor: the shank, the stock, the curved arms and the ring
+    g.strokeStyle = fg; g.lineCap = 'round'; g.lineWidth = rad * 0.11;
+    g.beginPath(); g.moveTo(x, y - rad * 0.5); g.lineTo(x, y + rad * 0.52); g.stroke();
+    g.beginPath(); g.moveTo(x - rad * 0.28, y - rad * 0.3); g.lineTo(x + rad * 0.28, y - rad * 0.3); g.stroke();
+    g.beginPath(); g.arc(x, y + rad * 0.12, rad * 0.42, 0.25, Math.PI - 0.25); g.stroke();
+    g.lineWidth = rad * 0.07; g.beginPath(); g.arc(x, y - rad * 0.6, rad * 0.1, 0, 7); g.stroke();
+  };
+  /* [wave3] mir: the back face's copy, the lettering drawn mirror-wise so it reads the right way round from behind (was "YTIC ROBRAH") */
+  const tex = (w, h, fn, mir = false) => { const t = canvasTex(w, h, (g, W2, H2) => { fn(g, W2, H2, mir); weave(g, W2, H2); }, { repeat: false }); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+  // the home flag: claret, a sky-blue band at the hoist with the white sleeve, the anchor crest, the name under it
+  const homeFn = (g, w, h, mir) => {
+    g.fillStyle = HOME.col; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#efece4'; g.fillRect(0, 0, 14, h); g.fillStyle = HOME.col2; g.fillRect(14, 0, 64, h); g.fillStyle = '#efece4'; g.fillRect(78, 0, 5, h);
+    crest(g, 228, 108, 66, '#efece4', HOME.col2, HOME.col);
+    g.fillStyle = '#efece4'; g.font = 'bold 30px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.translate(230, 214); if (mir) g.scale(-1, 1); g.fillText('HARBOR CITY FC', 0, 0); g.restore();
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(w - 4, 0, 4, h);   // the hemmed fly edge
+  };
+  const home = tex(384, 256, homeFn), homeB = tex(384, 256, homeFn, true);
+  // the away / second flag: sky blue, claret stripes top and bottom, the crest in claret
+  const away = tex(384, 256, (g, w, h) => {
+    g.fillStyle = HOME.col2; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#efece4'; g.fillRect(0, 0, 14, h);
+    g.fillStyle = HOME.col; g.fillRect(14, 0, w, 34); g.fillRect(14, h - 34, w, 34); g.fillStyle = '#efece4'; g.fillRect(14, 34, w, 5); g.fillRect(14, h - 39, w, 5);
+    crest(g, 200, 128, 62, HOME.col, '#efece4', HOME.col);
+    g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(w - 4, 0, 4, h);
+  });
+  // the feather banners: the name running up the sail, a stripe down the pole sleeve
+  const feather = (bg, fg, band, mir) => tex(128, 448, (g, w, h, mir) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = band; g.fillRect(0, 0, 18, h);
+    crest(g, 72, 60, 30, fg, bg, fg);
+    g.save(); g.translate(76, 270); if (mir) g.scale(-1, 1); g.rotate(-Math.PI / 2); g.fillStyle = fg; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('HARBOR CITY', 0, 0); g.restore();
+  }, mir);
+  const mk = (map, amp, rate, back = map) => {
+    const m = new THREE.MeshStandardMaterial({ map, roughness: 0.82, metalness: 0, side: THREE.DoubleSide });
+    m.onBeforeCompile = sh => {
+      sh.uniforms.fT = uni.fT; sh.uniforms.fAmp = { value: amp }; sh.uniforms.fRate = { value: rate }; sh.uniforms.fBack = { value: back };
+      /* [wave3] the back face samples its own copy (lettering mirrored, so it reads from behind) */
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D fBack;').replace('#include <map_fragment>', 'diffuseColor *= gl_FrontFacing ? texture2D( map, vMapUv ) : texture2D( fBack, vMapUv );');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float fT, fAmp, fRate;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float fu = clamp(uv.x, 0.0, 1.0), fp = fT * fRate - fu * 6.5 + (position.x * 0.37 + position.z * 0.23);
+          transformed += objectNormal * (sin(fp) * 0.75 + sin(fp * 1.9 + 1.3) * 0.3) * fAmp * fu; }`);
+    };
+    m.customProgramCacheKey = () => 'sdFlag2';
+    return m;
+  };
+  FLAGS = { uni, home: mk(home, 0.08, 3.2, homeB), away: mk(away, 0.08, 3.0), corner: mk(home, 0.025, 4.2, homeB), featherH: mk(feather(HOME.col, '#efece4', HOME.col2), 0.04, 2.6, feather(HOME.col, '#efece4', HOME.col2, true)), featherB: mk(feather(HOME.col2, HOME.col, '#efece4'), 0.04, 2.8, feather(HOME.col2, HOME.col, '#efece4', true)) };   /* [wave3] back copies */
+  return FLAGS;
+}
+
+// [wave3] the club shop's stock: replica shirts (home claret, away sky blue: collar, cuffs, the sponsor, a number on
+// the back) and bar scarves folded on the trestle — they were plain seat-plastic slabs
+let MERCH = null;
+export function merchMaterials() {
+  if (MERCH) return MERCH;
+  const shirt = (body, trim, txt, num) => { const t = canvasTex(256, 320, (g, w, h) => {
+    g.fillStyle = body; g.fillRect(0, 0, w, h);
+    const r = rng(9); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + r() * 0.04})`; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1); }
+    g.fillStyle = trim; g.beginPath(); g.moveTo(w * 0.38, 0); g.lineTo(w * 0.5, h * 0.1); g.lineTo(w * 0.62, 0); g.lineTo(w * 0.56, 0); g.lineTo(w * 0.5, h * 0.06); g.lineTo(w * 0.44, 0); g.fill();   // the V collar
+    g.fillRect(0, h * 0.27, w * 0.12, 8); g.fillRect(w * 0.88, h * 0.27, w * 0.12, 8);   // cuffs
+    g.fillStyle = trim; g.font = 'bold 26px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w * 0.5, h * 0.42);
+    g.font = 'bold 64px Arial, sans-serif'; g.globalAlpha = 0.18; g.fillText(num, w * 0.5, h * 0.68); g.globalAlpha = 1;
+    // folds: soft vertical shading where it hangs
+    for (const fx of [0.3, 0.52, 0.7]) { const gr = g.createLinearGradient(w * (fx - 0.06), 0, w * (fx + 0.06), 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(w * (fx - 0.06), h * 0.3, w * 0.12, h * 0.7); }
+  }); t.repeat.set(1 / 0.6, 1 / 0.75); t.offset.set(0.5, 1); return new THREE.MeshStandardMaterial({ map: t, roughness: 0.75 }); };
+  const scarf = new THREE.MeshStandardMaterial({ roughness: 0.95, map: canvasTex(128, 128, (g, w, h) => {
+    const r = rng(10); for (let y = 0; y < h; y += 16) { g.fillStyle = (y / 16) % 2 ? HOME.col2 : HOME.col; g.fillRect(0, y, w, 16); }
+    g.fillStyle = '#efece4'; g.fillRect(0, 60, w, 8);
+    for (let i = 0; i < 2200; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.05 + r() * 0.06})`; g.fillRect(r() * w, r() * h, 1, 1 + r() * 2); }   // the knit
+  }) });
+  MERCH = { home: shirt(HOME.col, HOME.col2, 'HARBOR ALES', '9'), away: shirt(HOME.col2, HOME.col, 'HARBOR ALES', '10'), scarf };
+  return MERCH;
 }
 
 // ---- axis-aligned building on top of the map kit ----

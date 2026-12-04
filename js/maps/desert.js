@@ -756,10 +756,12 @@ export function buildMap(K) {
       for (const s of [-1, 1]) { const [lx, lz] = P(0, s * (hl - 0.15)); xadd(G.ubox, 'beam', mat4(lx, 0, lz, yaw, 0.7, 0.08, 0.1)); }
       K.solid(x, z, 0.32, hl, yaw, 0.52, 'wood', 0, { vault: true }); K.paint(x, z, 1.2, 'mud', 0.3);
     };
-    hitch(18, -70.5, 0);
-    trough(20.6, -72.1, 0);
-    const pack = camel(18, -72.1, PI / 2, { coat: 0, pack: true, name: 'the trader\'s camel' });
-    { const fp = pack.at(-0.2, 0.15, 0.6); K.wbeam([fp.x, 0.15, fp.z], [17.6, 0.98, -70.5], 0.018, 0.018, XM.rope); }   // the hobble rope to the rail
+    /* [wave3] moved 1.7 m north: the trough and the camel's nose used to stand in the awning's front pole (x 20.75,
+       z -72.05), which blocked the Feed prompt and poked through the trough */
+    hitch(18, -68.8, 0);
+    trough(20.6, -70.4, 0);
+    const pack = camel(18, -70.4, PI / 2, { coat: 0, pack: true, name: 'the trader\'s camel' });
+    { const fp = pack.at(-0.2, 0.15, 0.6); K.wbeam([fp.x, 0.15, fp.z], [17.6, 0.98, -68.8], 0.018, 0.018, XM.rope); }   // the hobble rope to the rail
     // the clothesline: blankets and a robe drying between two poles
     { const ax = 26.6, az = -69.6, bx = 31.4, bz = -71.0; post(ax, az, 2.0, 0.1); post(bx, bz, 2.0, 0.1); K.wbeam([ax, 1.92, az], [(ax + bx) / 2, 1.8, (az + bz) / 2], 0.01, 0.01, XM.rope); K.wbeam([(ax + bx) / 2, 1.8, (az + bz) / 2], [bx, 1.92, bz], 0.01, 0.01, XM.rope);
       const yw = lineYaw(ax, az, bx, bz);
@@ -778,9 +780,62 @@ export function buildMap(K) {
     // a dead dish on the ground by the first hulk
     xadd(XG.dish, XM.dish, mat4(38.4, 0.38, -78.6, 2.2, 1.2, 1.2, 1.2, 0.9, 0.3));
     // ---- hitching posts and troughs in the village where there's room (never in a lane that's already used)
-    for (const [x, z, yaw] of [[-20.5, -3.6, 0], [27, -1.6, 0], [56, -4.2, 0], [-44, -5.0, 0]]) {
-      if (solidNear(x, z, 1.4) || solidNear(x + 2.6, z, 1.0)) continue;
-      hitch(x, z, yaw); trough(x + 2.6, z, PI / 2, 0.7);
+    W.hitches = [];   /* [wave3] where they ended up (tests); a blocked spot tries a few steps along / across the lane first */
+    for (const [x0, z0, yaw] of [[-20.5, -3.6, 0], [27, -1.6, 0], [56, -4.2, 0], [-44, -5.0, 0]]) {
+      for (const [dx, dz] of [[0, 0], [0, 1.2], [0, -1.2], [2, 0], [-2, 0], [3.5, 0], [-3.5, 0], [0, 2.2], [0, -2.2]]) {
+        const x = x0 + dx, z = z0 + dz;
+        if (solidNear(x, z, 1.4) || solidNear(x + 2.6, z, 1.0)) continue;
+        hitch(x, z, yaw); trough(x + 2.6, z, PI / 2, 0.7); W.hitches.push([x, z]); break;
+      }
+    }
+    // ---- [wave3] the village animals: stray dogs dozing in the shade or watching you, a few goats browsing (one up on
+    // a car roof, as goats do), the grove's donkey with its pack saddle grazing the alfalfa. Static bodies; the head
+    // (and the goats' / donkey's neck) and tail turn for a few rotations a frame, only when you're near. Solid.
+    const QG = X.Q, critters = W.critters = [];
+    const freeAt = (x, z, r = 0.7) => { for (let k = 0; k < 25; k++) { const a = k * 2.4, d = k ? 0.6 + k * 0.18 : 0, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (!solidNear(px, pz, r)) return [px, pz]; } return null; };
+    const critter = (kind, x0, z0, yaw, o = {}) => {
+      const at = o.exact ? [x0, z0] : freeAt(x0, z0, kind === 'donkey' ? 1.0 : 0.6); if (!at) return null;
+      const [x, z] = at, y0 = o.y ?? hY(x, z), Q = QG[kind], lie = !!o.lie, mat = XM[o.coat || kind], P = Lf(x, z, yaw);
+      const g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = yaw; K.level.add(g);
+      const mk = (geo, par) => { const me = new THREE.Mesh(geo, mat); me.castShadow = true; me.receiveShadow = true; par.add(me); return me; };
+      const body = mk(lie ? Q.lie : Q.body, g);
+      let neck = null, hp = lie ? Q.HPlie : Q.HP;
+      if (Q.neck) { neck = new THREE.Group(); neck.position.copy(Q.NB); g.add(neck); mk(Q.neck, neck); }
+      const head = new THREE.Group(); (neck || g).add(head); if (neck) head.position.set(hp.x - Q.NB.x, hp.y - Q.NB.y, hp.z - Q.NB.z); else head.position.copy(hp); mk(Q.head, head);
+      const tp = lie ? Q.TPlie : Q.TP, tail = new THREE.Group(); tail.position.copy(tp); g.add(tail); mk(lie ? Q.tailLie : Q.tail, tail);
+      const sz = { dog: [0.17, 0.42, lie ? 0.35 : 0.62], goat: [0.2, 0.46, 0.95], donkey: [0.3, 0.75, 1.45] }[kind];
+      const ks = o.s || 1; if (ks !== 1) g.scale.setScalar(ks);   /* [wave3] the kid: its collider shrinks with it */
+      K.solid(x, z, sz[0] * ks, sz[1] * ks, yaw, y0 + sz[2] * ks, 'cloth', y0, { vault: kind !== 'donkey' });
+      const W3 = (lx, ly, lz) => { const [wx, wz] = P(lx * ks, lz * ks); return { x: wx, y: y0 + ly * ks, z: wz }; };
+      const sh = { dog: lie ? [0.26, 0] : [0.5, 0], goat: [0.7, 0.05], donkey: [1.12, 0.1] }[kind];
+      const rec = { kind, x, z, y0, yaw, lie, g, body, neck, head, tail, ph: rc() * 40, pet: 0, feed: 0, look: 0, eat: 0, graze: !!o.graze, name: o.name || ('the ' + kind),
+        shoulder: W3(0, sh[0], sh[1]), muzzle: W3(0, kind === 'donkey' ? 1.15 : 0.75, kind === 'donkey' ? 0.95 : 0.52), at: W3, feedable: kind !== 'dog' && !o.high, high: !!o.high };
+      critters.push(rec); return rec;
+    };
+    // the dogs: one asleep by the trader's fire, one lying in the shade of a village hitching post, two standing about
+    critter('dog', 23.6, -69.4, -PI / 2 - 0.3, { lie: true, coat: 'dog0', name: 'the sleepy dog' });
+    critter('dog', 8.3, -67.6, 0.25, { coat: 'dog2', name: 'the stray dog' });
+    if (W.hitches[1]) critter('dog', W.hitches[1][0] - 0.4, W.hitches[1][1] + 1.3, PI * 0.9, { lie: true, coat: 'dog1', name: 'the brown dog' });
+    if (!lowP && W.hitches[2]) critter('dog', W.hitches[2][0] + 1.0, W.hitches[2][1] + 1.6, -2.4, { coat: 'dog0', name: 'the skinny dog' });
+    // the goats: browsing the scrub west of the camel pen, a kid among them; a billy stood on the roof of the old hulk
+    {
+      const herd = [[-2.4, -72.6, 0.8, 'goat0'], [-4.6, -75.2, 2.2, 'goat2'], [-1.2, -77.4, -0.6, 'goat1'], [-5.8, -71.4, 1.5, 'goat0']].slice(0, lowP ? 3 : 4);
+      herd.forEach(([x, z, yaw, coat], i) => { critter('goat', x, z, yaw, { coat, graze: true, s: i === 3 ? 0.72 : 1, name: i === 1 ? 'the brown goat' : i === 2 ? 'the black goat' : i === 3 ? 'the goat kid' : 'the white goat' }); });
+      for (const [x, z] of [[-3.4, -73.6], [-2.6, -76.4], [-5.2, -73.0]]) { const s2 = 0.9 + rc() * 0.4; inst(G.scrub, 'scrub', mat4(x, hY(x, z), z, rc() * 6, s2, s2 * 0.7, s2)); }   /* the bushes they're browsing */
+      const hx = -16, hz = -73, hyaw = 2.3, HP = Lf(hx, hz, hyaw), [gx, gz] = HP(0, -0.25);
+      critter('goat', gx, gz, hyaw + 0.6, { exact: true, y: hY(hx, hz) + 1.28, coat: 'goat1', high: true, name: 'the goat on the car' });
+    }
+    // the donkey: by the grove's pump, a striped blanket and two panniers on a wooden pack saddle, grazing alfalfa
+    {
+      const d = critter('donkey', 10.6, 71.4, -PI / 2 + 0.15, { graze: true, name: 'the donkey' });
+      if (d) {
+        const P = d.at;
+        { const c = P(0, 1.2, 0.02); xadd(new THREE.BoxGeometry(0.46, 0.03, 0.6), XM.kilim1, mat4(c.x, c.y, c.z, d.yaw)); for (const sx of [-1, 1]) { const f = P(sx * 0.24, 1.07, 0.02); xadd(new THREE.BoxGeometry(0.025, 0.28, 0.6), XM.kilim1, mat4(f.x, f.y, f.z, d.yaw, 1, 1, 1, 0, -sx * 0.22)); } }   /* the blanket, draped */
+        for (const sx of [-1, 1]) { const c = P(sx * 0.3, 0.95, 0.02); inst(G.sack, 'burlap', mat4(c.x, c.y - 0.25, c.z, d.yaw + PI / 2, 0.9, 0.85, 0.7)); }
+        for (const zz of [0.25, -0.2]) { const c = P(0, 1.27, zz); xadd(new THREE.TorusGeometry(0.14, 0.02, 5, 10, PI), M.beam, mat4(c.x, c.y - 0.1, c.z, d.yaw)); }   /* the sawbuck's arches, across the back */
+        { const c = P(0, 0, 1.25); xadd(G.hemi, XM.hay, mat4(c.x, c.y - 0.03, c.z, rc() * 6, 0.45, 0.2, 0.38)); }   /* the alfalfa he's eating */
+        { const c = P(-0.9, 0, 0.9); post(c.x, c.z, 1.1, 0.07); const m = P(0, 1.0, 0.95); K.wbeam([c.x, c.y + 1.0, c.z], [m.x, m.y - 0.25, m.z], 0.012, 0.012, XM.rope); }   /* tethered to a stake */
+      }
     }
     // ---- cactus variety and tumbleweeds on the open ground (prickly pear, barrel cactus, ocotillo)
     const open = (x, z) => { const inVillage = x > -82 && x < 62 && z > -64 && z < 38, onStrip = Math.abs(x - STRIP) < 9, onRoad = Math.abs(x - HWY) < 6, inGrove = x > -98 && x < -10 && z > 64;
@@ -793,7 +848,7 @@ export function buildMap(K) {
     for (let i = 0, n = 0; i < 140 && n < (lowP ? 26 : 48); i++) { const x = -104 + rc() * 208, z = -104 + rc() * 208; if (!open(x, z)) continue; n++; const k = rc() < 0.45 ? 0 : rc() < 0.6 ? 1 : 2; plant(k, x, z, 0.8 + rc() * 0.5); if (k === 1 && rc() < 0.6) plant(1, x + 0.7, z + 0.3, 0.55 + rc() * 0.3); }
     for (const [x, z, k] of [[-0.5, -79.5, 0], [37.5, -71, 1], [38.2, -70.4, 1], [-3, -68, 2], [33, -80.5, 0]]) plant(k, x, z, 0.9 + rc() * 0.3);
     // tumbleweeds caught against the fences, the hulks and the village's outer walls
-    for (const [x, z] of [[PX - phx - 0.4, PZ + 1.2], [PX + phx + 0.35, PZ - 2.5], [PX + 3, PZ - phz - 0.4], [34.4, -74.2], [-17.6, -71.4], [17.1, -70.0], [-64.2, -80.8], [-84, -20], [64.5, 30], [-30, -66], [42, -62]])
+    for (const [x, z] of [[PX - phx - 0.4, PZ + 1.2], [PX + phx + 0.35, PZ - 2.5], [PX + 3, PZ - phz - 0.4], [34.4, -74.2], [-17.6, -71.4], [16.2, -68.3], [-64.2, -80.8], [-84, -20], [64.5, 30], [-30, -66], [42, -62]])
       if (!solidNear(x, z, 0.15) || Math.abs(x - PX) < phx + 1) { const s = 0.75 + rc() * 0.5; inst(XG.tumble, XM.tumble, mat4(x, hY(x, z) + 0.3 * s, z, rc() * 6, s, s * 0.85, s, rc(), rc()), true); }
     // and a few rolling along on the wind (only real meshes; on phones two)
     const rolls = [];
@@ -820,6 +875,27 @@ export function buildMap(K) {
         c.jaw.rotation.set(chew ? 0.05 + 0.045 * Math.max(0, Math.sin(tt * w * 2)) : 0.01, chew ? 0.075 * Math.sin(tt * w) : 0, 0);
         c.tail.rotation.set(0.06, 0, (Math.sin(tt * 0.4) > 0.3 ? 0.18 : 0.04) * Math.sin(tt * 1.9));
         c.body.scale.x = 1 + 0.012 * Math.sin(tt * 1.5);
+      }
+      for (const c of critters) {   /* [wave3] */
+        if (Math.abs(fx - c.x) > 45 || Math.abs(fz - c.z) > 45) continue;
+        const tt = t + c.ph, dx = fx - c.x, dz = fz - c.z, near = dx * dx + dz * dz < 49; c.pet = Math.max(0, c.pet - dt); c.feed = Math.max(0, c.feed - dt);
+        const busy = c.pet > 0 || c.feed > 0, cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+        let want = 0.35 * Math.sin(tt * 0.23) + 0.15 * Math.sin(tt * 0.71);
+        if ((c.kind === 'dog' && near) || busy) want = Math.max(-1.1, Math.min(1.1, Math.atan2(lx, lz)));   /* dogs keep an eye on you */
+        c.look += (want - c.look) * Math.min(1, dt * (c.kind === 'dog' ? 3 : 1.8));
+        const gz = c.graze && !busy && !near ? smooth(0.2, 0.7, Math.sin(tt * 0.13)) : 0; c.eat += ((c.feed > 0 ? 0.55 : gz) - c.eat) * Math.min(1, dt * 1.4);
+        if (c.kind === 'dog') {
+          const doze = c.lie && !near && !busy ? 1 : 0; c.eat += (doze - c.eat) * Math.min(1, dt);
+          c.head.rotation.set(0.05 * Math.sin(tt * 0.6) + c.eat * 0.45 - (c.pet > 0 ? 0.2 : 0), c.look * (1 - c.eat), (c.pet > 0 ? 0.25 : 0.04) * Math.sin(tt * 1.3));
+          const wag = c.pet > 0 ? 0.7 : near ? 0.35 : 0.06; c.tail.rotation.set(c.lie ? 0 : -0.15, wag * Math.sin(tt * (c.pet > 0 ? 16 : 9)), 0);
+          c.body.scale.y = 1 + 0.02 * Math.sin(tt * (near ? 4 : 1.6));
+        } else {
+          const graze = c.kind === 'donkey' ? 1.15 : 0.75;
+          if (c.neck) c.neck.rotation.set(0.04 * Math.sin(tt * 0.8) + c.eat * graze, c.look * 0.6, 0);
+          c.head.rotation.set(0.06 * Math.sin(tt * 1.1 + 1) + c.eat * 0.35 + (c.eat > 0.4 ? 0.05 * Math.sin(tt * 9) : 0), c.look * 0.4, 0.04 * Math.sin(tt * 0.5));
+          c.tail.rotation.set(0, 0, (Math.sin(tt * 0.5) > 0.4 ? 0.35 : 0.05) * Math.sin(tt * (c.kind === 'goat' ? 7 : 2.4)));
+          c.body.scale.x = 1 + 0.012 * Math.sin(tt * 1.4);
+        }
       }
       for (const r of rolls) {
         r.m.position.x += r.v * dt * (0.75 + 0.35 * Math.sin(t * 0.7 + r.ph)); if (r.m.position.x > r.x1) r.m.position.x = r.x0;

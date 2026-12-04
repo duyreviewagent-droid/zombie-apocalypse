@@ -369,3 +369,116 @@ export class Melee {
   tip(out) { const m = this.meshes[this.cur]; if (!m) return this.sol.B.RightHand.getWorldPosition(out); return out.set(0, m.userData.tip, 0).applyQuaternion(m.quaternion).add(m.position); }
   hideAll() { for (const k in this.meshes) this.meshes[k].visible = false; }
 }
+
+// ================================================================ [content] the crowbar's other job: padlocked supply
+// crates (a few on every map, by the sheds, garages, police cars and stores). With a crowbar in the pack you pry the
+// hasp off (the fire axe smashes the padlock instead); inside: crossbows, bows, flare guns and what they shoot,
+// firecrackers, ammunition. Each one is built into the map (solid: you can't walk through it) by ACT.onBuild, and used
+// through the one-button chooser (an ACT spot). Opening one is your own (online, everybody gets their own crate).
+const CRATE_LOOT = [['crossbow', 1, 1, 0.55], ['bolts', 3, 6, 1.6], ['bow', 1, 1, 0.5], ['arrows', 3, 6, 1.4], ['flaregun', 1, 1, 0.6], ['flares', 2, 3, 1.3], ['firecracker', 2, 4, 1.7], ['ammo9', 6, 12, 1], ['shells', 3, 6, 0.8], ['bandage', 1, 2, 0.9], ['medkit', 1, 1, 0.35]];
+const ARS_IDS = new Set(['crossbow', 'bolts', 'bow', 'arrows', 'flaregun', 'flares', 'firecracker']);
+function crateMats(K) {
+  if (K.MAT.arsCrate) return K.MAT;
+  const T = K.THREE;
+  // olive-drab painted planks with dark gaps, chipped to bare pine, a stencilled SUPPLIES and an arrow
+  const side = K.ctex(256, 128, (g, w, h) => {
+    g.fillStyle = '#4c5232'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) { const y = i * h / 4; g.fillStyle = `rgba(${60 + Math.random() * 20},${66 + Math.random() * 16},${38 + Math.random() * 12},1)`; g.fillRect(0, y + 2, w, h / 4 - 3); g.fillStyle = 'rgba(15,14,8,0.85)'; g.fillRect(0, y, w, 2); }
+    for (let i = 0; i < 160; i++) { g.strokeStyle = `rgba(30,28,16,${0.08 + Math.random() * 0.12})`; g.lineWidth = 0.6; g.beginPath(); const y = Math.random() * h; g.moveTo(Math.random() * w, y); g.lineTo(Math.random() * w, y + (Math.random() - 0.5) * 2); g.stroke(); }   // grain
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${170 + Math.random() * 30},${140 + Math.random() * 20},95,${0.5 + Math.random() * 0.4})`; g.beginPath(); const x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); for (let k = 0; k < 4; k++) g.lineTo(x + (Math.random() - 0.5) * 9, y + (Math.random() - 0.5) * 6); g.fill(); }   // chips
+    g.fillStyle = 'rgba(225,220,190,0.78)'; g.font = 'bold 26px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('SUPPLIES', w / 2, h * 0.47);
+    g.font = 'bold 13px Arial, sans-serif'; g.fillText('NSN 8465-01  ·  THIS SIDE UP  ↑', w / 2, h * 0.72);
+  });
+  K.MAT.arsCrate = K.std({ map: side, roughness: 0.82 });
+  K.MAT.arsBatten = K.std({ color: 0x3e4429, roughness: 0.85 });
+  K.MAT.arsStrap = K.std({ color: 0x3a3a38, roughness: 0.45, metalness: 0.8 });
+  K.MAT.arsBrass = K.std({ color: 0xb08a3e, roughness: 0.35, metalness: 1 });
+  K.MAT.arsRope = K.std({ color: 0x8a7650, roughness: 0.95 });
+  void T; return K.MAT;
+}
+export function setupCrates(ACT, E) {
+  ACT.onBuild('*', K => {
+    const W = K.W, T = K.THREE, MT = crateMats(K), crates = (W.arsCrates = []);
+    const anchors = W.containers.filter(c => ['shed', 'garage', 'police', 'truck', 'store', 'register', 'car', 'attic', 'closet', 'ambulance'].includes(c.kind) && (c.floorY || 0) < 0.4 && (c.y || 0) < 1.8);
+    const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233 + (W.mapId || 'm').length * 3.1) * 43758.5453; return s - Math.floor(s); };
+    anchors.sort((a, b) => hash(a.x, a.z) - hash(b.x, b.z));
+    const free = (x, z, fy) => {
+      const B = W.bounds; if (B && (x < B.x0 + 2 || x > B.x1 - 2 || z < B.z0 + 2 || z > B.z1 - 2)) return false;
+      for (const b of W.boxes) { if (b.pass || b.y1 < fy + 0.1 || b.y0 > fy + 1.2) continue; const dx = x - b.x, dz = z - b.z; if (dx * dx + dz * dz > (b.r + 0.9) ** 2) continue; const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) < b.hx + 0.6 && Math.abs(lz) < b.hz + 0.6) return false; }
+      for (const D of W.doors) if (Math.hypot(D.x - x, D.z - z) < 2) return false;
+      for (const c of W.containers) if (Math.hypot(c.x - x, c.z - z) < 1.2) return false;
+      for (const f of W.furn || []) if (Math.hypot(f.x - x, f.z - z) < 1.2) return false;
+      for (const c of crates) if (Math.hypot(c.x - x, c.z - z) < 20) return false;
+      try { if (W.houseAt) for (const [ox, oz] of [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) if (W.houseAt(x + ox, z + oz, fy + 0.5)) return false; } catch (e) { }   // out in the open, off the walls
+      try { if (W.groundKind && /road|asphalt|water/.test(W.groundKind(x, z, fy) || '')) return false; } catch (e) { }   // never in the road (traffic) or the water
+      return true;
+    };
+    const want = E.mobile ? 3 : 4;
+    for (const a of anchors) {
+      if (crates.length >= want) break;
+      const fy = a.floorY || 0; let at = null;
+      for (let R = 1.6; R <= 4.6 && !at; R += 0.5) for (let k = 0; k < 14 && !at; k++) { const ang = k / 14 * Math.PI * 2 + hash(a.x, a.z) * 6; const x = a.x + Math.cos(ang) * R, z = a.z + Math.sin(ang) * R; let gy = fy; try { if (W.groundY) gy = W.groundY(x, z, fy + 0.5) || fy; } catch (e) { } if (Math.abs(gy - fy) < 0.35 && free(x, z, gy)) at = { x, z, gy }; }
+      if (!at) continue;
+      const yaw = Math.atan2(a.x - at.x, a.z - at.z) + Math.PI;   // its front faces away from the shed (you stand clear of it)
+      buildCrate(K, T, MT, at.x, at.z, at.gy, yaw, crates);
+    }
+  });
+  ACT.registerSpot({
+    id: 'content.crate', map: '*', radius: 1.7, bias: -0.04,
+    where: W => (W.arsCrates || []).map(r => ({ x: r.x, z: r.z, y: 0.62, yaw: r.yaw + Math.PI, floorY: r.gy, obj: r.lid, rec: r })),
+    label: ctx => { const G = ctx.G; return G.melee.crowbar != null ? 'Pry open the supply crate' : G.melee.axe != null ? 'Smash the crate\'s padlock' : 'Supply crate'; },
+    sub: ctx => ctx.G.melee.crowbar != null ? 'with the crowbar' : ctx.G.melee.axe != null ? 'with the fire axe' : 'padlocked',
+    canUse: (G, P, ctx) => ctx.rec.open ? false : (G.melee.crowbar != null || G.melee.axe != null) ? true : 'Padlocked. A crowbar would pry the hasp off.',
+    use: ctx => openCrate(ctx, E),
+    reset: inst => { const r = inst.rec; if (!r || !r.lid) return; r.open = false; r.busy = false; r.lidP.rotation.x = 0; r.lock.visible = true; r.lock.position.copy(r.lockHome); r.lock.rotation.set(0, 0, 0); },
+  });
+}
+function buildCrate(K, T, MT, x, z, gy, yaw, crates) {
+  const W2 = 0.92, H = 0.52, D = 0.58, c = Math.cos(yaw), s = Math.sin(yaw);
+  const L = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];   // crate space → world (THREE's rotation.y)
+  const part = (geo, mat, lx, y, lz, ry = 0, rx = 0, rz = 0) => { const [wx, wz] = L(lx, lz); K.xadd(geo, mat, K.mat4(wx, gy + y, wz, yaw + ry, 1, 1, 1, rx, rz)); };
+  part(new T.BoxGeometry(W2, H - 0.06, D), MT.arsCrate, 0, (H - 0.06) / 2 + 0.03, 0);                 // the body
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(new T.BoxGeometry(0.05, H - 0.02, 0.05), MT.arsBatten, sx * (W2 / 2 - 0.015), H / 2, sz * (D / 2 - 0.015));   // corner battens
+  for (const sz of [-1, 1]) part(new T.BoxGeometry(W2 + 0.02, 0.05, 0.03), MT.arsBatten, 0, 0.055, sz * (D / 2 + 0.005));   // skids
+  for (const sx of [-0.28, 0.28]) part(new T.BoxGeometry(0.035, 0.012, D + 0.012), MT.arsStrap, sx, H - 0.08, 0);   // steel straps (round the body)
+  for (const sx of [-1, 1]) { part(new T.TorusGeometry(0.045, 0.008, 6, 12, Math.PI), MT.arsRope, sx * (W2 / 2 + 0.01), H * 0.6, 0, Math.PI / 2, 0, Math.PI); part(new T.BoxGeometry(0.012, 0.03, 0.12), MT.arsBatten, sx * (W2 / 2 + 0.006), H * 0.6, 0); }   // rope handles
+  part(new T.BoxGeometry(0.06, 0.07, 0.008), MT.arsStrap, 0, H - 0.1, D / 2 + 0.006);                 // the hasp plate
+  // the lid, on its hinge along the back edge (opens up and back)
+  const [px, pz] = L(0, -D / 2);
+  const lidP = new T.Group(); lidP.position.set(px, gy + H - 0.03, pz); lidP.rotation.y = yaw; K.level.add(lidP);
+  const lid = new T.Mesh(new T.BoxGeometry(W2 + 0.02, 0.06, D + 0.02), MT.arsCrate); lid.position.set(0, 0.03, D / 2); lid.castShadow = true; lid.receiveShadow = true; lidP.add(lid);
+  for (const lx of [-0.3, 0, 0.3]) { const b = new T.Mesh(new T.BoxGeometry(0.06, 0.02, D), MT.arsBatten); b.position.set(lx, 0.07, D / 2); lid.add(b); }
+  const hasp = new T.Mesh(new T.BoxGeometry(0.04, 0.09, 0.008), MT.arsStrap); hasp.position.set(0, -0.05, D + 0.017); lidP.add(hasp);
+  // the padlock: a brass body and a steel shackle through the staple
+  const lock = new T.Group(); const lb = new T.Mesh(new T.BoxGeometry(0.05, 0.045, 0.02), MT.arsBrass); lb.position.y = -0.03; lock.add(lb);
+  const sh = new T.Mesh(new T.TorusGeometry(0.016, 0.004, 6, 12, Math.PI), MT.arsStrap); sh.position.y = -0.008; lock.add(sh);
+  const [lx2, lz2] = L(0, D / 2 + 0.03); lock.position.set(lx2, gy + H - 0.09, lz2); lock.rotation.y = yaw; K.level.add(lock);
+  K.solid(x, z, W2 / 2 + 0.02, D / 2 + 0.02, yaw, gy + H + 0.03, 'wood', gy);
+  crates.push({ x, z, gy, yaw, lid, lidP, lock, lockHome: lock.position.clone(), open: false });
+}
+function openCrate(ctx, E) {
+  const r = ctx.rec, G = ctx.G; if (r.open || r.busy) return;
+  const tool = G.melee.crowbar != null ? 'crowbar' : 'axe';
+  r.busy = true;
+  if (G.weapon !== tool && E.equipMelee) E.equipMelee(tool);   // the tool comes off the pack into your hand
+  ctx.face(r.x, r.z);
+  const at = ctx.pos(0.5);
+  ctx.anim(tool === 'axe' ? 'Sword_Attack' : 'Fixing_Kneeling', tool === 'axe' ? { up: true } : {});
+  ctx.sound('act/creak', at, { n: 2, gain: 0.5, rate: 0.8 });
+  ctx.later(() => { ctx.sound('r/metal_hit', at, { n: 5, gain: 0.7 }); ctx.noise(at, 12); }, tool === 'axe' ? 0.45 : 0.7);
+  ctx.later(() => {
+    ctx.sound('r/wood_break', at, { n: 6, gain: 0.55 }); ctx.sound('act/mp_lid', at, { n: 2, gain: 0.5, delay: 0.15 });
+    r.open = true; r.busy = false;
+    // the lid swings up and back, the padlock drops in the dirt
+    let k = 0, lv = 0; ctx.tick(dt => { k = Math.min(1, k + dt * 2.4); r.lidP.rotation.x = -1.95 * (1 - Math.pow(1 - k, 3)); lv -= 9.8 * dt; r.lock.position.y = Math.max(r.gy + 0.02, r.lock.position.y + lv * dt); r.lock.rotation.x += dt * 7; if (r.lock.position.y <= r.gy + 0.021) r.lock.rotation.set(Math.PI / 2, r.yaw, 0); return k < 1 || r.lock.position.y > r.gy + 0.021; });
+    // what's inside: two or three things, at least one of the new arsenal
+    const got = [], pickW = () => { let t = 0; for (const it of CRATE_LOOT) t += it[3]; let q = Math.random() * t; for (const it of CRATE_LOOT) { q -= it[3]; if (q <= 0) return it; } return CRATE_LOOT[0]; };
+    const n = 2 + (Math.random() < 0.45 ? 1 : 0);
+    for (let i = 0; i < n * 3 && got.length < n; i++) { const it = pickW(); if (got.some(g => g[0] === it[0])) continue; if (i === n * 3 - 1 || got.length < n - 1 || got.some(g => ARS_IDS.has(g[0])) || ARS_IDS.has(it[0])) got.push([it[0], it[1] + Math.floor(Math.random() * (it[2] - it[1] + 1))]); }
+    if (!got.some(g => ARS_IDS.has(g[0]))) got.push(['firecracker', 2]);
+    for (const [id, cnt] of got) ctx.addItem(id, cnt);
+    const ITEMS0 = (E.ITEMS || {});
+    ctx.toast('Supply crate: ' + got.map(([id, cnt]) => (ITEMS0[id] ? ITEMS0[id].name : id) + (cnt > 1 ? ' ×' + cnt : '')).join(', '), 'good', 'box');
+    if (G.melee[tool] != null && isFinite(G.melee[tool])) G.melee[tool] = Math.max(1, G.melee[tool] - (tool === 'crowbar' ? 6 : 10));   // it takes a little out of the tool
+  }, tool === 'axe' ? 0.75 : 1.1);
+}

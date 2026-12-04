@@ -73,6 +73,7 @@ const P = {
   zbig: '<circle cx="12" cy="4.4" r="2.2"/><path d="M5.6 10.2c1.6-2.4 4-3.3 6.4-3.3s4.8.9 6.4 3.3l.9 6.8H4.7z"/><path d="M5.8 10.5L2 14.5M18.2 10.5l3.8 4"/><path d="M8.6 17l-1 4.8M15.4 17l1 4.8M10 21.8h-4M14 21.8h4"/><path d="M9.5 11.5l1.4.7M14.5 11.5l-1.4.7"/>',
   horde: '<g stroke-width="1.35"><circle cx="4" cy="5" r="1.7"/><circle cx="9.3" cy="4.2" r="1.7"/><circle cx="14.7" cy="4.2" r="1.7"/><circle cx="20" cy="5" r="1.7"/><path d="M1.4 10.6c.4-1.9 1.4-2.8 2.6-2.8M22.6 10.6c-.4-1.9-1.4-2.8-2.6-2.8M7 9.2c.4-1.6 1.2-2.3 2.3-2.3M17 9.2c-.4-1.6-1.2-2.3-2.3-2.3"/><circle cx="6.2" cy="11.6" r="2.3"/><circle cx="12" cy="10.6" r="2.4"/><circle cx="17.8" cy="11.6" r="2.3"/><path d="M2 21.5v-2.6c0-2.6 1.8-4.2 4.2-4.2s4.2 1.6 4.2 4.2v2.6M13.6 21.5v-2.6c0-2.6 1.8-4.2 4.2-4.2s4.2 1.6 4.2 4.2v2.6"/><path d="M8.2 21.5v-3.8c0-2.4 1.6-4 3.8-4s3.8 1.6 3.8 4v3.8"/><path d="M10.4 15.6l-3.4-1M13.6 15.6l3.4-1"/></g>',
 };
+export const ICON_P = P;   // [content] weapons.js adds the crossbow, bow, flare gun and firecracker icons
 export function icon(name, cls = '') {
   return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.box}</svg>`;
 }

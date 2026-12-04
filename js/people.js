@@ -47,7 +47,7 @@ let FEM_N = 0;
 // in orange, guards in grey, stewards in hi-vis, a nurse in scrubs, the captain in the club's claret. A uniform shade
 // is nudged per person (a little faded, a little newer), so no two in the same uniform are one colour either.
 const FITS = [   // [push] [what they do / wear, [top, bottom], extras]
-  [/orange jumpsuit|inmate/, [0xf0761a, 0xf0761a], { glasses: 'none' }],
+  [/orange jumpsuit|inmate/, [0xf0761a, 0xf0761a], { glasses: 'none', hat: 'none' }],   /* [wave3] no cowboy hats or ball caps in the yard: bare heads, as a real yard is */
   [/warden|navy suit/, [0x1d2740, 0x1d2740], { hat: 'none', facial: 'none' }],
   [/police/, [0xc8d22a, 0x161a26], { hat: 'cap', hatCol: 0, glasses: 'none' }],
   [/steward|hi-vis/, [0xd6e01e, 0x22252a], { hat: 'cap', hatCol: 0 }],
@@ -163,6 +163,7 @@ function restore(u) {
   if (u.mel) { u.mel.hideAll(); }
   u.s.dead = false; u.s.resetActs(); u.s.lookAt = null; u.s.fly = null; u.s.animLod = false;
   if (u.phone) u.phone.visible = false;
+  if (u.scarf) { for (const m of u.scarf) { if (m.userData.w3m0) { m.material = m.userData.w3m0; delete m.userData.w3m0; } else m.removeFromParent(); } u.scarf = null; }   /* [wave3] the trader's headscarf off a borrowed body (his cap back to its own cloth) */
 }
 
 // ---------------------------------------------------------------- the day's cast
@@ -318,6 +319,8 @@ export function castMap(cast, spots) {
     PPL.cast[c.id] = u;
   }
   extrasFor(W.mapId, spots, used, mapK, pb);   // [push] the rest of the place: inmates in the yard, villagers, stewards...
+  if (W.mapId === 'desert') try { caravanTrader(used, mapK, pb); } catch (e) { console.warn('trader', e); }   // [wave3] the camel trader at the caravan camp
+  if (W.mapId === 'stadium') try { darkenFarHair(); } catch (e) { console.warn('crowd hair', e); }   // [wave3]
   syncList();
 }
 // [push] the people who fill a map out round the story's cast, each in their job's clothes, wandering their own patch:
@@ -351,9 +354,10 @@ const NAMES = {
 };
 // [details] who stands on which body: inmates and the jungle crew on a plain one (the 'butler' wears a suit, collar and
 // tie under any dye); guards and the warden in the suit's shirt are fine
+const INMATE_FIRST = ['coach', 'human', 'butler', 'michelle'];   /* [wave3] the polo body first: dyed orange it reads as prison issue, not a tailcoat and bow tie */
 const PLAIN_FIRST = ['human', 'coach', 'michelle', 'butler'], FEM_FIRST = ['michelle', 'human', 'coach', 'butler'], SUIT_FIRST = ['butler', 'coach', 'human', 'michelle'];
 function pickBody(L, ok, pb, text, alt = 0) {
-  const t = String(text || '').toLowerCase(), order = /villager/.test(t) && alt % 2 ? FEM_FIRST : /inmate|jumpsuit|porter|villager|ranger|footballer|kit|fan|scarf/.test(t) ? PLAIN_FIRST : /warden|guard|officer|sergeant|suit/.test(t) ? SUIT_FIRST : null;
+  const t = String(text || '').toLowerCase(), order = /villager/.test(t) && alt % 2 ? FEM_FIRST : /inmate|jumpsuit/.test(t) ? INMATE_FIRST : /inmate|jumpsuit|porter|villager|ranger|footballer|kit|fan|scarf/.test(t) ? PLAIN_FIRST : /warden|guard|officer|sergeant|suit/.test(t) ? SUIT_FIRST : null;
   if (order) for (const b of order) { const u = L.find(v => ok(v) && v.body === b && v.body !== pb) || L.find(v => ok(v) && v.body === b); if (u) return u; }
   return L.find(v => ok(v) && v.body !== pb) || L.find(ok);
 }
@@ -387,7 +391,7 @@ function extrasFor(id, spots, used, mapK, pb) {
       let x = null, z = null;
       for (let t = 0; t < 14 && x == null; t++) {
         const a = hashS(mapK + at + n + t) / 4294967296 * 6.283, d = 1.6 + ((t * 0.37 + n * 0.61) % 1) * (r * 0.7), tx = sp.x + Math.sin(a) * d, tz = sp.z + Math.cos(a) * d;
-        if (W.walkable(tx, tz) && ![...used].some(v => Math.hypot(v.s.pos.x - tx, v.s.pos.z - tz) < 1.3)) { x = tx; z = tz; }
+        if (groundOk(tx, tz, null, 0.3) && ![...used].some(v => Math.hypot(v.s.pos.x - tx, v.s.pos.z - tz) < 1.3)) { x = tx; z = tz; }   /* [wave3] real ground at the spot's own height, a body's width clear */
       }
       if (x == null) continue;
       used.add(u);
@@ -1376,6 +1380,8 @@ function idleLife(u, dt, cmd, P, W, pd, stillish) {
     else if (r < 0.6 && pd < 10 && P.alive) gazeUnit(u, P, rnd(1, 2), 1, 1.65);
     else if (r < 0.7 && calm) gazeAt(u, S.pos.x + Math.sin(S.yaw + rnd(-1, 1)) * 10, rnd(6, 12), S.pos.z + Math.cos(S.yaw + rnd(-1, 1)) * 10, rnd(1.2, 2.2), 1);   // a bird, a plane
     else if (r < 0.85) { const a = S.yaw + rnd(-1.2, 1.2); gazeAt(u, S.pos.x + Math.sin(a) * 8, rnd(1.0, 1.8), S.pos.z + Math.cos(a) * 8, rnd(1, 2.5), 1); }
+    else if (r < 0.92 && stillish) { const a = S.yaw + (Math.random() < 0.5 ? 1 : -1) * rnd(1.5, 2.2); gazeAt(u, S.pos.x + Math.sin(a) * 6, 1.5, S.pos.z + Math.cos(a) * 6, rnd(0.7, 1.3), 1); H.gazeT = Math.min(H.gazeT, rnd(1, 2)); }   // [wave3] a look back over the shoulder
+    else if (r < 0.97) { const a = S.yaw + rnd(-0.5, 0.5); gazeAt(u, S.pos.x + Math.sin(a) * 2.2, 0, S.pos.z + Math.cos(a) * 2.2, rnd(0.8, 1.8), 1); }   // [wave3] eyes down at the ground a moment
   }
   // a wave to a neighbour across the street (and they wave back)
   if (calm && u.role !== 'market') {
@@ -1415,14 +1421,17 @@ function idleLife(u, dt, cmd, P, W, pd, stillish) {
   if (!armsFree(u)) return;
   const tired = p.mood === 'tired', grumpy = p.mood === 'grumpy', listening = u.st === 'chat' || u.group || (u.errand && u.errand.kind === 'meet');
   const opts = [['phone', 1 + (p.age < 0.35 ? 1.6 : 0) + (p.mood === 'anxious' ? 0.6 : 0) - (listening ? 0.8 : 0), rnd(4, 10)], ['cross', 0.8 + (grumpy ? 1.5 : 0) + (listening ? 1 : 0), rnd(4, 9)], ['hips', 0.7 + (p.mood === 'cheerful' ? 0.6 : 0), rnd(3, 7)],
-    ['scratch', 0.35 + p.nervous * 0.6, rnd(1.6, 2.4)], ['brow', 0.3 + (H.exert > 0.2 ? 2 : 0) + (calm ? 0 : 0.6), 1.5], ['stretch', 0.25 + (tired ? 0.9 : 0), 2.6], ['yawn', 0.15 + (tired ? 1.2 : 0), 2.3], ['none', 1.6, 0]];
+    ['scratch', 0.35 + p.nervous * 0.6, rnd(1.6, 2.4)], ['brow', 0.3 + (H.exert > 0.2 ? 2 : 0) + (calm ? 0 : 0.6) + (W.mapId === 'desert' ? 0.5 : 0), 1.5], ['stretch', 0.25 + (tired ? 0.9 : 0), 2.6], ['yawn', 0.15 + (tired ? 1.2 : 0), 2.3],
+    ['behind', calm ? 0.35 + p.age * 1.1 + (u.roam ? 0.4 : 0) : 0, rnd(5, 11)], ['shade', calm && !listening ? (W.mapId === 'desert' || W.mapId === 'jungle' ? 0.8 : 0.15) : 0, rnd(2.2, 3.6)],   /* [wave3] */
+    ['none', 1.6, 0]];
   if (!calm) { opts[0][1] = u.role === 'bro' ? 0.5 : 0.25; opts[5][1] = 0.05; opts[6][1] = 0.02; }
-  if (u.carryK) { for (const o of opts) if (['phone', 'cross', 'hips', 'stretch', 'yawn'].includes(o[0])) o[1] = 0; if (u.carryK === 'coffee') opts.splice(opts.length - 1, 0, ['sipL', 2.4, rnd(2.2, 3)]); }   // [npcs] one hand full
+  if (u.carryK) { for (const o of opts) if (['phone', 'cross', 'hips', 'stretch', 'yawn', 'behind', 'shade'].includes(o[0])) o[1] = 0; if (u.carryK === 'coffee') opts.splice(opts.length - 1, 0, ['sipL', 2.4, rnd(2.2, 3)]); }   // [npcs] one hand full
   let tot = 0; for (const o of opts) tot += Math.max(0, o[1]);
   let r = Math.random() * tot, ch = opts[opts.length - 1];
   for (const o of opts) { r -= Math.max(0, o[1]); if (r <= 0) { ch = o; break; } }
   if (ch[0] === 'none') return;
   setPose(u, ch[0], ch[2]);
+  if (ch[0] === 'shade') { const a = S.yaw + rnd(-0.6, 0.6); gazeAt(u, S.pos.x + Math.sin(a) * 40, 2.5, S.pos.z + Math.cos(a) * 40, ch[2], 1); }   // [wave3] (eyes off to the horizon under the hand)
   if (ch[0] === 'yawn') { S.talkT = 0; if (u.s.pos.distanceTo((X.P() || u).s.pos) < 14) vox(u, 'yawn', { gain: 0.8, mouth: false }); }
   if (ch[0] === 'phone' && !calm && u.role === 'bro' && !u.bubble && Math.random() < 0.5) later2(() => u.alive && u.say(['Still no signal.', 'Mom\'s still not picking up.', 'Nothing. Network\'s down.'], 2.2), 1.5);
 }
@@ -1634,6 +1643,21 @@ const POSES = {
   },
   laugh(S, w, t) { const k = Math.sin(t * 15) * 0.05; nodHead(S, (-0.3 + k) * w); bend(S, 0, -0.06 * w + k * w); S.setMorph(['jawOpen', 'mouthOpen'], (0.45 + k * 4) * w); },
   nod(S, w, t) { nodHead(S, Math.sin(t * 6.5) * 0.13 * w); },
+  // [wave3] more of the little things people really do standing about
+  behind(S, w) {   // hands clasped behind the back, chest a touch out
+    bend(S, -0.03 * w, -0.04 * w);
+    for (const sd of [1, -1]) handAt(S, sd, 'Hips', -0.2, 0.04, 0.03, q2.copy(bL).multiplyScalar(sd).addScaledVector(UP3, -0.35), q3.copy(bF).multiplyScalar(-1), 0.5, w);
+  },
+  shade(S, w) {   // a hand flat over the eyes against the glare, looking off into the distance
+    handAt(S, 1, 'Head', 0.2, 0.13, -0.01, q2.copy(bL).addScaledVector(bF, 0.35), q3.copy(UP3).multiplyScalar(-1), 0.15, w);
+    nodHead(S, -0.06 * w);
+  },
+  stroke(S, w, t, u, dur, data) {   // a hand flat on an animal's neck or flank, stroking it
+    const p = data && data.p; if (!p) return;
+    bpos(S, 'RightShoulder', q4); q5.set(p.x - q4.x, p.y - q4.y, p.z - q4.z); const L = q5.length() || 1;
+    q1.copy(q4).addScaledVector(q5, Math.min(1, 0.58 / L)).addScaledVector(UP3, 0.05 * Math.sin(t * 2.6)).addScaledVector(bF, 0.03 * Math.cos(t * 2.6));
+    bend(S, 0.06 * w, 0.04 * w); ik(S, 1, q1, q2.copy(q5).setY(q5.y * 0.3), q3.copy(bL), 0.15, w);
+  },
 };
 const HEAD_ONLY = new Set(['laugh', 'nod']), LEFT_ONLY = new Set(['phoneL', 'browL', 'scratchL']);
 PPL.setPose = (u, k, dur, data) => { u.h ||= newH(u); setPose(u, k, dur, data); };   // (tests and main.js can pose somebody)
@@ -1684,7 +1708,7 @@ function spacing(u, dt, cmd) {
       const d = Math.hypot(dx, dz); if (d < 1e-3) { ax += u.i % 2 ? 1 : -1; continue; }
       if (d < 0.66) { const k = (0.66 - d) / 0.66; ax += dx / d * k; az += dz / d * k; }
     }
-    if (ax || az) H.spA = Math.atan2(ax, az);
+    if (ax || az) { const a = Math.atan2(ax, az); if (groundOk(S.pos.x + Math.sin(a) * 0.45, S.pos.z + Math.cos(a) * 0.45, S.pos.y || 0)) H.spA = a; }   /* [wave3] never a step aside off the ground */
   }
   if (H.spA != null) { cmd.move = H.spA; cmd.speed = 0.5; }
 }
@@ -2002,6 +2026,21 @@ function nearestZombie(u, r) {
 }
 const CARS = [DRIVE.others, DRIVE.cars];   // (read only: what's moving on the roads)
 function zNear(u, r) { const x = u.s.pos.x, z = u.s.pos.z; for (const q of Z.list) { if (!q.active || !q.alive) continue; const p = q.s.pos; if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) return true; } return false; }
+// [wave3] ground somebody can really stand on at about the height they're at: on the route grid, not in the water, not
+// up or down a step, a bank or a ledge (the grid alone lets a stroll wander off a quay, a bank or a terrace edge)
+function groundOk(x, z, y0 = null, r = 0) {
+  const W = X.world; if (!W.walkable(x, z)) return false;
+  if (r > 0 && !(W.walkable(x + r, z) && W.walkable(x - r, z) && W.walkable(x, z + r) && W.walkable(x, z - r))) return false;
+  const gy = W.groundY ? W.groundY(x, z, (y0 ?? 0) + 0.3) : 0;   /* (decks and quays count: from about where they stand) */
+  if (y0 != null && Number.isFinite(gy) && Math.abs(gy - y0) > 0.45) return false;
+  for (const w of W.waters || []) if (x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1 && gy < w.y + 0.05) return false;
+  return true;
+}
+function lineOk(x0, z0, x1, z1, y0, r = 0.25) {   /* [wave3] every 0.35 m of the way, with a body's width either side */
+  const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 0.35)), nx = -(z1 - z0) / (L || 1) * r, nz = (x1 - x0) / (L || 1) * r;
+  for (let q = 1; q <= n; q++) { const f = q / n, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f; if (!groundOk(x, z, y0) || !X.world.walkable(x + nx, z + nz) || !X.world.walkable(x - nx, z - nz)) return false; }
+  return true;
+}
 // a spot nobody could be standing in: blocked on the route grid there and all round it (not just brushing a wall)
 function deepBlocked(x, z) {
   const N = X.world.NAV; if (!N || !N.blocked) return false;
@@ -2193,12 +2232,13 @@ function walker(u, dt, P, W, cmd, pd) {
 // stroll a few steps and back, and the ones with a job keep their hands busy at it. Talking to you, they stay put.
 function roamLife(u, dt, P, W, cmd, pd) {
   const S = u.s, R = u.roam;
-  if (R.yaw0 == null) { R.yaw0 = S.yaw; R.t = rnd(3, 9); }
+  if (R.yaw0 == null) { R.yaw0 = S.yaw; R.t = rnd(3, 9); R.y0 = S.pos.y || 0; }
   const busy = u.lookT > 0 || (u.bubble && pd < 5) || pd < 1.6;
+  if (R.tend) return traderLife(u, dt, P, W, cmd, pd, busy);   // [wave3] the camel trader: his own day
   if (R.go) {
     if (busy) { R.go = null; R.t = rnd(4, 8); return cmd; }
     const d = Math.hypot(R.go[0] - S.pos.x, R.go[1] - S.pos.z);
-    if (d > 0.7 && (R.chk = (R.chk || 0) + 1) % 6 === 0) { const ax = S.pos.x + (R.go[0] - S.pos.x) / d * 0.6, az = S.pos.z + (R.go[1] - S.pos.z) / d * 0.6; if (!W.walkable(ax, az) && W.walkable(S.pos.x, S.pos.z)) { R.go = null; R.t = rnd(3, 8); return cmd; } }   // [details] (a step ahead off the walkable ground: stop there)
+    if (d > 0.7 && (R.chk = (R.chk || 0) + 1) % 3 === 0) { const mv = cmd.move ?? Math.atan2(R.go[0] - S.pos.x, R.go[1] - S.pos.z), ax = S.pos.x + Math.sin(mv) * 0.55, az = S.pos.z + Math.cos(mv) * 0.55; if (!groundOk(ax, az, R.y0) && groundOk(S.pos.x, S.pos.z, R.y0)) { R.go = null; R.t = rnd(3, 8); cmd.move = null; cmd.speed = 0; return cmd; } }   // [details] (a step ahead off the walkable ground: stop there)   [wave3] the way they're really heading (a dodge too), every third frame, height and water too
     if (steer(u, R.go[0], R.go[1], S.vw * u.pace() * R.k, cmd, dt) || C.t > R.until || (d < 1.2 && u.stuckT > 1)) { R.go = null; R.t = rnd(5, 14); R.face = Math.random() < 0.5 ? R.yaw0 + rnd(-0.6, 0.6) : S.yaw; }
     else if (u.h && d > 1.5 && Math.random() < dt * 0.5) gazeAt(u, R.go[0], 1.5, R.go[1], 1, 0);   // eyes on where they're going
     return cmd;
@@ -2206,19 +2246,154 @@ function roamLife(u, dt, P, W, cmd, pd) {
   if (R.face != null && !busy) cmd.face = R.face;
   if (u.work && !busy && !S.up && !S.act && C.t > (R.workT || 0) && S.speed < 0.2) { R.workT = C.t + rnd(5, 12); if (Math.random() < 0.65) S.playUp('Interact', { rate: rnd(0.55, 0.8), fade: 0.35, fadeAt: rnd(1.1, 1.8), fadeOut: 0.4 }); }   // hands at their work
   R.t -= dt;
-  if (!R.go && !busy && (R.home = (R.home || 0) + dt) > 2) { R.home = 0; if (!W.walkable(S.pos.x, S.pos.z) && Math.hypot(R.x - S.pos.x, R.z - S.pos.z) > 0.8) { R.go = [R.x, R.z]; R.k = 0.7; R.until = C.t + 12; return cmd; } }   // [details] pushed off the ground somehow: back to their own patch
+  if (!R.go && !busy && (R.home = (R.home || 0) + dt) > 2) { R.home = 0; if ((!groundOk(S.pos.x, S.pos.z, R.y0) || Math.hypot(R.x - S.pos.x, R.z - S.pos.z) > R.r + 2.5) && Math.hypot(R.x - S.pos.x, R.z - S.pos.z) > 0.8) { R.go = [R.x, R.z]; R.k = 0.7; R.until = C.t + 12; return cmd; } }   /* [wave3] off the ground, or pushed well out of their patch: back home */   // [details] pushed off the ground somehow: back to their own patch
   if (R.t > 0 || busy) return cmd;
   R.t = rnd(R.r > 3 ? 6 : 10, R.r > 3 ? 16 : 26);
   if (Math.random() < (R.r > 3 ? 0.6 : 0.4)) {   // a stroll: somewhere open, in a straight line, in their patch
     for (let t = 0; t < 8; t++) {
       const a = rnd(0, 6.283), d = rnd(0.5, 1) * R.r, x = R.x + Math.sin(a) * d, z = R.z + Math.cos(a) * d, L = Math.hypot(x - S.pos.x, z - S.pos.z);
       if (L < 1.2) continue;
-      let ok = true; for (let q = 1, n = Math.ceil(L / 0.5); q <= n && ok; q++) { const f = q / n; ok = W.walkable(S.pos.x + (x - S.pos.x) * f, S.pos.z + (z - S.pos.z) * f); }
-      if (ok && !deepBlocked(x, z)) { R.go = [x, z]; R.k = rnd(0.62, 0.8); R.until = C.t + L / 0.6 + 4; R.face = null; return cmd; }
+      const ok = groundOk(x, z, R.y0, 0.3) && lineOk(S.pos.x, S.pos.z, x, z, R.y0);   // [wave3] on real ground the whole way, a body's width clear
+      if (ok && !deepBlocked(x, z)) { R.go = [x, z]; R.k = rnd(0.55, 0.85) * (u.pers.mood === 'tired' ? 0.9 : 1); R.until = C.t + L / 0.6 + 4; R.face = null; return cmd; }   // [wave3] an amble or a brisk few steps
     }
   }
   R.face = Math.random() < 0.35 ? R.yaw0 : S.yaw + rnd(0.5, 1.4) * (Math.random() < 0.5 ? -1 : 1);   // or a turn to look round
   return cmd;
+}
+// [wave3] ---------------------------------------------------------------- the camel trader (Arroyo Seco's caravan camp)
+// Hakim: robes, a red-and-white checked headscarf held by a black cord. He sits his day out at his camp under the awning,
+// fussing with his goods, and every so often walks over to one of the camels — his own at the hitching rail, the ones in
+// the pen — to run a hand down its neck and talk to it. Talk to him like anybody else.
+const TRADER_LINES = ['Salaam, friend. You want a camel? Good price. They bite only a little.', 'Three weeks from the coast with these four. The pale one complained the whole way.',
+  'Dates, blankets, grain. And tea, if you sit a while.', 'The camels went quiet this morning. They smell something on the wind. Camels know.', 'Don\'t stand behind the brown one. She kicks like a mule with a grudge.',
+  'My father crossed this desert with sixty camels. I have four and a satellite dish.'];
+let SCARF_M = null;
+function scarfMats() {
+  if (SCARF_M) return SCARF_M;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#ece6d8'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#a3262a';
+  for (let k = 0; k < 64; k += 8) { g.fillRect(k, 0, 2, 64); g.fillRect(0, k, 64, 2); }
+  g.fillStyle = 'rgba(163,38,42,0.45)'; for (let k = 4; k < 64; k += 8) for (let j = 4; j < 64; j += 8) g.fillRect(k - 1, j - 1, 2, 2);   // (the little dots between the checks)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 3); t.anisotropy = 4;
+  SCARF_M = { cloth: new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, side: THREE.DoubleSide }), cord: new THREE.MeshStandardMaterial({ color: 0x121212, roughness: 0.7 }) };
+  return SCARF_M;
+}
+function headscarf(u) {   // the cap of the look's own skullcap (fitted to this head) in the checked cloth, a drape round the back and sides, the cord
+  const S = u.s, Hb = S.B && S.B.Head; if (!Hb) return;
+  if (u.scarf) for (const m of u.scarf) { if (m.userData.w3m0) { m.material = m.userData.w3m0; delete m.userData.w3m0; } else m.removeFromParent(); }
+  const cap = Hb.children.find(o => o.isMesh && o.name === 'LookHeadwear'); if (!cap) return;
+  const M = scarfMats(); if (cap.material !== M.cloth) cap.userData.w3m0 = cap.material; cap.material = M.cloth;
+  cap.geometry.computeBoundingBox(); const bb = cap.geometry.boundingBox, cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, rx = (bb.max.x - bb.min.x) / 2, rz = (bb.max.z - bb.min.z) / 2, yb = bb.min.y, hh = bb.max.y - bb.min.y;
+  // (open at the face; it hangs longer down the back than at the cheeks, and flares out over the shoulders)
+  const len = hh * 2.1, drape = new THREE.CylinderGeometry(1, 1, 1, 18, 6, true, 0.85, Math.PI * 2 - 1.7), dp = drape.attributes.position;
+  for (let i = 0; i < dp.count; i++) {
+    const x = dp.getX(i), z = dp.getZ(i), t = 0.5 - dp.getY(i), th = Math.atan2(x, z), back = (1 - Math.cos(th)) / 2, fl = 1 + 0.3 * Math.pow(t, 1.8) * (0.5 + 0.5 * back) + 0.035 * t * Math.sin(th * 9);   /* [wave3] hangs close and soft (folds), not a stiff lampshade */
+    dp.setXYZ(i, cx + x * rx * 1.03 * fl, yb + hh * 0.3 - t * len * (0.7 + 0.5 * back) * (1 + 0.05 * t * Math.sin(th * 5 + 1)), cz - rz * 0.04 - back * t * rz * 0.12 + z * rz * 1.03 * fl);
+  }
+  drape.computeVertexNormals();
+  const cord = mergeCord(rx, rz, cx, cz, yb + hh * 0.16, hh);
+  const out = [];
+  for (const [geo, mat] of [[drape, M.cloth], [cord, M.cord]]) { const m = new THREE.Mesh(geo, mat); m.name = 'TraderScarf'; m.userData.lkAcc = true; m.castShadow = !C.mobile; m.receiveShadow = true; Hb.add(m); out.push(m); }
+  const wrap = neckWrap(u, M.cloth); if (wrap) out.push(wrap);
+  if (cap.userData.w3m0) out.push(cap);   /* (reset gives the cap its own material back) */
+  u.scarf = out;
+}
+// [wave3] its tail wound once round the neck against the sand: covers the borrowed body's collar (and bow tie).
+// Built in the neck bone's own space (the head sits straight up it, face to +z, as the drape assumes), so it nods and
+// turns with him and never depends on where the skeleton is in the world (phones share skeletons).
+function neckWrap(u, mat) {
+  const S = u.s, Nb = S.B && S.B.Neck, Hb = S.B && S.B.Head; if (!Nb || !Hb) return null;
+  const nh = Math.max(0.06, Math.min(0.14, Hb.position.length() || 0.1)), y0 = -nh * 0.55, y1 = nh * 1.0;   /* (from the collar up under the jaw) */
+  const g = new THREE.CylinderGeometry(1, 1, 1, 20, 4, true), gp = g.attributes.position;
+  for (let i = 0; i < gp.count; i++) {
+    const x = gp.getX(i), z = gp.getZ(i), t = gp.getY(i) + 0.5, th = Math.atan2(x, z), fr = Math.max(0, Math.cos(th));
+    const r = (0.07 + 0.04 * (1 - t) + 0.006 * Math.sin(th * 7 + t * 3)) * (1 + fr * (0.55 - 0.25 * t));   /* (fuller where it bunches over the chest) */
+    gp.setXYZ(i, x * r * (1.17 + 0.2 * fr * (1 - t)), y0 + (y1 - y0) * t - fr * (1 - t) * 0.025, z * r + 0.01 + 0.012 * fr);
+  }
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); m.name = 'TraderScarf'; m.userData.lkAcc = true; m.castShadow = false; m.receiveShadow = true;
+  Nb.add(m); return m;
+}
+function mergeCord(rx, rz, cx, cz, y, hh) {   // two turns of black cord round the crown
+  const a = new THREE.TorusGeometry(1, 0.05, 5, 22).rotateX(Math.PI / 2), b = a.clone();
+  a.scale(rx * 1.09, rx, rz * 1.09).translate(cx, y, cz); b.scale(rx * 1.07, rx, rz * 1.07).translate(cx, y + hh * 0.11, cz);
+  const pa = a.attributes.position.array, pb = b.attributes.position.array, ia = a.index.array, ib = b.index.array, n = a.attributes.position.count;
+  const pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
+  const idx = new Uint16Array(ia.length + ib.length); idx.set(ia); for (let k = 0; k < ib.length; k++) idx[ia.length + k] = ib[k] + n;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); return g;
+}
+function caravanTrader(used, mapK, pb) {
+  const W = X.world, cams = W.camels; if (!cams || !cams.length) return;
+  // his place: in front of the awning by the tea tray (22.5, -73.5 is the awning's middle; it opens to the south, +z)
+  let home = null; for (const [x, z] of [[22.6, -72.7], [22.4, -71.9], [21.7, -71.5], [23.5, -71.6], [22.5, -70.9]]) if (groundOk(x, z, null, 0.25)) { home = [x, z]; break; }
+  if (!home) return;
+  const ok = v => !used.has(v) && !v.boarded && !v.daleBody && v.body !== 'michelle';
+  let u = null; for (const b of ['human', 'butler', 'coach']) { u = PPL.list.find(v => ok(v) && v.body === b) || null; if (u) break; }   // (the long-coated body: dyed one colour it hangs to the knee like a robe)
+  u ||= pickBody(PPL.list, ok, pb, 'porter', 0); if (!u) return;
+  used.add(u);
+  dress(u, mapK + ':trader', 'trader beard', { hat: 'beanie', hatCol: 8, glasses: 'none', facial: 'full', tone: 5 });   /* [wave3] sun-browned, not so dark the face is lost in the beard under the scarf */
+  u.femOut = [0x8a6e4e, 0x8a6e4e];   // a long camel-brown robe, one colour head to foot
+  reset(u, 'cast', 'HAKIM', home[0], home[1], 0, 'stand', { lines: TRADER_LINES, short: 'Hakim', sub: 'camel trader', roam: { x: home[0], z: home[1], r: 2, yaw0: 0, tend: { ph: 'idle', at: 'camp', t: rnd(4, 9), face: 0, last: null } }, work: false });
+  u.pers = { ...u.pers, chatty: 0.85, age: 0.55, fit: 0.6, mood: 'easy', nervous: 0.2 };
+  headscarf(u);
+  PPL.cast.trader = u;
+}
+// where he stands to see to a camel (beside its shoulder, on whichever side has room) and where his hand goes
+function camelSpot(c) {
+  const S = [];
+  for (const off of [1.05, 1.3, 1.55]) for (const sd of [1, -1]) { const p = c.at(sd * off, 0, 0.3); if (groundOk(p.x, p.z, null, 0.2) && !deepBlocked(p.x, p.z)) S.push({ x: p.x, z: p.z, touch: c.at(sd * 0.46, c.kush ? 0.82 : 1.32, 0.3) }); if (S.length) break; }
+  return S[0] || null;
+}
+const unstroke = u => { const z = u.h && u.h.pz; if (z && z.k === 'stroke' && z.t < z.dur) z.dur = z.t; };   /* [wave3] the hand off the camel the moment he's done (the pose clock can lag the tend's) */
+function traderLife(u, dt, P, W, cmd, pd, busy) {
+  const S = u.s, R = u.roam, T = R.tend;
+  if (busy) { if (T.ph === 'go') { u.path = null; T.ph = 'idle'; T.t = rnd(3, 6); T.face = null; } else if (T.ph === 'tend') { T.ph = 'idle'; T.at = 'camel'; T.t = rnd(2, 4); T.face = null; unstroke(u); } return cmd; }   // (you're talking to him: he leaves the camel be)
+  T.t -= dt;
+  if (T.ph === 'go') {
+    if (C.t > T.until) { u.path = null; T.ph = 'idle'; T.t = rnd(2, 4); T.face = null; return cmd; }
+    if (!follow(u, S.vw * u.pace() * 0.74, cmd, dt)) return cmd;
+    u.path = null; const D = T.dest;
+    if (D.c) {   // at the camel: a hand on its neck, eyes on its face, a word to it
+      const c = D.c, dur = rnd(5, 9); T.ph = 'tend'; T.t = dur; T.end = C.t + dur; T.face = Math.atan2(D.touch.x - S.pos.x, D.touch.z - S.pos.z);
+      setPose(u, 'stroke', dur, { p: D.touch }); if (u.h) u.h.fidT = dur + 1.5;   /* (no fidget over the top of it) */ gazeAt(u, c.muzzle.x, c.muzzle.y, c.muzzle.z, dur * 0.7, 1);   /* [wave3] eyes on its face (was swallowed by a // comment) */
+      if (pd < 12 && !u.bubble && Math.random() < 0.45) later2(() => u.alive && !u.gone && !u.bubble && PPL.phase === 'calm' && u.say(['Easy, easy.', 'Good girl. Good girl.', 'Shh. Nobody is selling you today.', 'You want water? Later.'], 2), rnd(0.8, 2));
+    } else { T.ph = 'idle'; T.at = D.at; T.face = D.face; T.t = D.at === 'camp' ? rnd(10, 22) : rnd(5, 9); if (D.look) gazeAt(u, D.look[0], 1.5, D.look[1], 3, 1); }
+    return cmd;
+  }
+  if (T.ph === 'tend') {
+    cmd.face = T.face; const left = T.end - C.t;
+    if (left <= 0) { T.ph = 'idle'; T.at = 'camel'; T.t = rnd(1, 2.5); T.face = null; unstroke(u); }
+    else if (u.h && left > 0.8 && (!u.h.pz || u.h.pz.k !== 'stroke') && T.dest && T.dest.touch) setPose(u, 'stroke', left, { p: T.dest.touch });   // (a wave or a word in between: then back to the camel)
+    return cmd;
+  }
+  if (T.face != null && S.speed < 0.3) cmd.face = T.face;
+  if (T.at === 'camp' && !S.up && !S.act && S.speed < 0.2 && C.t > (T.workT || 0)) { T.workT = C.t + rnd(6, 13); if (Math.random() < 0.6) S.playUp('Interact', { rate: rnd(0.55, 0.8), fade: 0.35, fadeAt: rnd(1.1, 1.8), fadeOut: 0.4 }); }   // hands at his goods
+  if (T.t > 0) return cmd;
+  // where next: from the camp, out to a camel (or a look in at the pen); from a camel, another one or home
+  const r = Math.random(); let D = null;
+  if (T.at !== 'camp' && r < 0.5) D = { x: R.x, z: R.z, at: 'camp', face: R.yaw0 };
+  else if (r < 0.85 || T.at !== 'camp') {
+    const cs = (X.world.camels || []).filter(c => c !== T.last); const c = cs.length ? cs[Math.floor(Math.random() * cs.length)] : null, sp = c && camelSpot(c);
+    if (sp) D = { x: sp.x, z: sp.z, c, touch: sp.touch };
+  } else if (groundOk(8, -68.6, null, 0.2)) D = { x: 8, z: -68.6, at: 'pen', face: Math.PI, look: [8, -74] };   // at the pen gate, looking the herd over
+  if (!D) { T.t = rnd(3, 6); return cmd; }
+  const path = findPath(S.pos.x, S.pos.z, D.x, D.z, 20000);
+  if (!path || !path.length) { T.t = rnd(3, 6); if (D.c) T.last = D.c; return cmd; }
+  const e = path[path.length - 1]; if (Math.hypot(e[0] - D.x, e[1] - D.z) > 0.6) path.push([D.x, D.z]);
+  u.path = path; T.dest = D; T.ph = 'go'; T.face = null; T.until = C.t + 40; if (D.c) T.last = D.c;
+  return cmd;
+}
+// [wave3] the far crowd at the stadium: pale hair and cream / sky-blue bobble hats on those little round heads read as
+// thumbs from the stands. Their hair layer gets real hair colours instead (dark to mid brown, black, the odd grey).
+function darkenFarHair() {
+  const HAIRS = [0x16110d, 0x2a1d14, 0x3b2818, 0x0e0e0e, 0x4a3322, 0x241a12, 0x5a4a3a].map(h => new THREE.Color(h)), hsl = {}, c = new THREE.Color();
+  X.scene.traverse(o => {
+    if (!o.isInstancedMesh || !o.instanceColor || !o.material || !o.material.customProgramCacheKey) return;
+    const k = String(o.material.customProgramCacheKey()); if (!/^sdCrowd/.test(k) || !/h$/.test(k) || o.userData.w3Hair) return;
+    o.userData.w3Hair = true; let n = 0;
+    for (let i = 0; i < o.count; i++) { o.getColorAt(i, c); c.getHSL(hsl); if (hsl.l > 0.4 || (hsl.l > 0.28 && hsl.s < 0.45 && hsl.h > 0.04 && hsl.h < 0.17)) { o.setColorAt(i, HAIRS[(i * 7 + 3) % HAIRS.length]); n++; } }
+    if (n) o.instanceColor.needsUpdate = true;
+  });
 }
 // the market group talks among themselves: one speaks, the rest look at them
 function groupLife(u, dt, cmd) {
@@ -2581,7 +2756,10 @@ function endHold(u) {
 }
 function holdFor(u, sec) { u.holdT = Math.max(u.holdT || 0, sec); }
 
-function pace() { const p = this.pers || {}; return this.paceK || (this.paceK = rnd(0.92, 1.08) * (1.04 - 0.2 * (p.age || 0)) * (0.94 + 0.1 * (p.fit ?? 0.5))); }
+function pace() {   /* [wave3] their own pace (age, fitness, mood), drifting a little as they go: nobody walks like a metronome */
+  const p = this.pers || {}; if (!this.paceK) this.paceK = rnd(0.9, 1.1) * (1.04 - 0.2 * (p.age || 0)) * (0.94 + 0.1 * (p.fit ?? 0.5)) * (p.mood === 'tired' ? 0.93 : p.mood === 'anxious' ? 1.05 : p.mood === 'cheerful' ? 1.03 : 1);
+  return this.paceK * (1 + 0.055 * Math.sin((C.t || 0) * 0.11 + this.i * 1.7) + 0.025 * Math.sin((C.t || 0) * 0.37 + this.i));
+}
 for (const k of ['say', 'pace']) void k;
 
 // ---------------------------------------------------------------- a survivor's mind

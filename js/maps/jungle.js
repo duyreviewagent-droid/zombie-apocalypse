@@ -10,6 +10,7 @@
 // the ridges, slopes the beach into the sea).
 import { jungleKit, jungleDecor, rng, smooth, clamp, lerp, fbm } from './jungle.kit.js';
 import { wetFloor, villageKit } from './jungle.kit.js';   /* [details] villageKit: the backyards */   // [gfx] the soaked forest floor
+import { wildKit } from './jungle.kit.js';   /* [wave3] monkeys, macaws, caimans */
 import { wetGround } from './decor.js';     // [gfx] mud pools in the clearings
 import { tier } from '../tex.js';   // [realism] phones / tablets: the cheaper path (no extra rock lumps, one mist layer)
 
@@ -441,7 +442,9 @@ export function buildMap(K) {
   // the crystals' own glow: a few dim green lights (pulsing slowly) so the rock round them catches it
   {
     // (the world pools its point lights: only the nearest few are real at any time, so the cave can have several)
-    const gl = [[-7, 0.6, -130, 40, 20], [-15, 0.8, -118, 25, 16], [46, 0.8, -130, 30, 18], [20, 0.6, -125, 25, 16], [70, 0.6, -125, 25, 16], [90, 0.4, -119, 25, 16]].map(([x, y, z, i, d]) => ({ l: K.light(x, y, z, 0x33ff77, i, d), base: i, ph: x * 0.1 }));
+    /* [wave3] lifted from 0.4–0.8 m to 1.7–2.2 m (and a touch dimmer): that close to the floor each one burned a hard
+       neon-green disc into the gravel under it; up here the green falls softly over the rock and the crystals */
+    const gl = [[-7, 1.7, -130, 34, 20], [-15, 1.9, -118, 22, 16], [46, 3.4, -130, 28, 20], [20, 1.8, -125, 22, 16], [70, 1.8, -125, 22, 16], [90, 1.8, -119, 22, 16]].map(([x, y, z, i, d]) => ({ l: K.light(x, y, z, 0x33ff77, i, d), base: i, ph: x * 0.1 }));
     // the work lights: warm pools under the cable every so often (the rest of the bulbs are just glow)
     for (const [x, z] of [[45, -106], [44, -120], [26, -125], [6, -124], [58, -126], [76, -125]]) { const C = CAVE.find(D => inRect(D.r, x, z)), y = C ? Math.min(C.h - 0.6, 3.0) : 3; const l = K.light(x, y, z, 0xffc880, 7, 10); gl.push({ l, base: 7, ph: x * 0.37, warm: true }); }
     W.anims.push((dt, t) => { for (const o of gl) o.l.intensity = o.base * (o.warm ? 0.92 + 0.05 * Math.sin(t * 40 + o.ph) : 0.85 + 0.15 * Math.sin(t * 0.7 + o.ph)); });
@@ -575,13 +578,14 @@ export function buildMap(K) {
   for (let i = 0; i < 9; i++) { const z = 100 + rr(-3, 3), x = RIVER_X(z) - 6 + i * 1.5; K.rock(x, z, rr(0.5, 0.8), { flat: 0.6, solid: false }); }
 
   // ================================================================ the jungle: giant trees, palms, the understory
+  const GI = [];
   const giant = (x, z, s = 1, v = Math.floor(R() * G.giant.length)) => {
     const y = T(x, z), ry = R() * 6.28, t = G.giant[v];
     K.inst(t.bark, M.jBark, mat4(x, y, z, ry, s, s, s)); K.inst(t.leaf, R() < 0.5 ? M.jLeaf : M.jLeaf2, mat4(x, y, z, ry, s, s, s));
     if (t.vine) K.inst(t.vine, M.jVine, mat4(x, y, z, ry, s, s, s), false);
     K.solid(x, z, t.r * s, t.r * s, ry, y + t.h * s, 'wood', y - 1);
     for (const f of t.fins) { const a = f.a + ry, L = f.L * s, d = 0.3 * s + L * 0.4; K.solid(x + Math.cos(a) * d, z - Math.sin(a) * d, L * 0.4, 0.16 * s, a, y + f.hgt * s * 0.55, 'wood', y - 1, { vault: true }); }
-    W.treeSpots.push([x, z, s * 1.8]);
+    W.treeSpots.push([x, z, s * 1.8]); GI.push({ x, z, s, y });   /* [wave3] GI: the giants (for the wildlife's limbs) */
     for (let a = 0; a < 6.28; a += 0.8) for (const d of [0, 5, 9]) { const k = cIdx(x + Math.cos(a) * d * s, z + Math.sin(a) * d * s); if (k >= 0) CANOPY[k] = 1; }
   };
   let nGiant = 0;
@@ -646,6 +650,80 @@ export function buildMap(K) {
     const x = rr(-136, 136), z = rr(103, 116); if (Math.abs(x - 40) < 5 || riverD(x, z) < 9 || inRect([14, 100, 50, 118], x, z) || inRect([44, 88, 72, 106], x, z)) continue;
     const p = G.palm[i % 3], y = T(x, z), ry = R() * 6.28, sw = rr(0.85, 1.1), sh = rr(0.85, 1.25); K.inst(p.trunk, M.jPalmBark, mat4(x, y, z, ry, sw, sh, sw)); K.inst(p.fronds, i % 2 ? M.jPalm : M.jPalm2, mat4(x, y, z, ry, sw, sh, sw), false);
     K.solid(x, z, 0.28, 0.28, 0, y + 4, 'wood', y - 1);
+  }
+
+  // ================================================================ [wave3] the wildlife: capuchins sitting on low limbs of the
+  // big trees along the trails, macaws perched at the limb ends, caimans basking on the river banks. Idle-animated
+  // (heads that watch you, tails, a caiman's gaping jaw) only when you're near; phones get fewer.
+  {
+    const WK = wildKit(K), WM = WK.M, WG = WK.G, Rw = rng(7707), rw = (a, b) => a + Rw() * (b - a), lowW = tier() > 0, wild = W.wildlife = [];
+    const grp = (x, y, z, yaw) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = yaw; K.level.add(g); return g; };
+    const mk = (geo, mat, par, sh = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = sh; m.receiveShadow = false; par.add(m); return m; };
+    const pivot = (par, at, geo, mat) => { const p = new THREE.Group(); p.position.copy(at); par.add(p); mk(geo, mat, p); return p; };
+    // the limb's top surface at a distance along it (the limb's own curve: y -0.45 → 0.6 over 0 → 4.2 m, radius 0.34 → 0.07)
+    const limbTop = lx => WG.limbTop(lx)[0];
+    const picked = [];
+    for (const t of GI.slice().sort((a, b) => trailD(a.x, a.z) - trailD(b.x, b.z))) {
+      if (picked.length >= (lowW ? 3 : 5)) break;
+      const td = trailD(t.x, t.z); if (td < 4 || td > 14 || picked.some(p => Math.hypot(p.x - t.x, p.z - t.z) < 28)) continue;
+      picked.push(t);
+    }
+    picked.forEach((t, i) => {
+      let best = 0, bd = 1e9; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, d = trailD(t.x + Math.cos(a) * 6, t.z + Math.sin(a) * 6); if (d < bd) { bd = d; best = a; } }
+      const dx = Math.cos(best), dz = Math.sin(best), ry = Math.atan2(-dz, dx), Y = t.y + rw(4.3, 5.1), P = (lx, lz = 0) => [t.x + lx * Math.cos(ry) + lz * Math.sin(ry), t.z - lx * Math.sin(ry) + lz * Math.cos(ry)];
+      K.xadd(WG.limb, M.jBark, mat4(t.x, Y, t.z, ry));
+      { const [ex, ez] = P(4.3); K.inst(G.leafClump, Rw() < 0.5 ? M.jLeaf : M.jLeaf2, mat4(ex, Y + 1.1, ez, Rw() * 6, 1.3, 0.8, 1.3)); }
+      const fwd = Math.atan2(dx, dz);
+      // a capuchin (two on some limbs, the second facing back along it)
+      for (const [lx, back] of (i % 2 === 0 && !lowW ? [[1.9, false], [2.9, true]] : i === 3 ? [] : [[2.2, false]])) {
+        const [x, z] = P(lx, WG.limbTop(lx)[1]), g = grp(x, Y + limbTop(lx), z, fwd + (back ? Math.PI : 0) + rw(-0.4, 0.4));
+        mk(WG.monkey.body, WM.wFur, g); const head = pivot(g, WG.monkey.HP, WG.monkey.head, WM.wFur), tail = pivot(g, WG.monkey.TP, WG.monkey.tail, WM.wFur);
+        wild.push({ kind: 'monkey', g, head, tail, x, y: Y, z, ph: Rw() * 40, look: 0, pitch: 0, tgt: 0, nt: 0 });
+      }
+      // a pair of macaws towards the end of the limb, side by side
+      if (i % 2 === 1 || i === 0) for (const [lx, k] of [[3.55, i % 2], [3.85, (i + 1) % 2]]) {
+        const [x, z] = P(lx, WG.limbTop(lx)[1]), g = grp(x, Y + limbTop(lx) - 0.01, z, fwd + Math.PI / 2 + rw(-0.3, 0.3) + (k ? Math.PI : 0));
+        mk(WG.macaw[k].body, WM.wFeather, g); const head = pivot(g, WG.macaw[k].HP, WG.macaw[k].head, WM.wFeather);
+        wild.push({ kind: 'macaw', g, head, x, y: Y, z, ph: Rw() * 40, look: 0, tilt: 0, tgt: 0, tt2: 0, nt: 0 });
+      }
+    });
+    // caimans: on the bank just above the waterline, head to the water, tilted with the slope
+    for (const [zb, side] of [[80, 1], [18, -1], [-62, 1]].slice(0, lowW ? 1 : 3)) {
+      let d = 3.5; while (d < 9 && T(RIVER_X(zb) + side * d, zb) < -0.48) d += 0.2;
+      d += 0.7; const x = RIVER_X(zb) + side * d, z = zb, yaw = side > 0 ? -Math.PI / 2 : Math.PI / 2, yaw2 = yaw + rw(-0.35, 0.35);
+      const fx = Math.sin(yaw2), fz = Math.cos(yaw2), yh = T(x + fx * 0.9, z + fz * 0.9), yt = T(x - fx * 1.1, z - fz * 1.1), y = Math.max(T(x, z), -0.5);
+      const g = grp(x, y - 0.03, z, yaw2); g.rotation.order = 'YXZ'; g.rotation.x = Math.atan2(yt - yh, 2.0);
+      mk(WG.caiman.body, WM.wHide, g); const head = pivot(g, WG.caiman.HP, WG.caiman.head, WM.wHide), jaw = pivot(head, WG.caiman.JP, WG.caiman.jaw, WM.wHide), tail = pivot(g, WG.caiman.TP, WG.caiman.tail, WM.wHide);
+      K.solid(x, z, 0.32, 1.0, yaw2, y + 0.3, 'wood', y - 0.3, { vault: true });
+      K.paint(x, z, 1.6, 'mud', 0.35);
+      wild.push({ kind: 'caiman', g, head, jaw, tail, x, y, z, yaw: yaw2, ph: Rw() * 40, look: 0, gape: 0 });
+    }
+    W.anims.push((dt, t, f) => {
+      const px = f ? f.x : 0, pz = f ? f.z : 0, py = f && f.y != null ? f.y : 0;
+      for (const a of wild) {
+        const dx = px - a.x, dz = pz - a.z; if (Math.abs(dx) > 55 || Math.abs(dz) > 55) continue;
+        const tt = t + a.ph, d2 = dx * dx + dz * dz, ry = a.g.rotation.y, c = Math.cos(ry), s = Math.sin(ry), lx = dx * c - dz * s, lz = dx * s + dz * c;
+        if (a.kind === 'monkey') {
+          let want = 0.6 * Math.sin(tt * 0.31) + 0.3 * Math.sin(tt * 1.07), wp = 0.1;
+          if (d2 < 324) { want = Math.max(-1.3, Math.min(1.3, Math.atan2(lx, lz))); wp = Math.min(0.8, Math.atan2(a.y + 0.3 - py - 1.5, Math.sqrt(d2))); }
+          a.look += (want - a.look) * Math.min(1, dt * 3); a.pitch += (wp - a.pitch) * Math.min(1, dt * 3);
+          a.head.rotation.set(a.pitch + 0.05 * Math.sin(tt * 2.3), a.look, 0.12 * Math.sin(tt * 0.5));
+          a.tail.rotation.set(0.12 * Math.sin(tt * 0.7), 0, 0.18 * Math.sin(tt * 0.9 + 1));
+        } else if (a.kind === 'macaw') {
+          if (t > a.nt) { a.nt = t + 0.6 + ((a.ph * 7.3 + t * 1.7) % 1) * 2.2; a.tgt = Math.sin(t * 3.7 + a.ph) * 1.2; a.tt2 = Math.sin(t * 5.1 + a.ph) > 0.5 ? 0.45 : 0; }
+          a.look += (a.tgt - a.look) * Math.min(1, dt * 14); a.tilt += (a.tt2 - a.tilt) * Math.min(1, dt * 10);
+          a.head.rotation.set(0.1 * Math.sin(tt * 0.8), a.look, a.tilt);
+          a.g.rotation.x = 0.03 * Math.sin(tt * 1.3);
+        } else {
+          const close = d2 < 16, want = close ? Math.max(-0.5, Math.min(0.5, Math.atan2(lx, lz))) : 0.06 * Math.sin(tt * 0.1);
+          a.look += (want - a.look) * Math.min(1, dt * (close ? 4 : 0.5));
+          const g0 = close ? (Math.sin(tt * 9) > 0.2 ? 0.55 : 0.0) : (Math.sin(tt * 0.07) > -0.3 ? 0.3 : 0.04);   /* basking with the mouth open; snaps when you come close */
+          a.gape += (g0 - a.gape) * Math.min(1, dt * (close ? 12 : 0.6));
+          a.head.rotation.set(-a.gape * 0.25, a.look, 0); a.jaw.rotation.set(a.gape, 0, 0);
+          a.tail.rotation.set(0, 0.12 * Math.sin(tt * 0.23) + (close ? 0.25 * Math.sin(tt * 3) : 0), 0);
+        }
+      }
+    });
   }
 
   // ================================================================ the beach: sand, the expedition's camp, the dock

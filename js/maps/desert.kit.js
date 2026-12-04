@@ -756,9 +756,14 @@ export function desertExtras(K) {   // [details] materials (K.MAT d_*) + geometr
   M.tWater = std({ color: 0x46564a, roughness: 0.06, metalness: 0.3 });
   M.tumble = std({ color: 0x9a8058, roughness: 1 });
   M.rope = std({ color: 0x8a6a44, roughness: 1 });
+  /* [wave3] the village animals' coats (the camel wool texture, tinted; vertex colours do bellies, noses, hooves) */
+  const coat = c => std({ ...rel(fur, 0.6, 1.2), color: c, vertexColors: true, roughness: 0.95 });
+  M.dog0 = coat(0xc89a62); M.dog1 = coat(0x5a4a3c); M.dog2 = coat(0xe0d2b8);
+  M.goat0 = coat(0xeee8dc); M.goat1 = coat(0x3a3430); M.goat2 = coat(0x9a6a42);
+  M.donkey = coat(0x8e8780);
   for (const [k, m] of Object.entries(M)) { K.MAT['d_' + k] = m; K.TILE['d_' + k] = 2; }
   const G = extraGeo();
-  XTRA = { K, M, G, C: camelGeo() };
+  XTRA = { K, M, G, C: camelGeo(), Q: critterGeo() };   /* [wave3] Q: dogs, goats, the donkey */
   return XTRA;
 }
 const plain = g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; };
@@ -889,4 +894,79 @@ export function camelGeo() {
   const tail = merge([prep(seg(V(0, 0, 0), V(0, -0.52, -0.09), 0.035, 0.022, 6), W1), prep(new THREE.ConeGeometry(0.05, 0.2, 7).rotateX(PI).translate(0, -0.6, -0.1), [0.45, 0.36, 0.3])]);
   CAMG = { stand: merge(stand), kush: merge(kush), neck, head: headG, jaw, tail, NP, HP, JP: V(0, -0.075, 0.04), TP: V(0, 1.5, -0.95), drop: D };
   return CAMG;
+}
+
+// ================================================================ [wave3] village animals: stray dogs, goats, a donkey
+// Built like the camels: shaped primitives merged per animal with a vertex-colour pass (pale bellies and muzzles,
+// dark noses, hooves, eyes, a donkey's dorsal stripe), one fur material per coat; the head (and tail) are their own
+// small meshes so the map can turn them for a couple of rotations a frame. Body space: +z forward, y up, feet at 0.
+let CRG = null;
+export function critterGeo() {
+  if (CRG) return CRG;
+  const PI = Math.PI, V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
+  const prep = (g, col) => { g.computeVertexNormals(); g = plain(g); const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const v = typeof col === 'function' ? col(p.getX(i), p.getY(i), p.getZ(i)) : col; c[i * 3] = v[0]; c[i * 3 + 1] = v[1]; c[i * 3 + 2] = v[2]; } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g; };
+  const ell = (rx, ry, rz, x, y, z, ws = 12, hs = 8) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz).translate(x, y, z);
+  const seg = (a, b, r0, r1, n = 8) => { const d = V().subVectors(b, a), L = d.length(); const g = new THREE.CylinderGeometry(r1, r0, L, n, 1); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())); g.translate(a.x, a.y, a.z); return g; };
+  const tube = (pts, r0, r1, n = 7) => { const cv = new THREE.CatmullRomCurve3(pts), S = 10, g = new THREE.TubeGeometry(cv, S, 1, n, false), p = g.attributes.position, c = V();
+    for (let i = 0; i < p.count; i++) { const t = Math.floor(i / (n + 1)) / S; cv.getPointAt(t, c); const rr = r0 + (r1 - r0) * t; p.setXYZ(i, c.x + (p.getX(i) - c.x) * rr, c.y + (p.getY(i) - c.y) * rr, c.z + (p.getZ(i) - c.z) * rr); } return g; };
+  const merge = parts => { const m = mergeGeometries(parts); m.computeBoundingSphere(); return m; };
+  const W1 = [1, 1, 1], DARK = [0.08, 0.07, 0.06], HOOF = [0.22, 0.19, 0.16], PALE = [1.25, 1.22, 1.15];
+  // a torso: an ellipsoid with a deeper chest, a tucked waist and a darker back / paler belly
+  const torso = (rx, ry, rz, cy, cz = 0, col = null) => {
+    const g = new THREE.SphereGeometry(1, 20, 14).scale(rx, ry, rz), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (y < 0 && z > 0) y -= 0.18 * ry * (z / rz) * (-y / ry); if (y < 0 && z < -0.2 * rz) y += 0.22 * ry * ((-z / rz - 0.2) / 0.8) * (-y / ry); p.setXYZ(i, x, y + cy, z + cz); }
+    return prep(g, col || ((x, y) => y > cy + ry * 0.7 ? [0.8, 0.76, 0.72] : y < cy - ry * 0.55 ? [1.12, 1.08, 1.04] : W1));
+  };
+  // a leg: upper and lower segments with a knee knob, a hoof or a paw
+  const leg = (out, x, top, knee, foot, r0, r1, hoof) => {
+    out.push(prep(seg(V(x, knee[0], knee[1]), V(x, top[0], top[1]), r1 * 1.15, r0), W1), prep(ell(r1 * 1.25, r1 * 1.4, r1 * 1.3, x, knee[0], knee[1], 8, 6), W1), prep(seg(V(x, foot[0], foot[1]), V(x, knee[0], knee[1]), r1 * 0.85, r1), W1));
+    if (hoof) out.push(prep(new THREE.CylinderGeometry(r1 * 0.9, r1 * 1.1, hoof, 8).translate(x, hoof / 2, foot[1]), HOOF));
+    else out.push(prep(ell(r1 * 1.15, r1 * 0.75, r1 * 1.6, x, r1 * 0.7, foot[1] + r1 * 0.7, 8, 6), W1));
+  };
+  const eyes = (out, x, y, z, r) => { for (const s of [-1, 1]) out.push(prep(ell(r, r, r * 0.8, s * x, y, z, 8, 6), DARK)); };
+  const C = {};
+  // ---- the stray dog (a lean, short-coated village dog, ~0.55 m at the shoulder): standing, and lying sphinx-like
+  {
+    const b = [torso(0.12, 0.125, 0.3, 0.44), prep(ell(0.1, 0.125, 0.13, 0, 0.44, 0.19), (x, y) => y < 0.38 ? [1.15, 1.1, 1.05] : W1)];
+    for (const s of [-1, 1]) { const x = s * 0.07; b.push(prep(ell(0.055, 0.11, 0.1, x, 0.42, -0.19), W1)); leg(b, x, [0.4, 0.2], [0.22, 0.22], [0.02, 0.22], 0.04, 0.026); leg(b, x, [0.38, -0.22], [0.16, -0.29], [0.02, -0.24], 0.045, 0.024); }
+    b.push(prep(seg(V(0, 0.47, 0.22), V(0, 0.6, 0.34), 0.075, 0.055), W1));
+    const lie = [torso(0.13, 0.105, 0.29, 0.14, -0.03), prep(ell(0.1, 0.1, 0.12, 0, 0.15, 0.16), W1)];
+    for (const s of [-1, 1]) { lie.push(prep(seg(V(s * 0.07, 0.07, 0.17), V(s * 0.07, 0.03, 0.38), 0.032, 0.026), W1), prep(ell(0.03, 0.02, 0.045, s * 0.07, 0.02, 0.41, 8, 6), W1)); lie.push(prep(ell(0.065, 0.08, 0.13, s * 0.11, 0.1, -0.17), W1), prep(ell(0.026, 0.02, 0.05, s * 0.15, 0.02, -0.02, 8, 6), W1)); }
+    lie.push(prep(seg(V(0, 0.16, 0.2), V(0, 0.25, 0.29), 0.075, 0.055), W1));
+    const hd = [prep(ell(0.065, 0.07, 0.08, 0, 0.02, 0.01), W1), prep(new THREE.SphereGeometry(1, 10, 8).scale(0.036, 0.035, 0.085).translate(0, -0.015, 0.1), (x, y, z) => z > 0.15 ? [0.6, 0.55, 0.5] : W1), prep(ell(0.02, 0.016, 0.014, 0, 0.0, 0.185, 8, 6), DARK), prep(ell(0.03, 0.014, 0.07, 0, -0.045, 0.08, 8, 6), W1)];
+    for (const s of [-1, 1]) hd.push(prep(new THREE.ConeGeometry(0.028, 0.08, 6).translate(0, 0.04, 0).rotateX(-0.15).rotateZ(-s * 0.35).translate(s * 0.04, 0.07, -0.015), (x, y, z) => z > -0.005 ? [0.75, 0.68, 0.62] : W1));
+    eyes(hd, 0.042, 0.035, 0.06, 0.012);
+    C.dog = { body: merge(b), lie: merge(lie), head: merge(hd), HP: V(0, 0.62, 0.36), HPlie: V(0, 0.27, 0.31),
+      tail: merge([prep(tube([V(0, 0, 0), V(0, -0.06, -0.1), V(0, -0.17, -0.15), V(0, -0.24, -0.12)], 0.024, 0.012), W1)]), TP: V(0, 0.5, -0.29),
+      tailLie: merge([prep(tube([V(0, 0, 0), V(0.06, -0.06, -0.08), V(0.14, -0.08, -0.06), V(0.2, -0.08, 0.06)], 0.024, 0.012), W1)]), TPlie: V(0, 0.14, -0.31) };
+  }
+  // ---- the goat (~0.65 m: a deep barrel, thin legs on dark hooves, swept-back horns, a beard, a short flagged tail)
+  {
+    const b = [torso(0.15, 0.17, 0.36, 0.6)];
+    for (const s of [-1, 1]) { const x = s * 0.08; b.push(prep(ell(0.07, 0.12, 0.1, x, 0.58, 0.22), W1), prep(ell(0.07, 0.13, 0.12, x, 0.56, -0.22), W1)); leg(b, x, [0.52, 0.24], [0.3, 0.25], [0.0, 0.24], 0.036, 0.024, 0.05); leg(b, x, [0.52, -0.25], [0.27, -0.31], [0.0, -0.26], 0.04, 0.024, 0.05); }
+    const gNB = V(0, 0.62, 0.27), gNeck = merge([prep(seg(V(0, 0.64, 0.28), V(0, 0.86, 0.4), 0.075, 0.05), W1), prep(ell(0.07, 0.08, 0.07, 0, 0.64, 0.28, 8, 6), W1)].map(g => g.translate(-gNB.x, -gNB.y, -gNB.z)));
+    const hd = [prep(ell(0.06, 0.07, 0.08, 0, 0.02, 0), W1), prep(new THREE.SphereGeometry(1, 10, 8).scale(0.042, 0.05, 0.1).rotateX(0.35).translate(0, -0.045, 0.09), (x, y, z) => z > 0.16 ? [0.55, 0.5, 0.46] : W1), prep(new THREE.ConeGeometry(0.022, 0.08, 6).rotateX(PI).translate(0, -0.12, 0.08), [0.7, 0.66, 0.6])];
+    for (const s of [-1, 1]) {
+      hd.push(prep(ell(0.06, 0.014, 0.026, 0, 0, 0, 8, 6).rotateZ(s * 0.5).translate(s * 0.075, 0.01, -0.02), W1));
+      hd.push(prep(tube([V(s * 0.025, 0.07, 0.0), V(s * 0.032, 0.13, -0.04), V(s * 0.045, 0.15, -0.11), V(s * 0.06, 0.12, -0.17)], 0.018, 0.006, 6), [0.42, 0.38, 0.32]));
+    }
+    eyes(hd, 0.048, 0.035, 0.035, 0.012);
+    C.goat = { body: merge(b), neck: gNeck, NB: gNB, head: merge(hd), HP: V(0, 0.86, 0.4), tail: merge([prep(new THREE.ConeGeometry(0.03, 0.1, 6).translate(0, 0.05, 0).rotateX(-0.6), W1)]), TP: V(0, 0.68, -0.34) };
+  }
+  // ---- the donkey (~1.05 m: a big head on a thick neck, long ears, a pale muzzle and belly, the dark dorsal stripe
+  // and shoulder cross, a stiff dark mane, a cow-like tail with a tuft)
+  {
+    const tcol = (x, y, z) => (y > 1.17 && Math.abs(x) < 0.045) || (Math.abs(z - 0.36) < 0.035 && y > 0.98) ? [0.45, 0.42, 0.4] : y < 0.78 ? PALE : W1;
+    const b = [torso(0.22, 0.26, 0.56, 0.95, 0, tcol)];
+    for (const s of [-1, 1]) { const x = s * 0.12; b.push(prep(ell(0.1, 0.2, 0.16, x, 0.88, 0.38), W1), prep(ell(0.11, 0.22, 0.2, x, 0.88, -0.38), W1)); leg(b, x, [0.8, 0.4], [0.44, 0.42], [0.0, 0.41], 0.06, 0.04, 0.08); leg(b, x, [0.82, -0.42], [0.42, -0.5], [0.0, -0.43], 0.065, 0.04, 0.08); }
+    const dNB = V(0, 1.02, 0.4), dNeck = merge([prep(seg(V(0, 1.0, 0.42), V(0, 1.33, 0.72), 0.16, 0.1, 10), (x, y) => y < 1.08 ? PALE : W1), prep(seg(V(0, 1.14, 0.42), V(0, 1.44, 0.7), 0.03, 0.035, 6).scale(0.8, 1, 1), [0.35, 0.32, 0.3]), prep(ell(0.15, 0.17, 0.13, 0, 1.0, 0.42, 10, 8), W1)].map(g => g.translate(-dNB.x, -dNB.y, -dNB.z)));
+    const hd = [prep(ell(0.09, 0.1, 0.12, 0, 0.03, -0.01), W1), prep(new THREE.SphereGeometry(1, 12, 10).scale(0.075, 0.085, 0.18).rotateX(0.45).translate(0, -0.1, 0.15), (x, y, z) => z > 0.18 || y < -0.15 ? [1.4, 1.38, 1.32] : W1)];
+    for (const s of [-1, 1]) { hd.push(prep(ell(0.012, 0.018, 0.01, s * 0.03, -0.17, 0.29, 6, 4), DARK)); hd.push(prep(new THREE.ConeGeometry(0.045, 0.27, 7).scale(1, 1, 0.55).translate(0, 0.135, 0).rotateX(-0.25).rotateZ(-s * 0.32).translate(s * 0.05, 0.1, -0.06), (x, y) => y > 0.3 ? [0.3, 0.28, 0.26] : W1)); }
+    hd.push(prep(ell(0.03, 0.04, 0.03, 0, 0.12, 0.0, 8, 6), [0.35, 0.32, 0.3]));
+    eyes(hd, 0.075, 0.045, 0.04, 0.016);
+    C.donkey = { body: merge(b), neck: dNeck, NB: dNB, head: merge(hd), HP: V(0, 1.33, 0.72),
+      tail: merge([prep(seg(V(0, -0.46, -0.08), V(0, 0, 0), 0.022, 0.032, 6), W1), prep(new THREE.ConeGeometry(0.05, 0.2, 7).rotateX(PI).translate(0, -0.55, -0.09), [0.3, 0.28, 0.26])]), TP: V(0, 1.02, -0.56) };
+  }
+  CRG = C;
+  return C;
 }

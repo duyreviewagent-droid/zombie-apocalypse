@@ -18,7 +18,7 @@ import { Soldier } from '../soldier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';   // [push]
 import * as LOOKS from '../looks.js';
 import { addWorldShader, gfxOff } from './decor.js';   // [gfx] the pitch's mowing sheen, the floodlight beams
-import { textures, signAtlas, barsTexture, geos, builder, rng, bakePerson, personSource, HOME, AWAY, stadiumDecor } from './stadium.kit.js';
+import { textures, signAtlas, barsTexture, geos, builder, rng, bakePerson, personSource, HOME, AWAY, stadiumDecor, flagMaterials, merchMaterials } from './stadium.kit.js';
 const Q_HAS = k => { try { return new URLSearchParams(location.search).has(k); } catch { return false; } };
 const Q_NOREAL = () => Q_HAS('noreal');   // (test hooks: ?noreal — the far crowd figures only; ?nomatch — nobody on the pitch)
 
@@ -701,7 +701,7 @@ export function buildMap(K) {
     K.solid((gx + back) / 2, 3.7, 1.0, 0.05, 0, 2.3, 'metal', 0, { window: true });
     K.solid(back, 0, 0.05, 3.7, 0, 2.0, 'metal', 0, { window: true });
     // corner flags
-    for (const sz of [-1, 1]) { K.WX(G.cyl, MAT.yellowPaint, gx, 0.75, sz * PZ, 0, 0.03, 1.5, 0.03); K.xadd(G.flag, MAT.sdSeatC, K.mat4(gx, 1.3, sz * PZ, s * sz > 0 ? 0.6 : 2.5, 1, 1, 1), false); }
+    for (const sz of [-1, 1]) { K.WX(G.cyl, MAT.yellowPaint, gx, 0.75, sz * PZ, 0, 0.03, 1.5, 0.03); K.xadd(G.flagCloth, flagMaterials().corner, K.mat4(gx, 1.3, sz * PZ, s * sz > 0 ? 0.6 : 2.5, 0.25, 0.27, 1), false); }   /* [wave3] cloth, both sides, in the wind */
   }
   // LED ad boards round the pitch (low: you can vault them)
   const boardRun = (x0, z0, x1, z1) => {
@@ -830,7 +830,7 @@ export function buildMap(K) {
     K.WX(G.ball, bronze, 0.5, 1.76, -91.55, 0, 1.45, 1.45, 1.45);
     K.solid(0, -92, 0.5, 0.5, 0, 4.3, 'metal');
     sign(['JIMMY "THE ANCHOR" REID', '1931 — 2004 · 512 GAMES'], 0, 0.9, -90.38, 0, 2.6, 0.6, '#3a2a1a', '#e8d8a0');
-    for (const x of [-9, -6, -3, 3, 6, 9]) { K.WX(G.pole, MAT.alu, x, 0, -99, 0, 1, 9, 1); K.xadd(G.flag, x % 2 ? MAT.sdSeatC : MAT.sdSeatB, K.mat4(x, 8.2, -99, 0.3, 4, 4, 1), false); K.solid(x, -99, 0.12, 0.12, 0, 9, 'metal'); }
+    for (const x of [-9, -6, -3, 3, 6, 9]) { K.WX(G.pole, MAT.alu, x, 0, -99, 0, 1, 9, 1); K.xadd(G.flagCloth, x % 2 ? flagMaterials().home : flagMaterials().away, K.mat4(x + 0.06 * Math.cos(0.3), 8.25, -99 - 0.06 * Math.sin(0.3), 0.3, 1, 1, 1), false);   /* [wave3] printed cloth flags that ripple (were flat seat-plastic slabs) */ K.solid(x, -99, 0.12, 0.12, 0, 9, 'metal'); }
     for (const [x, z] of [[-60, -96], [-45, -100], [-28, -100], [28, -100], [45, -100], [60, -96], [-90, -90], [90, -90]]) { const s = 1.0 + R() * 0.3; K.tree(x, z, s, 0); K.solid(x, z, 0.36 * s, 0.36 * s, 0, 2.6, 'wood'); K.solid(x, z, 0.55 * s, 0.55 * s, Math.PI / 4, 0.5, 'wood'); }   // [hit] the trunk and the root flare
     for (let x = -77; x <= 77; x += 22) K.streetLamp(x, -76, Math.PI);   // (none on the axis of the main entrance)
   }
@@ -920,10 +920,11 @@ export function buildMap(K) {
       K.WX(G.box, cm, x, 2.55, z, 0, 3.1, 0.1, 3.1); K.WX(new THREE.ConeGeometry(0.5, 1, 4), cm, x, 2.85, z, Math.PI / 4, 4.3, 0.5, 4.3);   /* the peaked roof */
       sign(['OFFICIAL CLUB SHOP', 'SCARVES $15 · SHIRTS $45'], x, 2.32, z - 1.56, Math.PI, 3.0, 0.4, HOME.col, '#ffffff');
       K.block(x, 0, z - 0.9, 1.3, 0.8, 0.4, 0, f => f === 'top' ? 'white' : 'sdClad', 'metal');
-      for (let k = 0; k < 6; k++) K.WX(G.box, k % 2 ? MAT.sdSeatB : MAT.sdSeatC, x - 1.05 + k * 0.42, 0.83, z - 0.9, 0, 0.3, 0.05, 0.6);
+      for (let k = 0; k < 6; k++) K.WX(G.box, merchMaterials().scarf, x - 1.05 + k * 0.42, 0.83 + (k % 3) * 0.012, z - 0.9, (k % 2 - 0.5) * 0.08, 0.3, 0.05 + (k % 3) * 0.024, 0.6);   /* [wave3] knitted bar scarves, folded in piles */
       K.WX(G.cyl, MAT.chrome, x, 1.75, z + 1.0, 0, 0.025, 2.6, 0.025, 0, Math.PI / 2);
       for (const lx of [-1.3, 1.3]) K.WX(G.cyl, MAT.chrome, x + lx, 0.875, z + 1.0, 0, 0.03, 1.75, 0.03);
-      for (let k = 0; k < 8; k++) K.WX(G.box, k % 3 === 2 ? MAT.sdSeatB : MAT.sdSeatC, x - 1.05 + k * 0.3, 1.33, z + 1.0, 0.1, 0.04, 0.75, 0.5);
+      /* [wave3] face-out, the crest and sponsor towards the queue (side-on along the rail they read as thin red sticks from the counter) */
+      for (let k = 0; k < 4; k++) { const sx = x - 0.93 + k * 0.62, ry = Math.PI / 2 + ((k * 37) % 7 - 3) * 0.02; K.xadd(G.shirt, k % 2 ? merchMaterials().away : merchMaterials().home, K.mat4(sx, 1.71, z + 1.0 + (k % 2) * 0.02, ry), false); K.xadd(G.hanger, MAT.chrome, K.mat4(sx, 1.71, z + 1.0 + (k % 2) * 0.02, ry), false); }   /* [wave3] replica shirts on hangers (were flat slabs) */
       K.solid(x, z + 1.0, 1.35, 0.3, 0, 1.8, 'cloth');
       K.container('shelf', x, z - 0.5, 0.9, 'Club shop stall', Math.PI); }
     // bins: green litter bins on the paving, wheelie bins behind the food trucks
@@ -933,10 +934,9 @@ export function buildMap(K) {
     for (const [bx, bz, m] of [[-59.2, -89.2, MAT.greenPaint], [-58.4, -89.2, MAT.darkMetal], [17.2, -94.8, MAT.bluePaint || MAT.darkMetal]]) {
       K.WX(G.box, m, bx, 0.58, bz, 0, 0.58, 1.0, 0.72); K.WX(G.box, MAT.black, bx, 1.1, bz + 0.03, 0, 0.62, 0.05, 0.8); for (const dx of [-0.22, 0.22]) K.WX(G.wheel, MAT.rubber, bx + dx, 0.1, bz - 0.33, 0, 0.2, 0.2, 0.2);
       K.solid(bx, bz, 0.3, 0.38, 0, 1.12, 'plastic', 0, { vault: true }); }
-    // feather flags in the club colours by the trucks and the stand (phones: fewer)
-    if (!lo) for (const [fx, fz, k] of [[-52, -84.2, 0], [-60.5, -84.4, 1], [17.4, -90.5, 1], [44.8, -80.2, 0], [49.2, -80.2, 1]]) {
-      K.WX(G.cyl, MAT.alu, fx, 1.7, fz, 0, 0.035, 3.4, 0.035); K.WX(G.box, k ? MAT.sdSeatB : MAT.sdSeatC, fx + 0.33, 2.15, fz, 0, 0.62, 2.3, 0.015);
-      K.WX(G.cyl, MAT.alu, fx + 0.33, 3.33, fz, 0, 0.02, 0.66, 0.02, 0, Math.PI / 2); K.WX(G.cyl, MAT.black, fx, 0.04, fz, 0, 0.4, 0.08, 0.4);
+    // feather flags in the club colours by the trucks and the stand (phones: fewer)   /* [wave3] the one by Harbor Brew moved 0.9 m west: its pole stood in the litter bin */
+    if (!lo) for (const [fx, fz, k] of [[-52, -84.2, 0], [-60.5, -84.4, 1], [16.5, -90.5, 1], [44.8, -80.2, 0], [49.2, -80.2, 1]]) {
+      K.WX(G.cyl, MAT.alu, fx, 1.7, fz, 0, 0.035, 3.4, 0.035); K.xadd(G.feather, k ? flagMaterials().featherB : flagMaterials().featherH, K.mat4(fx + 0.04, 0.95, fz, 0, 1, 1, 1), false);   /* [wave3] a real feather banner (was a flat 2 cm slab) */ K.WX(G.cyl, MAT.black, fx, 0.04, fz, 0, 0.4, 0.08, 0.4);
       K.solid(fx, fz, 0.1, 0.1, 0, 3.4, 'metal'); }
     // more barrier sections: a run lining each truck's queue
     for (const [bx, bz] of [[-58.2, -83.2], [-53.8, -83.2], [18.8, -89.2], [23.2, -89.2]]) { K.block(bx, 0, bz, 0.04, 1.1, 1.25, 0, f => f === 'px' || f === 'nx' ? 'sdBarrier' : f === 'top' ? 'metal' : null, 'metal', true); for (const q of [-1, 1]) K.WX(G.box, MAT.metal, bx, 0.03, bz + q * 1.1, 0, 0.6, 0.05, 0.08); }
@@ -1174,6 +1174,10 @@ export function buildMap(K) {
   // of the head, and on the women hair down to the shoulders and bare arms (aSex: see crowdMat). Vertex
   // shading (darker underneath) stands in for the folds and the occlusion the real ones have.
   const FS = LT > 1 ? 5 : 6;   // (round sections: fewer on phones)
+  /* [wave3] LQ: the far figures' limb / hair detail. Every fan inside 24 m on a Mac is a real character model, so the
+     far ones get the tablet's arms (no elbow caps, a 4-sided shoulder cap) and her shorter hair profile: ~160 fewer
+     triangles a fan, ~0.6 M fewer across the seated crowd, nothing you can see at that range */
+  const LQ = Math.max(LT, 1);
   const Up = new THREE.Vector3(0, 1, 0), qL = new THREE.Quaternion();
   const shade = (g, k = 1, sex = 0) => {   // non-indexed, colour = occlusion by facing (× k), aSex
     g = g.index ? g.toNonIndexed() : g; for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
@@ -1202,9 +1206,9 @@ export function buildMap(K) {
     // the back of the head down to the nape (no bare skull from behind), and the sides over the ears' tops
     new THREE.SphereGeometry(0.106, FS, 4, Math.PI * 0.86, Math.PI * 1.28, Math.PI * 0.3, Math.PI * 0.48).scale(0.88, 1.08, 1.0).translate(0, y + 0.006, z - 0.006),
     // hers: fuller over the back and sides, and down past the nape to the shoulders
-    [new THREE.LatheGeometry((LT ? [[0.0, 0.122], [0.09, 0.08], [0.106, 0.0], [0.097, -0.1], [0.112, -0.205]] : [[0.0, 0.122], [0.055, 0.112], [0.09, 0.08], [0.108, 0.03], [0.104, -0.03], [0.097, -0.09], [0.1, -0.15], [0.112, -0.205]]).map(([r, h]) => new THREE.Vector2(r, h)), FS + 1, Math.PI * 0.36, Math.PI * 1.28)
+    [new THREE.LatheGeometry((LQ ? [[0.0, 0.122], [0.09, 0.08], [0.106, 0.0], [0.097, -0.1], [0.112, -0.205]] : [[0.0, 0.122], [0.055, 0.112], [0.09, 0.08], [0.108, 0.03], [0.104, -0.03], [0.097, -0.09], [0.1, -0.15], [0.112, -0.205]]).map(([r, h]) => new THREE.Vector2(r, h)), FS + 1, Math.PI * 0.36, Math.PI * 1.28)
       .scale(0.93, 1, 0.94).translate(0, y + 0.004, z - 0.012), 1, 1]];   // (one smooth shell, crown to shoulders, round the back and sides)
-  const arms = (sh, el, wr, k, sex) => [0, 1].flatMap(i => [...(LT > 1 ? [] : [[ball(0.06 * k, sh[i], 1, 1, 1, LT ? 4 : 5, LT ? 3 : 4), 1, sex]]), [limb(sh[i], el[i], 0.056 * k, 0.047 * k), 1, sex], ...(LT ? [] : [[ball(0.047 * k, el[i]), 1, sex]]), [limb(el[i], wr[i], 0.046 * k, 0.036 * k), 1, sex]]);   // (tablets / phones: no elbow caps; phones: no shoulder caps either — the chest's own shoulders are round)   // [push] (his in sleeves, hers bare)
+  const arms = (sh, el, wr, k, sex) => [0, 1].flatMap(i => [...(LT > 1 ? [] : [[ball(0.06 * k, sh[i], 1, 1, 1, LQ ? 4 : 5, LQ ? 3 : 4), 1, sex]]), [limb(sh[i], el[i], 0.056 * k, 0.047 * k), 1, sex], ...(LQ ? [] : [[ball(0.047 * k, el[i]), 1, sex]]), [limb(el[i], wr[i], 0.046 * k, 0.036 * k), 1, sex]]);   // (tablets / phones: no elbow caps; phones: no shoulder caps either — the chest's own shoulders are round)   // [push] (his in sleeves, hers bare)
   const SEAT = (() => {   // sat: hips on the seat pan (0.5 up), thighs forward, hands on the thighs (as bakePerson's 'sit')
     const sh = [-1, 1].map(k => v3(k * 0.2, 1.0, -0.075)), el = [-1, 1].map(k => v3(k * 0.225, 0.77, -0.02)), wr = [-1, 1].map(k => v3(k * 0.175, 0.66, 0.25));
     const hp = [-1, 1].map(k => v3(k * 0.095, 0.53, -0.01)), kn = [-1, 1].map(k => v3(k * 0.105, 0.54, 0.42)), an = [-1, 1].map(k => v3(k * 0.11, 0.09, 0.47));
@@ -1640,6 +1644,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
     }
   };
   W.anims.push((dt, t, focus) => STADIUM.update(dt, focus));
+  { const fu = flagMaterials().uni.fT; W.anims.push(dt => { fu.value = (fu.value + Math.min(dt, 0.1)) % (100 * Math.PI); }); }   /* [wave3] the flags' wind (a seamless loop) */
   STADIUM.update(0, null);
   STADIUM.SPOTS = SPOTS;
 

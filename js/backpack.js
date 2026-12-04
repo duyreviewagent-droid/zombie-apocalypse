@@ -12,6 +12,7 @@ import { makeMeleeMesh } from './melee.js';
 import { makeWeaponMesh } from './weapons.js';
 import * as SND from './audio.js';
 import { ARMOR_DEF, armorModel } from './armor.js';   // [armor]
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';   // [content]
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
@@ -209,11 +210,68 @@ export function itemModel(id) {
   else if (id === 'keys') { add(new THREE.TorusGeometry(0.015, 0.0025, 5, 14), m.tin); add(new THREE.BoxGeometry(0.012, 0.05, 0.003), m.brass, 0.005, -0.035); add(new THREE.BoxGeometry(0.014, 0.045, 0.003), m.tin, -0.01, -0.032).rotation.z = 0.3; r = 0.008; }
   else if (id === 'gascan') { add(new RoundedBoxGeometry(0.24, 0.28, 0.12, 3, 0.02), m.gas); add(new THREE.CylinderGeometry(0.014, 0.018, 0.06, 8), m.gas, 0.08, 0.16).rotation.z = -0.5; r = 0.06; }
   else if (id === 'note') { add(new THREE.PlaneGeometry(0.15, 0.2), m.paper); r = 0.005; }
+  else if (CRAFTISH[id]) r = craftModel(id, add);   // [content] crafting materials and what you make (craft.js)
   else if (MELEEISH[id]) { const w = makeMeleeMesh(id); w.position.y = -0.0; g.add(w); r = 0.016; g.userData.weapon = true; }
   else if (GUNISH[id]) { const w = makeWeaponMesh(id); g.add(w); r = 0.02; g.userData.gun = true; }
   else if (ARMOR_DEF[id]) { const w = armorModel(id); g.add(w); r = 0.03; }   // [armor] a vest, a helmet, pads: held by an edge
   else { add(new THREE.BoxGeometry(0.06, 0.08, 0.03), m.white); r = 0.016; }
   g.userData.r = r; return g;
+}
+// [content] the crafting things (craft.js): a wad of plaid rags, a little red fuel can, a paper twist of nails, a short
+// bundle of boards, a card of bobby pins, a splint (two slats bound in cloth), a pick and its tension wrench
+const CRAFTISH = { cloth: 1, fuel: 1, nails: 1, boards: 1, pins: 1, splint: 1, lockpick: 1 };
+let CM = null;
+function craftMats() {
+  if (CM) return CM;
+  const plaid = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#8a2a22'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 128; i += 32) { g.fillStyle = 'rgba(20,20,40,.55)'; g.fillRect(i + 10, 0, 12, 128); g.fillRect(0, i + 10, 128, 12); g.fillStyle = 'rgba(240,220,180,.35)'; g.fillRect(i + 26, 0, 2, 128); g.fillRect(0, i + 26, 128, 2); }
+    for (let i = 0; i < 200; i++) { g.fillStyle = `rgba(60,40,20,${Math.random() * 0.12})`; g.fillRect(Math.random() * 128, Math.random() * 128, 3, 3); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const pine = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#a98557'; g.fillRect(0, 0, 256, 32);
+    for (let i = 0; i < 22; i++) { g.strokeStyle = `rgba(70,45,22,${0.08 + Math.random() * 0.15})`; g.lineWidth = 0.6 + Math.random(); const y = Math.random() * 32; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= 256; x += 32) g.lineTo(x, y + Math.sin(x * 0.02 + i) * 1.5); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  CM = {
+    rag: new THREE.MeshStandardMaterial({ map: plaid, roughness: 0.95, side: THREE.DoubleSide }),
+    red: new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.45, metalness: 0.2 }),
+    black: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.5, metalness: 0.4 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x9a9da2, roughness: 0.35, metalness: 0.9 }),
+    kraft: new THREE.MeshStandardMaterial({ color: 0xa07a4a, roughness: 0.95 }),
+    pine: new THREE.MeshStandardMaterial({ map: pine, roughness: 0.85 }),
+    gauze: new THREE.MeshStandardMaterial({ color: 0xe8e2d2, roughness: 1 }),
+    card: new THREE.MeshStandardMaterial({ color: 0xe6d8c0, roughness: 0.9 }),
+  };
+  return CM;
+}
+function craftModel(id, add) {
+  const c = craftMats();
+  if (id === 'cloth') { add(new RoundedBoxGeometry(0.12, 0.024, 0.09, 2, 0.01), c.rag).rotation.set(0.1, 0.3, 0.05); add(new RoundedBoxGeometry(0.1, 0.02, 0.08, 2, 0.009), c.rag, 0.01, 0.02, 0.005).rotation.set(-0.08, -0.4, 0.1); return 0.03; }
+  if (id === 'fuel') { add(new RoundedBoxGeometry(0.1, 0.15, 0.055, 3, 0.012), c.red); add(new THREE.CylinderGeometry(0.009, 0.012, 0.045, 10), c.black, 0.03, 0.09, 0).rotation.z = -0.4; add(new THREE.TorusGeometry(0.022, 0.006, 6, 12, Math.PI), c.red, -0.02, 0.075, 0); return 0.028; }
+  if (id === 'nails') { add(new THREE.ConeGeometry(0.03, 0.07, 10), c.kraft); for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.0016, 0.0016, 0.05, 4), c.steel, (i - 1.5) * 0.006, 0.05, (i % 2) * 0.004).rotation.z = (i - 1.5) * 0.15; return 0.022; }
+  if (id === 'boards') { for (let i = 0; i < 3; i++) add(new RoundedBoxGeometry(0.075, 0.42, 0.018, 1, 0.004), c.pine, 0, 0, (i - 1) * 0.02).rotation.y = (i - 1) * 0.05; return 0.035; }
+  if (id === 'pins') { add(new THREE.BoxGeometry(0.05, 0.07, 0.002), c.card); for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.0022, 0.05, 0.0025), c.black, (i - 1.5) * 0.009, 0, 0.002); return 0.01; }
+  if (id === 'splint') { for (const x of [-0.016, 0.016]) add(new RoundedBoxGeometry(0.025, 0.3, 0.01, 1, 0.003), c.pine, x, 0, 0); for (const y of [-0.08, 0.08]) add(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 12), c.gauze, 0, y, 0); return 0.03; }
+  if (id === 'lockpick') { add(new THREE.BoxGeometry(0.004, 0.09, 0.0015), c.steel); add(new THREE.BoxGeometry(0.012, 0.004, 0.0015), c.steel, 0.004, 0.045, 0); add(new THREE.BoxGeometry(0.004, 0.07, 0.0015), c.steel, 0.012, -0.005, 0.002); add(new THREE.BoxGeometry(0.014, 0.004, 0.0015), c.steel, 0.017, 0.03, 0.002); return 0.006; }
+  return 0.02;
+}
+// [content] the nail bat (craft.js): nails hammered every which way through the bat's head (origin at the grip, +y up the bat)
+let NAIL = null;
+function nailGeo(low) {
+  if (NAIL) return NAIL;
+  const parts = [], n = low ? 9 : 14, R = (a, b) => a + Math.random() * (b - a);
+  for (let i = 0; i < n; i++) {
+    const y = 0.46 + (i / n) * 0.2 + R(-0.012, 0.012), t = (y + 0.12) / 0.84, r = 0.016 + Math.pow(Math.max(0, t - 0.25) / 0.75, 1.6) * 0.022;
+    const L = r + R(0.03, 0.048), g = new THREE.CylinderGeometry(0.0018, 0.0012, L, 5); g.translate(0, L / 2, 0);
+    g.rotateX(Math.PI / 2 + R(-0.25, 0.25)); g.rotateY(i * 2.4 + R(-0.3, 0.3)); g.translate(0, y, 0); parts.push(g);
+  }
+  NAIL = { geo: mergeGeometries(parts), mat: new THREE.MeshStandardMaterial({ color: 0x8a8580, roughness: 0.38, metalness: 0.9 }) };
+  for (const g of parts) g.dispose();
+  return NAIL;
+}
+export function nailBat(mesh, on, low = false) {
+  if (!mesh) return;
+  let n = mesh.getObjectByName('craftNails');
+  if (on && !n) { const N = nailGeo(low); n = new THREE.Mesh(N.geo, N.mat); n.name = 'craftNails'; n.castShadow = !low; mesh.add(n); }
+  if (n) n.visible = !!on;
 }
 const MELEEISH = { knife: 1, bat: 1, crowbar: 1, machete: 1, axe: 1, katana: 1, longsword: 1, sabre: 1 }, GUNISH = { pistol: 1, shotgun: 1, sniper: 1 };
 // a copy of a real prop off a shelf (the instanced can, bottle or box) — the very one you grabbed
@@ -397,7 +455,7 @@ export class Pack {
   pulse(k = 1) { this.bulge = Math.min(1.5, this.bulge + k); }
   // what's strapped on: melee weapons not in your hand, a long gun not in your hands, your water
   setCarried(melee, gun, water) {
-    const key = melee.join(',') + '|' + (gun || '') + '|' + (water ? 1 : 0);
+    const key = melee.join(',') + '|' + (gun || '') + '|' + (water ? 1 : 0) + (this.nailBat ? '|n' : '');   // [content] nailBat: craft.js
     this.P.bottle.visible = !!water;
     if (key === this.mountKey) return;
     this.mountKey = key;
@@ -407,6 +465,7 @@ export class Pack {
     const long = melee.filter(id => id !== 'knife');
     long.slice(0, 2).forEach((id, i) => {
       const w = makeMeleeMesh(id); w.userData.id = id; w.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+      if (id === 'bat' && this.nailBat) nailBat(w, true);   // [content]
       this.mountSpec(i, w.position, w.rotation);
       mt.add(w);
     });

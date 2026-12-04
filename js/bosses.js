@@ -7,7 +7,8 @@
 // Nothing here costs anything while none of them are about (update() returns at once).
 import * as THREE from 'three';
 import { C, emit } from './state.js';
-import { Z, wake, sleep, knockDown, zombieHurt, BOSSH, BOSS_TYPES } from './zombies.js';
+import { Z, wake, sleep, knockDown, zombieHurt, BOSSH, BOSS_TYPES, SPECH, SPEC_TYPES, shape, DIFF as ZD } from './zombies.js';
+const damage = (...a) => window.ZA && window.ZA.damage && window.ZA.damage(...a);   // [content] (a bloater's gas; main.js's combat.damage, looked up late: importing combat.js here upset the module order)
 import * as SND from './audio.js';
 import { clamp } from './soldier.js';
 
@@ -39,6 +40,7 @@ export function init(ctx) {
   BOSSH.step = bossStep;
   if (X.MP && X.MP.hooks) X.MP.hooks.quake = e => { if (e.x == null) return; X.later(() => quake(null, V(e.x, 0, e.z), e.p || 1), 0.22); };   // [mpboss] (0.22 s: the host's world is shown that far behind)
   const t = X.Q && X.Q.get('boss'); if (t && BOSS_TYPES[t]) testBoss = { type: t, at: null };
+  specInit();   // [content] the special dead and the horde
   if (window.ZA) Object.assign(window.ZA, { spawnBoss, BOSS: { live, quake, pending: () => pendingGiant, clearPending: () => { pendingGiant = null; }, grid: () => grid, path: gridPath, knockPlayer, stats: () => [...live].map(u => ({ type: u.bossT, hp: Math.round(u.hp), maxHp: Math.round(u.maxHp), size: +u.s.root.scale.x.toFixed(2), sizeK: +u.sizeK.toFixed(2), walk: +u.walkSpeed.toFixed(2), run: +u.runSpeed.toFixed(2), runner: u.runner, dmgK: u.dmgK, alive: u.alive, x: +u.s.pos.x.toFixed(1), z: +u.s.pos.z.toFixed(1) })) } });
 }
 const giantUp = () => { for (const u of live) if (u.giant && u.alive && u.active) return u; return null; };
@@ -78,6 +80,7 @@ export function update(dt) {
   if (kd) knockTick(P, dt);
   if (testBoss && G.state === 'play' && P && P.alive) { testBoss.at ??= C.t + 1.2; if (C.t >= testBoss.at) { spawnBoss(testBoss.type); testBoss = null; } }
   if (pendingGiant && C.t >= pendingGiant.at) { const pg = pendingGiant; pendingGiant = null; if (!giantUp() && G.phase === 'outbreak' && P && P.alive) spawnGiant(P, pg.near); }
+  specTick(dt, G, P);   // [content]
   if (!live.size) { if (barU) showBar(null); return; }
   let best = null, bd = 1e9;
   for (const u of live) {
@@ -447,4 +450,190 @@ function rumble(power, d) {
   const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(46, t); o.frequency.exponentialRampToValueAtTime(24, t + 0.8);
   const e2 = ctx.createGain(); e2.gain.setValueAtTime(0.0001, t); e2.gain.exponentialRampToValueAtTime(g * 0.9, t + 0.02); e2.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
   o.connect(e2).connect(out); o.start(t); o.stop(t + 1);
+}
+
+// ---------------------------------------------------------------- [content] THE SPECIAL DEAD and THE HORDE
+// zombies.js rolls the specials (SPEC_TYPES) and gives them their bodies, gear and ways; here: the SCREAMER's shriek
+// calling the rest, a RIOT zombie's armour ringing, a BLOATER's gas (it bursts when it dies: a toxic cloud that burns
+// whoever's in it — everyone sees and feels it on their own machine), the counter, and now and then a HORDE: a big
+// group walking through town, with a warning first. Online the host rolls and runs all of it; clients hear the
+// shrieks and get the horde warning through 'zspec' events.
+const clouds = [];
+let hordeClock = 0, hordeNext = 0, hordeOn = null, testSpec = null, gasEl = null, gasK = 0, coughT = 0, gasHurtT = 0, cntT = 0, burpT = 0, saidScream = false, saidGas = false, hordeSeenT = -1e9;
+const HORDE_N = { EASY: 8, MEDIUM: 12, HARD: 14, EXTREME: 18, APOCALYPSE: 22, ZombieX: 24 };
+function specInit() {
+  SPECH.allow = () => X.G.phase === 'outbreak' && !mpClient() && !(X.Q && X.Q.has('nospec'));
+  SPECH.scream = (u, T) => screamOut(u, T);
+  SPECH.armor = (u, info) => {
+    const p = info.point ? info.point.clone() : V(u.s.pos.x, (u.s.gy || 0) + 1.25 * (u.sizeK || 1), u.s.pos.z);
+    SND.impact(p, 'metal', info.melee ? 1.1 : 0.85); if (X.fx && X.fx.sparks) X.fx.sparks(p, X.mobile ? 4 : 8);
+  };
+  hordeNext = rnd(240, 360);
+  if (X.MP && X.MP.hooks) X.MP.hooks.zspec = e => {
+    if (e.t === 'scr') { const u = X.MP.NETMOD && X.MP.NETMOD.zombieByNetId ? X.MP.NETMOD.zombieByNetId(e.id) : null; if (u && u.z) u.z.scream = { t: 0, done: true }; shriek(V(e.x, 1.6, e.z), u); }
+    else if (e.t === 'horde') hordeWarn(V(e.x, 0, e.z));
+  };
+  const t = X.Q && X.Q.get('zspec'); if (t && SPEC_TYPES[t]) testSpec = { type: t, at: null };
+  if (X.Q && X.Q.has('horde')) hordeNext = 4;
+  if (window.ZA) Object.assign(window.ZA, { spawnSpec, horde: () => startHorde(X.getP()), SPEC: { clouds, stats: () => Z.list.filter(u => u.active && u.specT).map(u => ({ type: u.specT, alive: u.alive, hp: Math.round(u.hp), maxHp: Math.round(u.maxHp), runner: u.runner, crawl: u.crawl, walk: +u.walkSpeed.toFixed(2), run: +u.runSpeed.toFixed(2), gear: u.specM ? u.specM.length : 0, horde: !!u.horde, state: u.z && u.z.state, x: +u.s.pos.x.toFixed(1), z: +u.s.pos.z.toFixed(1) })), horde: () => hordeOn, gas: () => gasK } });
+}
+// tests: put one in front of you
+export function spawnSpec(type = 'runner', x, z) {
+  const P = X.getP(); if (!P || !SPEC_TYPES[type]) return null;
+  if (x == null) { const yaw = P.s.yaw, f = spawnSpot(P, yaw, type === 'screamer' ? 12 : 7, 0.4); if (f) [x, z] = f; else { x = P.s.pos.x + Math.sin(yaw) * 6; z = P.s.pos.z + Math.cos(yaw) * 6; } }
+  const u = body(P); if (!u) return null;
+  wake(u, x, z, { spec: type, boss: null, state: 'idle', yaw: Math.atan2(P.s.pos.x - x, P.s.pos.z - z) });
+  return u;
+}
+// the shriek itself (the zombie's yell pitched up and doubled, a woman's scream dragged down under it)
+function shriek(p, u) {
+  if (u && u.s) u.s.talkT = 2.2;
+  SND.zombie('scream', p, 1.34); X.later(() => SND.zombie('scream', p, 1.58), 0.18);
+  if (SND.canVoice && SND.canVoice('scream', true)) SND.voice('scream', p, { female: true, pitch: 0.72, gain: 0.55, max: 90, pri: 1 });
+  const P = X.getP(); if (P && P.s.pos.distanceTo(p) < 14) C.shake = Math.max(C.shake, 0.12);
+  if (!saidScream && P && P.alive && P.s.pos.distanceTo(p) < 40) { saidScream = true; X.later(() => X.think('That scream... it\'s CALLING them.', 3.5), 1.6); }
+}
+function screamOut(u, T) {
+  const p = V(u.s.pos.x, 1.6, u.s.pos.z);
+  shriek(p, u);
+  C.noises.push({ x: p.x, z: p.z, t: X.G.t, loud: 70 });
+  if (mpHost()) X.MP.NETMOD.event('zspec', { t: 'scr', id: u.netId || 0, x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 });
+  if (!T || !T.s) return;
+  // every one of the dead near it turns and comes: close ones straight at whoever it saw, the rest to where it is
+  let n = 0;
+  for (const q of Z.list) {
+    if (q === u || !q.alive || !q.active || q.giant || q.dale || !q.z || n > 30) continue;
+    const d = q.s.pos.distanceTo(u.s.pos); if (d > 48) continue;
+    const Zb = q.z; if (Zb.state === 'chase' && Zb.tgt === T) continue;
+    n++;
+    if (Zb.state === 'feed') { if (q.s.act === 'Fixing_Kneeling') q.s.stopAct(0.3); Zb.feedOn = null; }
+    if (d < 20) { Zb.state = 'chase'; Zb.tgt = T; Zb.seen = C.t; Zb.lastSeen.copy(T.s.pos); Zb.path = null; }
+    else { Zb.state = 'investigate'; Zb.goal = V(T.s.pos.x + rnd(-4, 4), 0, T.s.pos.z + rnd(-4, 4)); Zb.t = rnd(16, 26); Zb.path = null; }
+  }
+}
+// a bloater gives way: its gut splits, a spray of black blood and filth, and a cloud of gas that hangs there
+function burst(u) {
+  const B = u.s.B, p = V(); (B.Spine1 || B.Hips || u.s.root).getWorldPosition(p); if (!(p.y > -5)) p.copy(u.s.pos).setY(0.6);
+  const P = X.getP(), Wd = W();
+  if (X.fx) {
+    for (let i = 0; i < (X.mobile ? 3 : 6); i++) X.fx.blood(p, V(rnd(-1, 1), rnd(0.3, 1), rnd(-1, 1)).normalize(), 1.6);
+    X.fx.dust(p, X.mobile ? 8 : 18, [0.4, 0.44, 0.17], 1.6);
+  }
+  if (Wd.blood) for (let i = 0; i < 3; i++) Wd.blood(p.x + rnd(-1.2, 1.2), p.z + rnd(-1.2, 1.2), 0.5 + Math.random() * 0.5, Wd.houseAt && Wd.houseAt(p.x, p.z) ? 0.036 : 0.026);
+  SND.stomp && SND.stomp(p.clone()); SND.impact(p.clone(), 'flesh', 1.6); X.later(() => SND.impact(p.clone(), 'flesh', 0.9), 0.12);
+  clouds.push({ x: p.x, z: p.z, y: Math.max(0, p.y - 0.5), t: 0, life: 9, r: 3.3, emT: 0 });
+  shape(u.s, null);   // the gut's gone flat
+  if (!P) return;
+  const d = Math.hypot(P.s.pos.x - p.x, P.s.pos.z - p.z);
+  if (d < 12) C.shake = Math.max(C.shake, 0.3 * (1 - d / 12));
+  if (d < 2.6 && P.alive && !C.godMode && !(X.DRIVE && X.DRIVE.active())) { damage(P, 12 * (ZD.cur.dmg || 1), null, { gas: true, blast: true }); gasK = 1; }
+  if (!mpClient()) for (const q of Z.list) { if (q === u || !q.alive || q.heavy) continue; const dd = q.s.pos.distanceTo(p); if (dd < 2.4) zombieHurt(q, 0, null, { knock: 0.6, dir: V(q.s.pos.x - p.x, 0, q.s.pos.z - p.z).normalize() }); }
+}
+function gasTick(dt, G, P) {
+  let inside = 0;
+  for (let i = clouds.length - 1; i >= 0; i--) {
+    const c = clouds[i]; c.t += dt; if (c.t > c.life) { clouds.splice(i, 1); continue; }
+    const k = 1 - c.t / c.life, r = c.r * (0.7 + 0.3 * Math.min(1, c.t / 1.5));
+    c.emT -= dt;
+    if (c.emT <= 0 && X.fx && P && Math.hypot(P.s.pos.x - c.x, P.s.pos.z - c.z) < 60) {
+      c.emT = X.mobile ? 0.28 : 0.12;
+      for (let j = 0; j < (X.mobile ? 1 : 2); j++) { const a = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * r * 0.85; X.fx.dust(V(c.x + Math.cos(a) * rr, c.y + 0.2 + Math.random() * 0.6, c.z + Math.sin(a) * rr), 1, [0.36 + Math.random() * 0.06, 0.42, 0.14], 1.2 + k * 0.8); }
+    }
+    if (P && P.alive) { const d = Math.hypot(P.s.pos.x - c.x, P.s.pos.z - c.z); if (d < r && (P.s.gy || 0) < c.y + 2.2) inside = Math.max(inside, k * (1 - d / r * 0.5)); }
+  }
+  // breathing it in: it burns (hp), you cough, the edges of your sight go yellow-green
+  const play = G.state === 'play' && P && P.alive && !C.godMode && !(X.DRIVE && X.DRIVE.active());
+  if (play && inside > 0) {
+    gasHurtT += dt; if (gasHurtT >= 0.5) { gasHurtT = 0; damage(P, 2.8 * inside * Math.sqrt(ZD.cur.dmg || 1), null, { gas: true }); }
+    coughT -= dt; if (coughT <= 0) { coughT = rnd(1.4, 2.2); if (SND.cough) SND.cough(null, P.body === 'michelle'); }
+    if (!saidGas) { saidGas = true; X.later(() => X.think('*cough* The gas — get OUT of it!', 3), 0.4); }
+  } else { gasHurtT = 0; coughT = Math.min(coughT, 0.3); }
+  gasK = Math.max(play ? inside : 0, gasK - dt * 0.8);
+  if (gasK > 0.01 || gasEl) {
+    if (!gasEl) { gasEl = document.createElement('div'); gasEl.id = 'zGas'; gasEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:radial-gradient(ellipse at center,rgba(150,170,40,0) 35%,rgba(120,140,30,.38) 70%,rgba(70,85,15,.72) 100%);transition:opacity .25s'; document.body.appendChild(gasEl); }
+    const o = gasK > 0.01 ? Math.min(0.95, gasK).toFixed(2) : '0'; if (gasEl._o !== o) { gasEl._o = o; gasEl.style.opacity = o; }
+  }
+}
+// the counter (access.js #zCount): the specials about, and a HORDE while one's on its way through
+function counter(G, P) {
+  const el = document.getElementById('zCount'); if (!el) return;
+  const n = {}; let any = 0, horde = 0;
+  for (const u of Z.list) { if (!u.alive || !u.active) continue; if (u.specT) { n[u.specT] = (n[u.specT] || 0) + 1; any++; } if (u.horde) horde++; }
+  let txt = '';
+  if (horde >= 3) txt += '· HORDE ' + horde + ' ';
+  else if (mpClient() && C.t - hordeSeenT < 75) { txt += '· HORDE '; horde = 3; }   // a client: the host's horde flag doesn't come over, the warning does
+  if (any) {
+    if (el.classList.contains('mobMini')) txt += '· ' + any + ' SPECIAL';
+    else { const ks = Object.keys(n).sort((a, b) => n[b] - n[a]); txt += ks.slice(0, 3).map(k => '· ' + n[k] + ' ' + (n[k] > 1 ? SPEC_TYPES[k].many : SPEC_TYPES[k].name)).join(' ') + (ks.length > 3 ? ' · +' + ks.slice(3).reduce((s, k) => s + n[k], 0) : ''); }
+  }
+  txt = txt.trim();
+  if ((el.dataset.spec || '') !== txt) { if (txt) el.dataset.spec = txt; else delete el.dataset.spec; }
+  el.classList.toggle('zHorde', horde >= 3);
+}
+function specTick(dt, G, P) {
+  if (!document.getElementById('zSpecCss')) { const st = document.createElement('style'); st.id = 'zSpecCss'; st.textContent = '#zCount[data-spec]::after{content:attr(data-spec);color:#f2c46a;font-weight:600;white-space:nowrap}#zCount.zHorde[data-spec]::after{color:#ff7a5a}'; document.head.appendChild(st); }
+  if (testSpec && G.state === 'play' && P && P.alive) { testSpec.at ??= C.t + 1.2; if (C.t >= testSpec.at) { spawnSpec(testSpec.type); testSpec = null; } }
+  // deaths (on a client too: the host's says it's down) and a bloater's burps
+  burpT -= dt; const burp = burpT <= 0; if (burp) burpT = 0.5;
+  for (const u of Z.list) {
+    if (u.horde && u.active && u.alive && (C.t - (u.hordeT ?? C.t) > 150 || (u.z && u.z.state !== 'investigate' && u.z.state !== 'chase'))) u.horde = false;   /* [content] checker: it's passed (or wandered off): no HORDE in the counter forever */
+    if (!u.specT || !u.active) continue;
+    if (!u.alive) { if (!u.specDone) { u.specDone = true; if (u.specT === 'bloater' && u.deadT < 3) X.later(() => { if (u.active && !u.alive && u.specT === 'bloater') burst(u); }, 0.35); } continue; }
+    if (burp && u.specT === 'bloater' && X.fx && P && u.s.visible && Math.random() < 0.12 && u.s.pos.distanceTo(P.s.pos) < 25) { const h = V(); (u.s.B.Head || u.s.root).getWorldPosition(h); X.fx.dust(h, X.mobile ? 1 : 3, [0.4, 0.44, 0.18], 0.5); }
+  }
+  if (clouds.length || gasK > 0 || gasEl) gasTick(dt, G, P);
+  if ((cntT -= dt) <= 0) { cntT = 0.4; if (G.state === 'play') counter(G, P); }
+  // the horde: now and then once the outbreak is on (host / single player)
+  if (G.state === 'play' && G.phase === 'outbreak' && !C.calm && P && P.alive && !mpClient()) {
+    hordeClock += dt;
+    if (hordeClock >= hordeNext && !(G.hour >= 20 && G.hour < 24)) {   /* [content] checker: not on top of events.js's night horde (22:00) */ hordeClock = 0; hordeNext = rnd(330, 500) / clamp(Math.sqrt(ZD.cur.count || 1), 0.75, 1.6); startHorde(P); }
+  }
+  if (hordeOn && hordeOn.spawnAt != null && C.t >= hordeOn.spawnAt) { const h = hordeOn; h.spawnAt = null; spawnHorde(h); }
+}
+// where it comes in from: well away (60 m), out of your sight if it can be, and with a way through to the far side
+function startHorde(P) {
+  if (!P || hordeOn && hordeOn.spawnAt != null) return null;
+  const Wd = W(), B = Wd.bounds, a0 = V(P.s.pos.x, 1.5, P.s.pos.z), b0 = V();
+  let best = null;
+  for (let pass = 0; pass < 2 && !best; pass++) for (let k = 0; k < 24 && !best; k++) {
+    const a = Math.random() * Math.PI * 2, r = rnd(52, 66), x = P.s.pos.x + Math.sin(a) * r, z = P.s.pos.z + Math.cos(a) * r;
+    if (B && (x < B.x0 + 3 || x > B.x1 - 3 || z < B.z0 + 3 || z > B.z1 - 3)) continue;
+    if (!Wd.walkable(x, z) || (Wd.houseAt && Wd.houseAt(x, z))) continue;
+    if (pass === 0 && Wd.los(a0, b0.set(x, 1.5, z))) continue;
+    let ex = null; for (let q = 0; q < 12 && !ex; q++) { const aa = a + Math.PI + rnd(-0.5, 0.5), rr = rnd(35, 55), xx = P.s.pos.x + Math.sin(aa) * rr, zz = P.s.pos.z + Math.cos(aa) * rr; if (Wd.walkable(xx, zz) && !(Wd.houseAt && Wd.houseAt(xx, zz))) ex = V(xx, 0, zz); }
+    if (!ex) ex = V(P.s.pos.x, 0, P.s.pos.z);
+    best = { from: V(x, 0, z), to: ex };
+  }
+  if (!best) return null;
+  const want = Math.round((HORDE_N[ZD.cur.name] || 12) * (X.mobile ? 0.6 : 1));
+  hordeOn = { ...best, n: want, spawnAt: C.t + 6, t: C.t };
+  hordeWarn(best.from);
+  if (mpHost()) X.MP.NETMOD.event('zspec', { t: 'horde', x: Math.round(best.from.x), z: Math.round(best.from.z) });
+  return hordeOn;
+}
+function hordeWarn(from) {
+  hordeSeenT = C.t;
+  const P = X.getP(); if (!P) return;
+  const cam = X.camera, f = V(); if (cam) cam.getWorldDirection(f); else f.set(Math.sin(P.s.yaw), 0, Math.cos(P.s.yaw));
+  const dx = from.x - P.s.pos.x, dz = from.z - P.s.pos.z, a = Math.atan2(dx, dz) - Math.atan2(f.x, f.z), rel = Math.atan2(Math.sin(a), Math.cos(a));
+  const where = Math.abs(rel) < 0.6 ? 'up ahead' : Math.abs(rel) > 2.5 ? 'behind you' : rel > 0 ? 'off to your left' : 'off to your right';
+  X.bigText('HORDE', `a big group of them is moving through town · ${where}`, 5);
+  SND.sting && SND.sting('spotted');
+  // a crowd of them, far off that way: moans on moans
+  const L = Math.hypot(dx, dz) || 1;
+  for (let i = 0; i < 7; i++) X.later(() => { const Q = X.getP(); if (!Q) return; const k = rnd(24, 34), s = rnd(-6, 6); SND.zombie(i % 3 ? 'moan' : 'groan', V(Q.s.pos.x + dx / L * k - dz / L * s, 1.5, Q.s.pos.z + dz / L * k + dx / L * s), rnd(0.82, 1.05)); }, 0.4 + i * rnd(0.35, 0.6));
+  X.later(() => X.think(['That sound... there must be dozens of them.', 'A whole crowd of them. I need to get off the street.', 'Oh no. That\'s a LOT of them.'][Math.floor(Math.random() * 3)], 3.5), 2.4);
+}
+function spawnHorde(h) {
+  const P = X.getP(), Wd = W(); if (!P) return;
+  const dir = Math.atan2(h.to.x - h.from.x, h.to.z - h.from.z); let made = 0;
+  for (let i = 0; i < h.n; i++) {
+    const u = body(P); if (!u) break;
+    let x = h.from.x, z = h.from.z;
+    for (let q = 0; q < 10; q++) { const a = Math.random() * 6.28, r = rnd(0.8, 6), xx = h.from.x + Math.cos(a) * r, zz = h.from.z + Math.sin(a) * r; if (Wd.walkable(xx, zz)) { x = xx; z = zz; break; } }
+    wake(u, x, z, { state: 'investigate', yaw: dir + rnd(-0.4, 0.4) });
+    u.horde = true; u.hordeT = C.t; u.z.goal = V(h.to.x + rnd(-5, 5), 0, h.to.z + rnd(-5, 5)); u.z.t = 160; u.z.path = null; u.z.indoor = false;
+    made++;
+  }
+  h.made = made;
 }

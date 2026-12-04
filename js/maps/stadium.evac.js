@@ -91,6 +91,9 @@ export function makeEvac(o) {
       if (F.seated) o.seat.extra.array[F.i] = ev.go;
     }
     o.seat.extra.needsUpdate = true;
+    /* [wave3] when the last seated fan is on his feet: from then on the seated figures are all folded away by the
+       shader, so the whole set (~3 M triangles on a Mac) stops being drawn */
+    E.seatOff = 0; for (const F of fans) if (F.seated) E.seatOff = Math.max(E.seatOff, F.f.ev.go + 0.7);
     E.order = fans.slice().sort((a, b) => a.f.ev.go - b.f.ev.go);
     for (const im of up.parts) im.visible = true;
     for (const im of stand.parts) im.frustumCulled = false;
@@ -102,6 +105,7 @@ export function makeEvac(o) {
     start();
     for (const F of fans) { F.f.left = true; F.f.ev.st = 3; if (F.f.box) F.f.box.off = true; }
     uni.eT.value = 1e7; zeroAll(up); zeroAll(stand); for (const im of up.parts) im.visible = false;
+    for (const im of o.seat.parts) im.visible = false;   /* [wave3] */
     E.next = E.order.length; E.active.length = 0; E.done = true; E.left = 0; S.evacDone = true;
     for (const w of POOL) free(w);
   }
@@ -110,6 +114,7 @@ export function makeEvac(o) {
     E.on = false; E.done = false; E.T = 0; uni.eT.value = -1; S.evacDone = false;
     o.seat.extra.array.fill(1e6); o.seat.extra.needsUpdate = true;
     zeroAll(up); for (const im of up.parts) im.visible = false;
+    for (const im of o.seat.parts) im.visible = true;   /* [wave3] back in their seats */
     for (const F of fans) { F.f.left = false; F.f.ev = null; if (F.f.box) F.f.box.off = false; }
     stand.list.forEach((f, i) => { if (!f.near) writeM(stand, i, f.x, f.y, f.z, f.yaw, 0, f.s); });
     stand.extra.array.fill(0); stand.extra.needsUpdate = true; stand.mat.needsUpdate = true;
@@ -170,6 +175,7 @@ export function makeEvac(o) {
     if (!E.on) { if ((poolT -= dt) <= 0 && S.phase === 'calm' && POOL.length < POOL_N && POOL_N_FAIL < 3) { poolT = 0.6; grow(); } return; }
     if (E.done) return;
     E.T += dt; uni.eT.value = E.T; E.budget = 6;
+    if (E.seatOff && E.T > E.seatOff && o.seat.parts[0].visible) for (const im of o.seat.parts) im.visible = false;   /* [wave3] */
     const cam = C.camera; if (cam) { cam.updateMatrixWorld(); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frus.setFromProjectionMatrix(pm); }
     // who gets going now (a route's last part is worked out as its first fan sets off — a few new ones a frame at most)
     while (E.next < E.order.length && E.order[E.next].f.ev.go <= E.T) {

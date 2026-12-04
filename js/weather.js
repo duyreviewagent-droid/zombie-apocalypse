@@ -4,6 +4,7 @@
 // a porch / canopy (world.rainRoofs). Desert maps also get a sandstorm about once a day and a heat-haze shimmer at noon.
 import * as THREE from 'three';
 import { tier } from './tex.js';
+import { PSCALE } from './fx.js';   // [wave3] dust motes: point size in pixels per metre at 1 m
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';   // [extra-i]
 
@@ -31,7 +32,7 @@ const SHELTER = `
   }`;
 const VS = `
   attribute vec4 drop;   // per drop: x, y, z inside the box, w: random 0..1
-  uniform float time, box, height, speed, len;
+  uniform float time, box, height, speed, len, wk;   /* [wave3] wk: streak width per metre away */
   uniform vec3 cam; uniform vec2 wind;
   varying float vA; varying vec2 vUv;
   ${SHELTER}
@@ -39,16 +40,20 @@ const VS = `
     float y = mod(drop.y - time * speed * (0.9 + drop.w * 0.2), height);
     vec2 xz = cam.xz + mod(drop.xz - cam.xz + box * 0.5, box) - box * 0.5;
     vec3 top = vec3(xz.x, cam.y - height * 0.35 + y, xz.y);
-    vec3 v = normalize(vec3(wind.x, -1.0, wind.y));
-    float L = len * (0.8 + drop.w * 0.4);
+    /* [wave3] each drop leans a little its own way: a gust isn't one rigid sheet of parallel lines */
+    float j = fract(drop.w * 13.7) - 0.5;
+    vec3 v = normalize(vec3(wind.x * (1.0 + j * 0.6) + j * 0.05, -1.0, wind.y * (1.0 - j * 0.5) - j * 0.03));
+    /* [wave3] a drop right by the lens is short (it only falls a few cm in a frame), not a long white bar across the screen */
+    float d0 = length(top - cam);
+    float L = len * (0.8 + drop.w * 0.4) * mix(0.4, 1.0, smoothstep(1.5, 7.0, d0));
     vec3 p = top - v * L * position.y;                  // position.y: 0 = top of the streak, 1 = bottom
     vec3 toCam = p - cam; float dist = length(toCam);
     vec3 side = normalize(cross(v, toCam / max(dist, 1e-3)));
-    float wdt = max(0.012, dist * 0.0013);              // never thinner than about a pixel
+    float wdt = max(0.0045, dist * wk);             /* [wave3] about a pixel far off, ~2 px close (was a 10 px bar right by the lens) */
     p += side * wdt * 0.5 * position.x;                 // position.x: -1 .. 1 across
     vA = 1.0 - sheltered(p);
     if (p.y < -0.05) vA = 0.0;
-    vA *= smoothstep(box * 0.5, box * 0.25, dist) * smoothstep(0.6, 2.5, dist);
+    vA *= smoothstep(box * 0.5, box * 0.25, dist) * smoothstep(1.3, 3.5, dist);   /* [wave3] fade the closest drops out */
     vA *= 0.6 + drop.w * 0.8;
     vUv = vec2(position.x, position.y);
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -57,21 +62,21 @@ const FS = `
   uniform float alpha; uniform vec3 col; varying float vA; varying vec2 vUv;
   void main(){
     if (vA < 0.01) discard;
-    float across = 1.0 - vUv.x * vUv.x;                         // soft edges
-    float along = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.7, 1.0, vUv.y));   // brightest mid-streak, fading at both ends
-    gl_FragColor = vec4(col, alpha * vA * across * along);
+    float across = exp(-vUv.x * vUv.x * 3.5);                   /* [wave3] a bright thin core, soft edges */
+    float along = smoothstep(0.0, 0.3, vUv.y) * (1.0 - smoothstep(0.6, 1.0, vUv.y));   // brightest mid-streak, fading at both ends
+    gl_FragColor = vec4(col * (0.85 + 0.3 * across), alpha * vA * across * along);
   }`;
 // splashes: a little crown of droplets for 0.15 s and a ring spreading out for 0.45 s, at a random spot on the ground
 const SVS = `
   attribute vec4 spl;    // per splash: ground x, y, z, phase seed
-  uniform float time, cycle;
+  uniform float time, cycle, ringK;   /* [wave3] ringK: 0 on dry sand (it soaks the drop up: no ripple) */
   uniform vec3 cam;
-  varying float vA; varying vec2 vUv; varying float vKind;
+  varying float vA; varying vec2 vUv; varying float vKind; varying float vK;
   ${SHELTER}
   void main(){
     float tt = fract(time / cycle + spl.w) * cycle;
     vec3 base = spl.xyz;
-    vKind = position.z;
+    vKind = position.z; vK = 0.0;
     vec3 p;
     if (position.z < 0.5) {   // the crown: a small upright card facing the camera
       float life = 0.15, k = clamp(tt / life, 0.0, 1.0);
@@ -84,7 +89,8 @@ const SVS = `
       float life = 0.45, k = clamp(tt / life, 0.0, 1.0);
       float s = 0.03 + 0.2 * k;
       p = base + vec3(position.x * s, 0.004, position.y * s);
-      vA = tt < life ? (1.0 - k) * (1.0 - k) * 0.8 : 0.0;
+      vA = tt < life ? (1.0 - k) * (1.0 - k) * 0.8 * ringK : 0.0;
+      vK = k;
     }
     vA *= 1.0 - sheltered(base + vec3(0.0, 0.1, 0.0));
     vA *= smoothstep(16.0, 8.0, length(base - cam));
@@ -92,7 +98,7 @@ const SVS = `
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const SFS = `
-  uniform float alpha; uniform vec3 col; varying float vA; varying vec2 vUv; varying float vKind;
+  uniform float alpha; uniform vec3 col; varying float vA; varying vec2 vUv; varying float vKind; varying float vK;
   void main(){
     if (vA < 0.01) discard;
     float a;
@@ -109,6 +115,10 @@ const SFS = `
     } else {
       float d = length(vUv);
       a = smoothstep(0.72, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
+      /* [wave3] a fainter second ring following the first, and a little dark dimple where the drop went in */
+      float d2 = d * 1.6;
+      a += (smoothstep(0.72, 0.9, d2) * (1.0 - smoothstep(0.9, 1.0, d2))) * 0.5 * smoothstep(0.1, 0.35, vK);
+      a += smoothstep(0.25, 0.0, d) * (1.0 - vK) * 0.35;
     }
     gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * alpha * vA);
   }`;
@@ -146,6 +156,31 @@ const DFS = `
     float a = vPuff > 0.5 ? exp(-d * 2.6) : exp(-d * 3.0);
     if (a * vA < 0.003) discard;
     gl_FragColor = vec4(col * light, a * vA);
+  }`;
+// [wave3] dust motes: specks of dust and pollen drifting in the air round you, catching the sun as they tumble (one
+// draw of tiny additive points, wrapped round the camera like the rain). Thick in the desert's dry air, a few in town,
+// gone in rain and at night. Depth-tested, so walls in front hide them.
+const MVS = `
+  attribute vec4 md;     // x, y, z inside the box, w: random 0..1
+  uniform float time, k, pscale; uniform vec3 cam, box;
+  varying float vA;
+  void main(){
+    float w = md.w;
+    vec3 o = md.xyz + vec3(sin(time * 0.13 + w * 40.0) * 0.7 + time * 0.05, sin(time * 0.09 + w * 17.0) * 0.35 + time * 0.012 * (w - 0.4), cos(time * 0.11 + w * 23.0) * 0.7 + time * 0.03);
+    o = mod(o - cam + box * 0.5, box) - box * 0.5;
+    vec3 p = cam + o + vec3(0.0, -0.4, 0.0);
+    vec4 mv = viewMatrix * vec4(p, 1.0);
+    float dist = -mv.z;
+    float tw = 0.5 + 0.5 * sin(time * (0.7 + w * 1.6) + w * 60.0);   // a flat flake glints as it turns to the sun
+    vA = k * smoothstep(box.x * 0.5, box.x * 0.2, length(o.xz)) * smoothstep(box.y * 0.5, box.y * 0.3, abs(o.y)) * /* [wave3] no pop at the box's top/bottom wrap either */ smoothstep(0.3, 0.9, dist) * (0.25 + 0.75 * tw * tw);
+    gl_PointSize = clamp((0.010 + 0.008 * fract(w * 9.1)) * pscale / max(dist, 0.1), 1.0, 4.0);
+    gl_Position = projectionMatrix * mv;
+  }`;
+const MFS = `
+  uniform vec3 col; varying float vA;
+  void main(){
+    float d = length(gl_PointCoord - 0.5); if (d > 0.5 || vA < 0.004) discard;
+    gl_FragColor = vec4(col * vA * smoothstep(0.5, 0.05, d), 1.0);
   }`;
 // heat haze: the image ripples a little where you look across a long stretch of hot ground. It reads the scene depth
 // so only things far away swim (30 m+), never the wall or the person in front of you, and never the sky.
@@ -269,7 +304,7 @@ const SKY2_FS = `
     // ---- the air lit round the sun (wide, soft: the haze a low sun shines through)
     acc.rgb += sunCol * (pow(s, 5.0) * 0.16 + pow(s, 32.0) * 0.32 + pow(s, 400.0) * 0.9) * day * sunUp * (1.0 - cloud * 0.45) * (1.0 - min(rain * 1.6, 1.0)) * (1.0 + tw * 0.8);
     // ---- night sky: stars (coloured, crisp, twinkling) and the Milky Way
-    float starK = night * smoothstep(0.02, 0.2, d.y) * (1.0 - smoothstep(0.75, 1.05, cloud));
+    float starK = night * smoothstep(0.02, 0.2, d.y) * (1.0 - smoothstep(0.75, 1.05, cloud)) * (1.0 - smoothstep(0.05, 0.4, rain));   /* [wave3] raining: a solid deck overhead, no stars */
     vec3 stars = vec3(0.0);
     if (starK > 0.01) {
       vec3 q = d * STARRES; vec3 c = floor(q); float hs = h3(c);
@@ -322,6 +357,7 @@ const SKY2_FS = `
       cc = mix(cc, mix(mix(hor, airCol, airK), fogCol, 0.5), far * 0.75);   // [gfx2]
       cd *= 1.0 - smoothstep(0.035, 0.0, mang) * 0.55 * (1.0 - thick);                     // thin cloud lets the moon through
     }
+    over(acc, mix(hor, zen, 0.6), night * smoothstep(0.05, 0.4, rain) * 0.92 * smoothstep(-0.02, 0.1, d.y));   /* [wave3] raining at night: an unbroken deck veils the dome's own stars too */
     acc.rgb += (stars + moonGlow) * (1.0 - cd) * (1.0 - acc.a * 0.5);
     over(acc, cc, cd * mix(0.9, 1.0, rain));
     // lightning without a visible bolt (behind the deck): the whole sky flickers
@@ -489,7 +525,7 @@ export function makeRain(scene, N = 9000) {
     roofs: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) }, roofY: { value: new Array(8).fill(0) },
   };
   const uni = {
-    time: { value: 0 }, box: { value: box }, height: { value: height }, speed: { value: 11 }, len: { value: 0.55 },
+    time: { value: 0 }, box: { value: box }, height: { value: height }, speed: { value: 11 }, len: { value: 0.55 }, wk: { value: LOW ? 0.002 : 0.0012 },   /* [wave3] phones render fewer pixels: a hair-thin streak broke into dashes */
     cam: { value: new THREE.Vector3() }, wind: { value: new THREE.Vector2(0.12, 0.05) }, ...shelter,
     alpha: { value: 0.3 }, col: { value: new THREE.Color(0xb8c0c8) },
   };
@@ -500,7 +536,7 @@ export function makeRain(scene, N = 9000) {
   const spl = new Float32Array(NS * 4), cyc = new Int32Array(NS).fill(-1);
   for (let i = 0; i < NS; i++) spl[i * 4 + 3] = Math.random();
   const [sg, sAttr] = quadGeo(NS, 'spl', spl, true);
-  const suni = { time: uni.time, cycle: { value: CYCLE }, cam: uni.cam, ...shelter, alpha: { value: 0.4 }, col: { value: new THREE.Color(0xc8d0d8) } };
+  const suni = { time: uni.time, cycle: { value: CYCLE }, ringK: { value: 1 }, cam: uni.cam, ...shelter, alpha: { value: 0.4 }, col: { value: new THREE.Color(0xc8d0d8) } };
   const sm = new THREE.ShaderMaterial({ uniforms: suni, vertexShader: SVS, fragmentShader: SFS, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide });
   const splashes = new THREE.Mesh(sg, sm); splashes.frustumCulled = false; splashes.renderOrder = 5; splashes.visible = false;
   scene.add(splashes);
@@ -512,6 +548,16 @@ export function makeRain(scene, N = 9000) {
   const dm = new THREE.ShaderMaterial({ uniforms: duni, vertexShader: DVS, fragmentShader: DFS, transparent: true, depthWrite: false, fog: false });
   const sand = new THREE.Mesh(dg, dm); sand.frustumCulled = false; sand.renderOrder = 6; sand.visible = false;
   scene.add(sand);
+  // ---- [wave3] dust motes (desktop 240, iPad 140, phone 70: one draw)
+  const NM = LOW > 1 ? 70 : LOW ? 140 : 240, mbox = new THREE.Vector3(9, 4.5, 9);
+  const md = new Float32Array(NM * 4);
+  for (let i = 0; i < NM; i++) { md[i * 4] = Math.random() * 9; md[i * 4 + 1] = Math.random() * 4.5; md[i * 4 + 2] = Math.random() * 9; md[i * 4 + 3] = Math.random(); }
+  const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NM * 3), 3)); mg.setAttribute('md', new THREE.BufferAttribute(md, 4));
+  const muni = { time: uni.time, cam: uni.cam, box: { value: mbox }, k: { value: 0 }, pscale: PSCALE, col: { value: new THREE.Color(1, 0.92, 0.78) } };
+  const motes = new THREE.Points(mg, new THREE.ShaderMaterial({ uniforms: muni, vertexShader: MVS, fragmentShader: MFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  motes.frustumCulled = false; motes.renderOrder = 5; motes.visible = false; motes.name = 'dustMotes';
+  scene.add(motes);
+  let moteK = 0;
   // ---- [sky] the far rain curtains (desktop and iPad: one draw, a cheap streak hash; small phones skip them)
   let curtain = null, cuni = null;
   if (LOW <= 1) {
@@ -600,7 +646,7 @@ export function makeRain(scene, N = 9000) {
   let roofT = 0, fogSet = -1, fogBase = 0;
   const ZA = () => (typeof window !== 'undefined' && window.ZA) || null;
   const R = {
-    mesh, splashes, sand, wetK, gust, curtain, bolt, get amb() { return amb; },   // [fix100] amb: ambient life
+    mesh, splashes, sand, motes, wetK, gust, curtain, bolt, get amb() { return amb; },   // [fix100] amb: ambient life
     strike(close = 0.5, dist = 0) { const za = ZA(); if (za && za.camera) makeBolt(za.camera.position, close, true, dist); },   // test hook (boltHold: keep it on screen)
     gustNow: 0,
     noAtmo: typeof location !== 'undefined' && /[?&]noatmo/.test(location.search), noSky2: typeof location !== 'undefined' && /[?&]nosky2/.test(location.search),   // [gfx] A/B switches
@@ -621,11 +667,14 @@ export function makeRain(scene, N = 9000) {
         g.instanceCount = Math.floor(N * Math.min(1, k * 1.1));
         uni.time.value = t; uni.cam.value.copy(cam);
         uni.wind.value.set(0.1 + k * 0.35 * gu, 0.05 + k * 0.15 * gu);
-        uni.alpha.value = (0.2 + k * 0.16) * (night ? 0.7 : 1);
         // drops are lit by the scene: grey-white by day, only faint glints in the dark (the fog colour tracks the light)
-        const fc = scene.fog ? scene.fog.color : null, lum = fc ? Math.min(1, Math.max(0.12, (fc.r * 0.3 + fc.g * 0.59 + fc.b * 0.11) * 1.8)) : 1;
-        uni.col.value.setHex(0xb8c0c8).multiplyScalar(lum); suni.col.value.setHex(0xc8d0d8).multiplyScalar(lum * 0.9);
-        if (fc) { tc.copy(fc).multiplyScalar(1.5); uni.col.value.lerp(tc, 0.5); }   // [sky] drops pick up the colour of the sky they fall against (pink-orange at dusk, grey at noon)
+        const dry = !!(W && W.presetName === 'desert');   /* [wave3] */
+        const fc = scene.fog ? scene.fog.color : null, L0 = fc ? fc.r * 0.3 + fc.g * 0.59 + fc.b * 0.11 : 0.55, lum = fc ? Math.min(1, Math.max(0.12, L0 * 1.8)) : 1;
+        /* [wave3] against a bright sky rain shows as faint grey threads, not white bars; the desert's thin shower is lighter still */
+        uni.alpha.value = (0.2 + k * 0.16) * (night ? 0.7 : 1) * (1 - 0.3 * smooth(0.45, 0.8, L0)) * (dry ? 0.8 : 1) * (LOW ? 1.1 : 1);   /* [wave3] phones: the thinner streaks need a touch more to show at all */
+        uni.col.value.setHex(0xb8c0c8).multiplyScalar(lum * 0.92); suni.col.value.setHex(0xc8d0d8).multiplyScalar(lum * 0.9);
+        if (fc) { tc.setScalar(L0).lerp(fc, 0.3).multiplyScalar(1.25); uni.col.value.lerp(tc, 0.45); }   // [sky] drops pick up the colour of the sky they fall against   /* [wave3] mostly desaturated: the desert's sand-coloured fog made them cream-yellow */
+        suni.ringK.value = dry ? 0.3 : 1;   /* [wave3] dry sand drinks the drops: few ripples (only on the town's paving) */
         if (house) shelter.house.value.set(house.x, house.z, Math.cos(house.yaw), Math.sin(house.yaw)), shelter.houseHalf.value.set(house.hw, house.hd);
         else shelter.house.value.w = 2;
         // the 8 nearest porch roofs / canopies (world.rainRoofs: [{ x, z, hw, hd, y }])
@@ -783,6 +832,19 @@ export function makeRain(scene, N = 9000) {
         duni.light.value = W ? 0.3 + 0.75 * Math.min(1, W.daylight ?? 1) : 1;
         const ang = 0.4 + Math.sin(t * 0.03) * 0.3;   // the storm comes from one side, veering slowly
         duni.wind.value.set(Math.cos(ang), Math.sin(ang)).multiplyScalar(0.7 + gu * 0.6);
+      }
+      // [wave3] dust motes: catch the sun by day; thick in the desert (and in a sandstorm's tail), washed out of the air by rain
+      {
+        const b = baseDome && baseDome.material.uniforms, sunY = b ? b.sunDir.value.y : 0.5, dl = W ? Math.min(1, W.daylight ?? 1) : 1;
+        const pn = W && W.presetName, base = pn === 'desert' ? 1 : pn === 'jungle' ? 0.8 : 0.55;
+        const tgt = (G && G.state !== 'title' ? 1 : 0) * base * dl * smooth(0.02, 0.25, sunY) * (1 - Math.min(1, k * 2.5)) * (1 - sk * 0.6) * (night ? 0 : 1) * (1 + insideK * 0.4);
+        moteK += (tgt - moteK) * Math.min(1, dt * 0.8);
+        motes.visible = moteK > 0.02;
+        if (motes.visible) {
+          uni.time.value = t; uni.cam.value.copy(cam);
+          muni.k.value = moteK * 0.7;
+          if (b) muni.col.value.copy(b.sunCol.value).lerp(tc.setRGB(1, 0.95, 0.85), 0.5); else muni.col.value.setRGB(1, 0.92, 0.78);
+        }
       }
       // heat haze
       const comp = za && za.composer;

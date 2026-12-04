@@ -744,3 +744,287 @@ export function bikeParked(root, on) {
   for (const o of live) o.visible = false;
   root.add(baked); U.baked = baked;
 }
+
+// ---------------------------------------------------------------- [content] motorbikes, dirt bikes and quads (ATVs)
+// Built like the bicycle (front +z, left +x, standing on y = 0) and ridden with the same rig, so drive.js poses them
+// the same way: userData { rear, front (spin), steer (turns about the head tube), crank (unused, kept still), pedals
+// [L, R] (the foot pegs), grips [L, R], saddle, pillion (the passenger's seat), ppegs [L, R], stand (side stand),
+// r, base (wheelbase), L, headM / tailM (this one's own lamp lenses), lampF / lampR (where the lamps are), kind }.
+// A quad has four wheels instead: wheels [{ hub (steers), spin, front, sx }], and no side stand to speak of.
+const MB = {};
+function motoMats() {
+  if (MB.engine) return MB;
+  const K = mats();
+  MB.engine = new THREE.MeshStandardMaterial({ color: 0x3c3e42, roughness: 0.42, metalness: 0.75 });
+  MB.alu = new THREE.MeshStandardMaterial({ color: 0xb4b8be, roughness: 0.3, metalness: 0.9 });
+  MB.frame = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.38, metalness: 0.35 });
+  MB.leather = new THREE.MeshStandardMaterial({ color: 0x1a1817, roughness: 0.55 });
+  MB.fin = new THREE.MeshStandardMaterial({ color: 0x6a6c70, roughness: 0.4, metalness: 0.8 });
+  detailPatch(MB.engine, 'metal', { scale: 3, mid: 0.45 }); detailPatch(MB.leather, 'fabric', { scale: 2, pleat: true }); detailPatch(MB.frame, 'rough', { scale: 2, mid: 0.6 }); detailPatch(MB.fin, 'metal', { scale: 4, mid: 0.5 });
+  // tyres: a road tyre (a sipe pattern either side of the crown) and a knobby (square blocks standing off the carcass).
+  // Torus uvs: u round the wheel, v round the tube — the crown is at v = 0 / 1, the sidewalls at 0.25 / 0.75
+  const tyre = knob => canvasTex(512, 64, (g, w, h) => {
+    g.fillStyle = '#1b1b1b'; g.fillRect(0, 0, w, h);
+    if (knob) { for (let i = 0; i < 40; i++) { const x = i * w / 40; g.fillStyle = '#3a3a3a'; for (const [y0, y1] of [[0, 9], [h - 9, h]]) g.fillRect(x + (i % 2) * 5, y0, 8, y1 - y0); g.fillRect(x + 3, i % 2 ? 11 : h - 15, 6, 4); } }
+    else { g.fillStyle = '#2c2c2c'; g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7); g.fillStyle = '#090909'; for (let i = 0; i < 48; i++) { const x = i * w / 48; g.fillRect(x, 1, 7, 2); g.fillRect(x + 5, h - 3, 7, 2); } }
+    g.save(); g.font = 'bold 9px Helvetica'; g.fillStyle = '#3d3d3d'; for (const x of [40, 296]) { g.fillText(knob ? 'TRAILCLAW MX' : 'ROADMASTER SPORT', x, h * 0.27); g.fillText(knob ? '80/100-21' : '120/70 ZR17', x + 120, h * 0.77); } g.restore();
+    for (let i = 0; i < 90; i++) { g.fillStyle = 'rgba(130,115,90,0.12)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); }   // dust
+  });
+  for (const k of ['road', 'knob']) { const t = tyre(k === 'knob'); MB[k] = new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, bumpMap: t, bumpScale: k === 'knob' ? 2.5 : 0.8, roughness: 0.92 }); }
+  MB.dial = new THREE.MeshStandardMaterial({ roughness: 0.2, emissive: 0xffffff, emissiveIntensity: 0.25, map: canvasTex(128, 128, g => {
+    g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#e8e2d0'; g.fillStyle = '#e8e2d0'; g.lineWidth = 2;
+    g.beginPath(); g.arc(64, 64, 52, Math.PI * 0.75, Math.PI * 2.25); g.stroke(); g.font = '11px Helvetica'; g.textAlign = 'center';
+    for (let i = 0; i <= 8; i++) { const a = Math.PI * 0.75 + i / 8 * Math.PI * 1.5; g.beginPath(); g.moveTo(64 + Math.cos(a) * 46, 64 + Math.sin(a) * 46); g.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52); g.stroke(); g.fillText(String(i * 20), 64 + Math.cos(a) * 36, 68 + Math.sin(a) * 36); }
+    g.strokeStyle = '#ff5a2a'; g.lineWidth = 3; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(2.6) * 44, 64 + Math.sin(2.6) * 44); g.stroke(); g.fillText('km/h', 64, 100);
+  }) });
+  MB.dial.emissiveMap = MB.dial.map;
+  MB.plateW = new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTex(128, 96, g => { g.fillStyle = '#f2f0e6'; g.fillRect(0, 0, 128, 96); g.fillStyle = '#111'; g.font = 'bold 70px Helvetica'; g.textAlign = 'center'; g.fillText('27', 64, 74); g.strokeStyle = '#222'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 92); }) });
+  MB.rack = new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.5, metalness: 0.5 });
+  MB.plate = plateMat(); MB.K = K; MB.chain = bikeMats().chain;
+  return MB;
+}
+// a moto's paint: deep gloss with metal flake, a two-pinstripe band and the maker's name on both sides of the tank
+// (sphere uvs: u = 0 and 0.5 are the two sides). `plain` is the same paint without the lettering, for the panels
+const MOTO_NAMES = ['HOLLOW 750', 'RIDGEBACK', 'COMET TWIN', 'DUSTRUNNER', 'VANDAL 450', 'TRAILHAWK'];
+export function motoPaint(hex, i = 0, name = null) {
+  const col = new THREE.Color(hex), css = '#' + col.getHexString(), lite = '#' + col.clone().offsetHSL(0, -0.05, 0.16).getHexString(), dark = '#' + col.clone().offsetHSL(0, 0, -0.18).getHexString();
+  const draw = text => canvasTex(512, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, lite); gr.addColorStop(0.45, css); gr.addColorStop(1, dark); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 2600; k++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.1})`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
+    if (text) {
+      g.fillStyle = 'rgba(245,240,228,0.92)'; g.fillRect(0, h * 0.58, w, 5); g.fillRect(0, h * 0.66, w, 2);
+      g.font = 'italic bold 40px Helvetica'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (const x of [0, w / 2, w]) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillText(text, x + 2, h * 0.47 + 2); g.fillStyle = '#f6f1e4'; g.fillText(text, x, h * 0.47); }
+    }
+    for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(30,26,22,${0.1 + Math.random() * 0.2})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 2); }   // stone chips
+  });
+  const mk = map => { const m = new THREE.MeshStandardMaterial({ map, roughness: 0.24, metalness: 0.5, envMapIntensity: 1.3 }); return m; };
+  return { tank: mk(draw(name || MOTO_NAMES[i % MOTO_NAMES.length])), plain: mk(draw(null)) };
+}
+// a coil spring from a to b (a shock absorber's)
+function spring(list, mat, a, b, r, turns, wire = 0.006) {
+  const dir = b.clone().sub(a), len = dir.length(), q = new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir.clone().normalize());
+  const curve = new THREE.Curve(); curve.getPoint = (t, out = new THREE.Vector3()) => out.set(Math.cos(t * turns * Math.PI * 2) * r, t * len, Math.sin(t * turns * Math.PI * 2) * r).applyQuaternion(q).add(a);
+  piece(list, mat, new THREE.TubeGeometry(curve, turns * 10, wire, 4, false));
+}
+function motoWheel(r, tw, opt) {   // tyre, rim (cast or spoked), hub and the brake disc, on the axle (x), as [geometry, material] pairs
+  const k = [r, tw, opt.knob, opt.spoked].join(); if (motoWheel[k]) return motoWheel[k];
+  const B = motoMats(), L = new Map(), K = B.K, rr = r - tw * 0.95;
+  piece(L, opt.knob ? B.knob : B.road, new THREE.TorusGeometry(r - tw / 2, tw / 2, 12, 44).rotateY(Math.PI / 2).scale(0.85, 1, 1));
+  piece(L, opt.spoked ? K.chrome : B.frame, new THREE.TorusGeometry(rr, 0.014, 6, 40).rotateY(Math.PI / 2));
+  for (const sx of [-1, 1]) piece(L, opt.spoked ? K.chrome : B.frame, new THREE.TorusGeometry(rr, 0.008, 4, 40).rotateY(Math.PI / 2), sx * 0.028, 0, 0);
+  piece(L, B.alu, new THREE.CylinderGeometry(0.045, 0.05, 0.14, 14).rotateZ(Math.PI / 2));   // hub
+  if (opt.spoked) for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2, sx = i % 2 ? 1 : -1, ah = a + (i % 4 < 2 ? 0.3 : -0.3); tube(L, K.chrome, V3(sx * 0.05, Math.sin(ah) * 0.04, Math.cos(ah) * 0.04), V3(sx * 0.012, Math.sin(a) * (rr - 0.01), Math.cos(a) * (rr - 0.01)), 0.0022, 3); }
+  else for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; for (const da of [-0.13, 0.13]) bar(L, B.frame, V3(0, Math.sin(a) * 0.05, Math.cos(a) * 0.05), V3(0, Math.sin(a + da) * (rr - 0.01), Math.cos(a + da) * (rr - 0.01)), 0.03, 0.022, 0.008); }
+  // the disc: a drilled-looking steel ring on a carrier
+  piece(L, K.disc, new THREE.CylinderGeometry(r * 0.52, r * 0.52, 0.006, 28, 1, true).rotateZ(Math.PI / 2), 0.075, 0, 0);
+  piece(L, K.disc, new THREE.RingGeometry(r * 0.3, r * 0.52, 28).rotateY(Math.PI / 2), 0.078, 0, 0);
+  piece(L, K.disc, new THREE.RingGeometry(r * 0.3, r * 0.52, 28).rotateY(-Math.PI / 2), 0.072, 0, 0);
+  piece(L, B.alu, new THREE.CylinderGeometry(r * 0.3, r * 0.3, 0.02, 12).rotateZ(Math.PI / 2), 0.07, 0, 0);
+  return (motoWheel[k] = [...L].map(([m, gs]) => [mergeGeometries(gs), m]));
+}
+const lampMats = () => { const K = mats(); const headM = K.head.clone(); headM.emissive = new THREE.Color(0xfff2d8); headM.emissiveIntensity = 0; const tailM = K.tail.clone(); tailM.emissive = new THREE.Color(0xff2412); tailM.emissiveIntensity = 0.12; return { headM, tailM }; };
+// style: 'street' (a naked twin: round headlamp, teardrop tank, two-up seat, low pipes) | 'dirt' (tall, knobby, a plate
+// number, high fenders and a high pipe)
+export function buildMoto(paint, style = 'street') {
+  const B = motoMats(), K = B.K, dirt = style === 'dirt', r = dirt ? 0.34 : 0.31;
+  const root = new THREE.Group(), list = new Map(), fl = new Map(), { headM, tailM } = lampMats();
+  const RA = V3(0, r, -0.7), SP = V3(0, dirt ? 0.5 : 0.42, -0.2);
+  const H0 = dirt ? V3(0, 0.84, 0.5) : V3(0, 0.72, 0.52), H1 = dirt ? V3(0, 1.1, 0.4) : V3(0, 0.98, 0.42);
+  const axis = H1.clone().sub(H0).normalize(), FA = H0.clone().addScaledVector(axis, -(H0.y - r) / axis.y).add(V3(0, 0, 0.03));
+  const P = paint.plain, T = paint.tank;
+  // ---- frame: twin spars from the head back to the swingarm pivot, a cradle under the engine, the seat subframe
+  for (const sx of [-1, 1]) {
+    tube(list, B.frame, H1.clone().add(V3(sx * 0.03, -0.02, 0)), V3(sx * 0.13, dirt ? 0.9 : 0.8, -0.08), 0.022);
+    tube(list, B.frame, V3(sx * 0.13, dirt ? 0.9 : 0.8, -0.08), SP.clone().add(V3(sx * 0.12, 0, 0)), 0.022);
+    tube(list, B.frame, V3(sx * 0.13, dirt ? 0.9 : 0.8, -0.08), V3(sx * 0.1, dirt ? 0.98 : 0.86, -0.78), 0.014);       // seat rail
+    tube(list, B.frame, SP.clone().add(V3(sx * 0.12, 0.06, 0)), V3(sx * 0.1, dirt ? 0.94 : 0.84, -0.58), 0.012);       // its strut
+    tube(list, B.frame, H0.clone().add(V3(sx * 0.03, 0, 0)), V3(sx * 0.08, 0.26, 0.24), 0.017);                      // cradle down tubes
+    tube(list, B.frame, V3(sx * 0.08, 0.26, 0.24), V3(sx * 0.09, 0.24, -0.16), 0.017);
+    tube(list, B.frame, V3(sx * 0.09, 0.24, -0.16), SP.clone().add(V3(sx * 0.12, -0.02, 0)), 0.017);
+    piece(list, B.alu, new THREE.CylinderGeometry(0.03, 0.03, 0.03, 10).rotateZ(Math.PI / 2), sx * 0.14, SP.y, SP.z); // pivot bolts
+  }
+  tube(list, B.frame, H0.clone().addScaledVector(axis, -0.03), H1.clone().addScaledVector(axis, 0.03), 0.034, 12); // head tube
+  // ---- the engine: crankcase with chrome side covers, finned barrel(s) leaning forward, the head with its rocker cover
+  piece(list, B.engine, rb(0.3, 0.27, 0.42, 0.06), 0, 0.42, 0.04);
+  for (const sx of [-1, 1]) { piece(list, K.chrome, new THREE.CylinderGeometry(0.1, 0.11, 0.03, 22).rotateZ(Math.PI / 2), sx * 0.155, 0.41, sx > 0 ? -0.04 : 0.06); piece(list, B.alu, new THREE.TorusGeometry(0.1, 0.008, 4, 22).rotateY(Math.PI / 2), sx * 0.17, 0.41, sx > 0 ? -0.04 : 0.06); }
+  const bar0 = V3(0, 0.56, 0.16), bAx = V3(0, Math.cos(dirt ? 0.1 : 0.4), Math.sin(dirt ? 0.1 : 0.4));
+  const tilt = dirt ? -0.1 : -0.4;
+  for (let i = 0; i < 7; i++) { const c = bar0.clone().addScaledVector(bAx, i * 0.034); piece(list, B.fin, rb(dirt ? 0.2 : 0.34, 0.012, dirt ? 0.2 : 0.22, 0.004), c.x, c.y, c.z, tilt, 0, 0); }
+  { const c = bar0.clone().addScaledVector(bAx, 0.11); piece(list, B.engine, rb(dirt ? 0.13 : 0.26, 0.24, 0.15, 0.03), c.x, c.y, c.z, tilt, 0, 0); }
+  { const c = bar0.clone().addScaledVector(bAx, 0.27); piece(list, K.chrome, rb(dirt ? 0.16 : 0.3, 0.06, 0.18, 0.025), c.x, c.y, c.z, tilt, 0, 0); }
+  piece(list, B.engine, new THREE.CylinderGeometry(0.035, 0.04, 0.1, 10).rotateX(Math.PI / 2), 0.05, 0.62, -0.06);   // carburettor
+  piece(list, B.frame, new THREE.CylinderGeometry(0.06, 0.05, 0.08, 14).rotateX(Math.PI / 2), 0.05, 0.62, -0.14);   // air box
+  // ---- the exhaust: header out of the head, round under (street) or up high (dirt), into a muffler with a black end cap
+  const xh = -0.08, hd = bar0.clone().addScaledVector(bAx, 0.18).add(V3(xh, 0, 0.08));
+  if (!dirt) {
+    const pts = [hd, V3(xh - 0.03, 0.42, 0.34), V3(-0.13, 0.22, 0.2), V3(-0.15, 0.22, -0.18), V3(-0.17, 0.33, -0.34)];
+    for (let i = 0; i < pts.length - 1; i++) tube(list, K.chrome, pts[i], pts[i + 1], 0.022, 10);
+    tube(list, K.chrome, V3(-0.17, 0.33, -0.34), V3(-0.19, 0.46, -0.82), 0.055, 18);
+    piece(list, B.frame, new THREE.CylinderGeometry(0.056, 0.056, 0.03, 18).rotateX(Math.PI / 2 - 0.26), -0.19, 0.465, -0.835);
+  } else {
+    const pts = [hd, V3(-0.07, 0.58, 0.36), V3(-0.16, 0.45, 0.2), V3(-0.15, 0.64, -0.2), V3(-0.15, 0.76, -0.36)];
+    for (let i = 0; i < pts.length - 1; i++) tube(list, K.chrome, pts[i], pts[i + 1], 0.02, 10);
+    tube(list, B.alu, V3(-0.15, 0.76, -0.36), V3(-0.15, 0.9, -0.78), 0.05, 16);
+    piece(list, B.frame, new THREE.CylinderGeometry(0.051, 0.051, 0.03, 16).rotateX(Math.PI / 2 - 0.32), -0.15, 0.905, -0.79);
+  }
+  // ---- tank (the lettered paint), the seat, side panels, tail, rear lamp and plate
+  if (!dirt) {
+    piece(list, T, new THREE.SphereGeometry(1, 28, 18), 0, 0.95, 0.18, 0.08, 0, 0, 0.17, 0.13, 0.27);
+    piece(list, K.chrome, new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14), 0, 1.075, 0.24);
+    piece(list, B.leather, rb(0.27, 0.09, 0.44, 0.04), 0, 0.92, -0.2, -0.04);
+    piece(list, B.leather, rb(0.24, 0.08, 0.34, 0.035), 0, 0.965, -0.56, -0.08);
+    piece(list, K.chrome, new THREE.TorusGeometry(0.11, 0.009, 5, 16, Math.PI).rotateX(-Math.PI / 2), 0, 0.95, -0.68);   // grab rail
+    for (const sx of [-1, 1]) piece(list, P, rb(0.025, 0.15, 0.3, 0.012), sx * 0.13, 0.76, -0.3);
+    piece(list, P, rb(0.2, 0.11, 0.3, 0.04), 0, 0.9, -0.74, 0.18);
+    piece(list, P, new THREE.TorusGeometry(r + 0.05, 0.03, 6, 16, Math.PI * 0.45).rotateY(Math.PI / 2).rotateX(0.95), 0, r, RA.z);   // rear hugger
+  } else {
+    piece(list, T, new THREE.SphereGeometry(1, 24, 16), 0, 1.0, 0.18, 0.12, 0, 0, 0.15, 0.11, 0.22);
+    for (const sx of [-1, 1]) piece(list, P, rb(0.03, 0.18, 0.28, 0.02), sx * 0.16, 0.92, 0.26, 0, sx * 0.15, 0);   // radiator shrouds
+    piece(list, B.leather, rb(0.22, 0.08, 0.86, 0.035), 0, 1.0, -0.26, 0.03);
+    for (const sx of [-1, 1]) { piece(list, P, rb(0.02, 0.2, 0.34, 0.015), sx * 0.12, 0.86, -0.44); piece(list, B.plateW, new THREE.PlaneGeometry(0.22, 0.15).rotateY(sx * Math.PI / 2), sx * 0.132, 0.87, -0.46); }
+    piece(list, P, rb(0.18, 0.025, 0.5, 0.012), 0, 1.0, -0.84, 0.26);   // the long upswept rear fender
+  }
+  const tailZ = dirt ? -1.04 : -0.88, tailY = dirt ? 0.92 : 0.9;
+  piece(list, tailM, rb(0.12, 0.05, 0.04, 0.012), 0, tailY, tailZ);
+  for (const sx of [-1, 1]) { piece(list, K.amber, new THREE.SphereGeometry(0.022, 8, 6), sx * 0.12, tailY - 0.04, tailZ + 0.03); tube(list, B.frame, V3(sx * 0.05, tailY - 0.04, tailZ + 0.05), V3(sx * 0.11, tailY - 0.04, tailZ + 0.03), 0.006, 4); }
+  piece(list, B.plate, rb(0.18, 0.12, 0.008, 0.003), 0, tailY - 0.15, tailZ - 0.01, -0.25);
+  // ---- the swingarm with the chain run on the left, the rear shock(s), the rear brake caliper
+  for (const sx of [-1, 1]) { bar(list, dirt ? B.alu : B.frame, SP.clone().add(V3(sx * 0.11, 0, 0)), RA.clone().add(V3(sx * 0.09, 0, 0)), 0.03, 0.06, 0.012); piece(list, B.alu, rb(0.02, 0.05, 0.05, 0.008), sx * 0.095, RA.y, RA.z); }
+  piece(list, B.chain, new THREE.TorusGeometry(0.1, 0.008, 4, 30).rotateY(Math.PI / 2), 0.1, RA.y, RA.z);
+  piece(list, B.chain, new THREE.TorusGeometry(0.04, 0.008, 4, 16).rotateY(Math.PI / 2), 0.1, 0.4, -0.1);
+  for (const s of [1, -1]) tube(list, B.chain, V3(0.1, 0.4 + s * 0.042, -0.1), V3(0.1, RA.y + s * 0.1, RA.z), 0.007, 4);
+  if (!dirt) for (const sx of [-1, 1]) { const a = V3(sx * 0.12, 0.4, -0.58), b = V3(sx * 0.11, 0.82, -0.52); tube(list, B.frame, a, b, 0.016); spring(list, K.chrome, a.clone().lerp(b, 0.15), a.clone().lerp(b, 0.8), 0.028, 8); }
+  else { const a = V3(0, 0.42, -0.36), b = V3(0, 0.86, -0.18); tube(list, B.alu, a, b, 0.02); spring(list, P, a.clone().lerp(b, 0.12), a.clone().lerp(b, 0.75), 0.034, 7, 0.007); }
+  piece(list, B.alu, rb(0.04, 0.08, 0.1, 0.012), -0.1, RA.y + 0.07, RA.z + 0.08);
+  // ---- foot pegs (yours and the passenger's), the brake pedal and gear lever
+  const pegs = [], ppegs = [];
+  for (const sx of [1, -1]) {   // [left, right]
+    const py = dirt ? 0.44 : 0.36, pz = dirt ? -0.1 : -0.12;
+    piece(list, B.alu, rb(0.03, 0.03, 0.08, 0.01), sx * 0.13, py, pz); piece(list, B.frame, new THREE.CylinderGeometry(0.016, 0.016, 0.11, 8).rotateZ(Math.PI / 2), sx * 0.2, py, pz);
+    bar(list, B.alu, V3(sx * 0.17, py + 0.01, pz + 0.02), V3(sx * 0.19, py + 0.04, pz + 0.2), 0.012, 0.012, 0.004);   // brake pedal / gear lever
+    const o = new THREE.Object3D(); o.position.set(sx * 0.2, py + 0.02, pz); root.add(o); pegs.push(o);
+    if (!dirt) { piece(list, B.alu, rb(0.02, 0.1, 0.03, 0.008), sx * 0.13, 0.48, -0.47, 0.5); piece(list, B.frame, new THREE.CylinderGeometry(0.014, 0.014, 0.09, 8).rotateZ(Math.PI / 2), sx * 0.18, 0.44, -0.5); }
+    const pp = new THREE.Object3D(); pp.position.set(sx * 0.19, dirt ? 0.52 : 0.46, dirt ? -0.42 : -0.5); root.add(pp); ppegs.push(pp);
+  }
+  // ---- the side stand (folded up while riding, like the bicycle's)
+  const stand = new THREE.Group(); stand.position.set(0.12, 0.3, -0.12); root.add(stand);
+  { const L = new Map(); tube(L, B.frame, V3(0, 0, 0), V3(0.17, -0.28, -0.06), 0.013, 6); piece(L, B.frame, rb(0.06, 0.012, 0.05, 0.005), 0.17, -0.288, -0.06); meshes(L, stand, []); }
+  // ---- the steering: forks, triple clamps, headlamp, the clock, bars with grips and levers, mirrors, the front fender
+  const headQ = new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), axis);
+  const head = new THREE.Group(); head.position.copy(H0); head.quaternion.copy(headQ); root.add(head);
+  const steer = new THREE.Group(); head.add(steer);
+  const toHead = new THREE.Matrix4().compose(H0, headQ, V3(1, 1, 1)).invert();
+  const top = H1.clone().addScaledVector(axis, 0.05), low = H0.clone().addScaledVector(axis, -0.05);
+  for (const sx of [-1, 1]) {
+    const st = top.clone().add(V3(sx * 0.1, 0, 0)), axle = FA.clone().add(V3(sx * 0.1, 0, 0)), mid = st.clone().lerp(axle, dirt ? 0.42 : 0.55);
+    tube(fl, dirt ? K.chrome : K.chrome, st.clone().addScaledVector(axis, 0.03), mid, dirt ? 0.026 : 0.021, 12);
+    tube(fl, dirt ? P : B.alu, mid.clone().addScaledVector(axis, 0.04), axle, dirt ? 0.032 : 0.027, 12);
+    piece(fl, B.frame, new THREE.CylinderGeometry(dirt ? 0.03 : 0.025, dirt ? 0.03 : 0.025, 0.02, 12), mid.x, mid.y, mid.z);
+  }
+  piece(fl, B.alu, rb(0.27, 0.035, 0.08, 0.015), top.x, top.y, top.z); piece(fl, B.alu, rb(0.27, 0.04, 0.09, 0.015), low.x, low.y, low.z);
+  piece(fl, B.alu, rb(0.05, 0.1, 0.06, 0.012), -0.1, FA.y + 0.06, FA.z - 0.07);   // front caliper
+  const barC = top.clone().add(V3(0, dirt ? 0.07 : 0.05, dirt ? -0.02 : -0.05));
+  const grips = [];
+  for (const sx of [-1, 1]) {
+    const mid = barC.clone().add(V3(sx * 0.14, 0.03, -0.02)), end = barC.clone().add(V3(sx * (dirt ? 0.41 : 0.35), dirt ? 0.06 : 0.04, dirt ? -0.06 : -0.1));
+    tube(fl, dirt ? B.alu : K.chrome, barC, mid, 0.012); tube(fl, dirt ? B.alu : K.chrome, mid, end, 0.012);
+    const gA = mid.clone().lerp(end, 0.45); tube(fl, B.frame, gA, end.clone().addScaledVector(end.clone().sub(mid).normalize(), 0.012), 0.019, 10);
+    piece(fl, B.alu, rb(0.05, 0.05, 0.05, 0.012), gA.x - sx * 0.01, gA.y + 0.01, gA.z);                                  // switch / master cylinder
+    tube(fl, B.alu, gA.clone().add(V3(0, 0.01, 0.02)), gA.clone().lerp(end, 0.8).add(V3(0, 0.0, 0.07)), 0.006, 4);        // lever
+    if (!dirt) { const m0 = gA.clone().add(V3(-sx * 0.03, 0.03, 0)), m1 = m0.clone().add(V3(sx * 0.05, 0.19, 0.03)); tube(fl, K.chrome, m0, m1, 0.006, 5); piece(fl, B.frame, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 16).rotateX(Math.PI / 2), m1.x, m1.y + 0.02, m1.z, 0, 0, 0, 1.3, 0.8, 1); piece(fl, K.mirror, new THREE.CircleGeometry(0.046, 16), m1.x, m1.y + 0.02, m1.z - 0.011, 0, Math.PI, 0, 1.3, 0.8, 1); }
+    else piece(fl, P, rb(0.025, 0.06, 0.14, 0.02), end.x - sx * 0.02, end.y, end.z + 0.06, 0, sx * 0.25, 0);               // hand guard
+    grips.push(gA.clone().lerp(end, 0.5));
+  }
+  let lampF;
+  if (!dirt) {
+    lampF = V3(0, top.y - 0.12, top.z + 0.2);
+    piece(fl, K.chrome, new THREE.CylinderGeometry(0.1, 0.08, 0.12, 22).rotateX(Math.PI / 2), lampF.x, lampF.y, lampF.z - 0.05);
+    piece(fl, headM, new THREE.CircleGeometry(0.092, 22), lampF.x, lampF.y, lampF.z + 0.012);
+    piece(fl, K.chrome, new THREE.TorusGeometry(0.095, 0.01, 5, 24), lampF.x, lampF.y, lampF.z + 0.012);
+    for (const sx of [-1, 1]) { tube(fl, B.frame, V3(sx * 0.1, lampF.y, lampF.z - 0.06), V3(sx * 0.11, lampF.y + 0.02, lampF.z - 0.16), 0.008, 5); piece(fl, K.amber, new THREE.SphereGeometry(0.022, 8, 6), sx * 0.17, lampF.y - 0.01, lampF.z - 0.06); tube(fl, B.frame, V3(sx * 0.09, lampF.y - 0.01, lampF.z - 0.08), V3(sx * 0.16, lampF.y - 0.01, lampF.z - 0.06), 0.006, 4); }
+    piece(fl, B.frame, new THREE.CylinderGeometry(0.055, 0.06, 0.05, 18), 0, top.y + 0.06, top.z + 0.05, -0.6);       // the clock
+    piece(fl, B.dial, new THREE.CircleGeometry(0.05, 18).rotateX(-Math.PI / 2), 0, top.y + 0.087, top.z + 0.065, -0.6);
+    piece(fl, P, new THREE.TorusGeometry(r + 0.045, 0.028, 6, 16, Math.PI * 0.55).rotateY(Math.PI / 2).rotateX(Math.PI * 0.18), FA.x, FA.y, FA.z);   // fender
+  } else {
+    lampF = V3(0, low.y + 0.05, low.z + 0.2);
+    piece(fl, B.plateW, rb(0.24, 0.22, 0.02, 0.02), lampF.x, lampF.y + 0.03, lampF.z - 0.02, -0.35);   // the number board
+    piece(fl, headM, rb(0.1, 0.06, 0.02, 0.01), lampF.x, lampF.y - 0.02, lampF.z + 0.005, -0.35);
+    piece(fl, P, rb(0.17, 0.02, 0.5, 0.012), 0, low.y - 0.06, low.z + 0.18, 0.12);   // the high front fender ("beak")
+  }
+  for (const [, gs] of fl) for (const gg of gs) gg.applyMatrix4(toHead);
+  meshes(fl, steer, [K.chrome, B.alu, P]);
+  const gripObj = grips.map(p => { const o = new THREE.Object3D(); o.position.copy(p).applyMatrix4(toHead); steer.add(o); return o; });
+  // ---- wheels
+  const wopt = { knob: dirt, spoked: dirt }, tw = dirt ? 0.1 : 0.12;
+  const wheel = (parent, at, w) => { const sp = new THREE.Group(); sp.position.copy(at); parent.add(sp); for (const [geo, m] of motoWheel(r, w, wopt)) { const o = new THREE.Mesh(geo, m); o.castShadow = m === B.road || m === B.knob; o.receiveShadow = true; sp.add(o); } return sp; };
+  const rear = wheel(root, RA, tw + 0.03), front = wheel(steer, FA.clone().applyMatrix4(toHead), tw);
+  const crank = new THREE.Group(); root.add(crank);
+  meshes(list, root, [P, T, B.engine, B.frame, K.chrome]);
+  const saddle = new THREE.Object3D(); saddle.position.set(0, dirt ? 1.04 : 0.97, dirt ? -0.16 : -0.22); root.add(saddle);
+  const pillion = new THREE.Object3D(); pillion.position.set(0, dirt ? 1.04 : 1.01, dirt ? -0.55 : -0.58); root.add(pillion);
+  root.userData = { rear, front, steer, crank, pedals: pegs, grips: [gripObj[1], gripObj[0]], saddle, pillion, ppegs, stand, r, base: FA.z - RA.z, L: 2.1, headM, tailM, lampF, lampR: V3(0, tailY, tailZ - 0.03), kind: dirt ? 'dirt' : 'moto' };
+  return root;
+}
+// a quad: fat knobbly tyres on four corners (the front ones steer on their own knuckles), plastic fenders over them, a
+// tank and seat down the middle, racks fore and aft, twin lamps in the nose, the engine and a-arms under it all
+export function buildQuad(paint) {
+  const B = motoMats(), K = B.K, r = 0.29, tw = 0.25, hw = 0.5, wz = [0.62, -0.6];
+  const root = new THREE.Group(), list = new Map(), { headM, tailM } = lampMats(), P = paint.plain, T = paint.tank;
+  // frame, engine, a-arms and the rear axle
+  for (const sx of [-1, 1]) { tube(list, B.frame, V3(sx * 0.16, 0.3, 0.75), V3(sx * 0.16, 0.3, -0.62), 0.022); tube(list, B.frame, V3(sx * 0.16, 0.3, 0.55), V3(sx * 0.14, 0.62, 0.42), 0.018); tube(list, B.frame, V3(sx * 0.16, 0.3, -0.35), V3(sx * 0.15, 0.66, -0.4), 0.018); }
+  piece(list, B.engine, rb(0.34, 0.3, 0.44, 0.06), 0, 0.42, 0.0);
+  for (let i = 0; i < 6; i++) piece(list, B.fin, rb(0.3, 0.012, 0.22, 0.004), 0, 0.6 + i * 0.03, 0.12, -0.2);
+  piece(list, K.chrome, new THREE.CylinderGeometry(0.1, 0.1, 0.03, 20).rotateZ(Math.PI / 2), 0.18, 0.42, -0.02);
+  for (const sx of [-1, 1]) for (const dy of [0.04, -0.06]) { tube(list, B.frame, V3(sx * 0.16, 0.3 + dy, wz[0] + 0.08), V3(sx * (hw - 0.12), r + dy * 0.5, wz[0] + 0.02), 0.014); tube(list, B.frame, V3(sx * 0.16, 0.3 + dy, wz[0] - 0.12), V3(sx * (hw - 0.12), r + dy * 0.5, wz[0] - 0.02), 0.014); }
+  for (const sx of [-1, 1]) { const a = V3(sx * 0.22, 0.32, wz[0] - 0.05), b = V3(sx * 0.17, 0.66, wz[0] - 0.16); tube(list, B.frame, a, b, 0.014); spring(list, P, a.clone().lerp(b, 0.15), a.clone().lerp(b, 0.8), 0.03, 7, 0.007); }
+  tube(list, B.alu, V3(-(hw - 0.12), r, wz[1]), V3(hw - 0.12, r, wz[1]), 0.03);
+  { const a = V3(0, 0.34, -0.35), b = V3(0, 0.7, -0.5); tube(list, B.frame, a, b, 0.02); spring(list, P, a.clone().lerp(b, 0.1), a.clone().lerp(b, 0.75), 0.04, 7, 0.008); }
+  tube(list, K.chrome, V3(-0.12, 0.5, 0.2), V3(-0.2, 0.36, -0.2), 0.022); tube(list, K.chrome, V3(-0.2, 0.36, -0.2), V3(-0.22, 0.5, -0.55), 0.022); tube(list, B.alu, V3(-0.22, 0.5, -0.55), V3(-0.24, 0.58, -0.86), 0.05, 16);
+  // the plastics: front and rear fender pods (each a wide arch over its wheels), the nose, tank cover, side panels
+  for (const [z, len] of [[wz[0] + 0.02, 0.62], [wz[1] - 0.04, 0.66]]) {
+    for (const sx of [-1, 1]) {
+      piece(list, P, new THREE.TorusGeometry(r + 0.1, 0.05, 6, 18, Math.PI * 0.95).rotateY(Math.PI / 2).rotateX(Math.PI * 0.025).scale(1, 0.95, len / (2 * (r + 0.1))), sx * hw, r + 0.02, z, 0, 0, 0, 2.6, 1, 1);
+      piece(list, P, rb(0.36, 0.035, len * 0.92, 0.015), sx * (hw - 0.03), r + 0.38, z);
+    }
+    piece(list, P, rb(0.56, 0.05, len * 0.7, 0.02), 0, r + 0.37, z);
+  }
+  piece(list, P, rb(0.62, 0.22, 0.22, 0.06), 0, 0.62, wz[0] + 0.33, -0.3);    // the nose
+  for (const sx of [-1, 1]) { piece(list, headM, rb(0.16, 0.07, 0.03, 0.02), sx * 0.17, 0.62, wz[0] + 0.45, -0.3); piece(list, K.chrome, rb(0.18, 0.09, 0.02, 0.02), sx * 0.17, 0.62, wz[0] + 0.437, -0.3); }
+  piece(list, T, new THREE.SphereGeometry(1, 24, 14), 0, 0.78, 0.2, 0, 0, 0, 0.2, 0.12, 0.24);
+  piece(list, K.chrome, new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14), 0, 0.9, 0.24);
+  piece(list, B.leather, rb(0.32, 0.12, 0.7, 0.05), 0, 0.82, -0.25);
+  for (const sx of [-1, 1]) { piece(list, P, rb(0.03, 0.22, 0.6, 0.02), sx * 0.19, 0.66, -0.1); piece(list, B.frame, rb(0.24, 0.025, 0.4, 0.008), sx * 0.34, 0.34, 0.0); for (let k = 0; k < 4; k++) piece(list, B.alu, rb(0.22, 0.012, 0.012, 0.004), sx * 0.34, 0.355, -0.15 + k * 0.1); }   // footwells with their grip bars
+  // racks: tube frames with cross bars, front and back
+  for (const [z0, z1, y] of [[wz[0] - 0.05, wz[0] + 0.3, 0.74], [wz[1] - 0.35, wz[1] + 0.12, 0.76]]) {
+    for (const sx of [-1, 1]) tube(list, B.rack, V3(sx * 0.36, y, z0), V3(sx * 0.36, y, z1), 0.012);
+    for (let k = 0; k <= 4; k++) { const z = z0 + (z1 - z0) * k / 4; tube(list, B.rack, V3(-0.36, y, z), V3(0.36, y, z), 0.01); }
+    for (const sx of [-1, 1]) for (const z of [z0, z1]) tube(list, B.rack, V3(sx * 0.36, y, z), V3(sx * 0.3, y - 0.06, z), 0.01);
+  }
+  const tailZ = wz[1] - 0.42;
+  piece(list, tailM, rb(0.16, 0.05, 0.03, 0.012), 0, 0.66, tailZ); piece(list, B.plate, rb(0.18, 0.1, 0.008, 0.003), 0, 0.53, tailZ - 0.01, -0.1);
+  // the four wheels: the fronts on knuckles that steer, all four spinning
+  const wheels = [], tg = tireGeo(r, tw), rg = rimGeo(r, tw);
+  for (const z of wz) for (const sx of [-1, 1]) {
+    const hub = new THREE.Group(); hub.position.set(sx * hw, r, z); root.add(hub);
+    const spin = new THREE.Group(); hub.add(spin);
+    const t = new THREE.Mesh(tg, B.knob); t.castShadow = true; spin.add(t);
+    const rm = new THREE.Mesh(rg, K.rim); rm.rotation.y = sx < 0 ? Math.PI : 0; spin.add(rm);
+    if (z > 0) { const kn = new THREE.Mesh(rb(0.05, 0.12, 0.08, 0.015), B.alu); kn.position.x = -sx * 0.1; hub.add(kn); }
+    wheels.push({ hub, spin, front: z > 0, sx });
+  }
+  // handlebars on their column, grips, the thumb throttle, a little dash
+  const steer = new THREE.Group(); steer.position.set(0, 0.86, 0.44); steer.rotation.x = -0.35; root.add(steer);
+  const fl = new Map(), grips = [];
+  tube(fl, B.frame, V3(0, -0.2, 0), V3(0, 0.12, 0), 0.02);
+  for (const sx of [-1, 1]) { const mid = V3(sx * 0.12, 0.16, 0), end = V3(sx * 0.36, 0.19, -0.04); tube(fl, K.chrome, V3(0, 0.12, 0), mid, 0.012); tube(fl, K.chrome, mid, end, 0.012); const gA = mid.clone().lerp(end, 0.5); tube(fl, B.frame, gA, end, 0.02, 10); tube(fl, B.alu, gA.clone().add(V3(0, 0.01, 0.02)), gA.clone().lerp(end, 0.7).add(V3(0, 0, 0.07)), 0.006, 4); grips.push(gA.clone().lerp(end, 0.5)); }
+  piece(fl, P, rb(0.26, 0.08, 0.14, 0.03), 0, 0.12, 0.04); piece(fl, B.dial, new THREE.CircleGeometry(0.04, 16).rotateX(-Math.PI / 2 + 0.35), 0, 0.165, 0.03);
+  meshes(fl, steer, [K.chrome]);
+  const gripObj = grips.map(p => { const o = new THREE.Object3D(); o.position.copy(p); steer.add(o); return o; });
+  meshes(list, root, [P, T, B.engine, B.frame, B.leather, B.rack]);
+  const pegs = [1, -1].map(sx => { const o = new THREE.Object3D(); o.position.set(sx * 0.33, 0.37, 0.02); root.add(o); return o; });
+  const saddle = new THREE.Object3D(); saddle.position.set(0, 0.89, -0.2); root.add(saddle);
+  const stand = new THREE.Group(); root.add(stand); const crank = new THREE.Group(); root.add(crank);
+  root.userData = { wheels, steer, crank, stand, pedals: pegs, grips: [gripObj[1], gripObj[0]], saddle, r, base: wz[0] - wz[1], L: 2.0, W: 2 * hw + tw, headM, tailM, lampF: V3(0, 0.62, wz[0] + 0.47), lampR: V3(0, 0.66, tailZ - 0.03), kind: 'quad', quad: true, rear: null, front: null };
+  return root;
+}

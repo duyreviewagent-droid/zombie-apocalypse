@@ -62,7 +62,7 @@ function puffTex() {
 }
 class Pool {
   constructor(scene, n, additive, soft = true, puff = false) {
-    this.n = n; this.i = 0; this.live = 0; this.dirty = true; this.keep = 1; this.cool = additive;   // [gfx] glow cools: white-yellow → orange → deep red
+    this.n = n; this.i = 0; this.live = 0; this.dirty = true; this.keep = 1; this.cool = additive; this.wx = 0; this.wz = 0;   /* [wave3] wx/wz: the breeze that bends rising smoke */   // [gfx] glow cools: white-yellow → orange → deep red
     this.P = new Float32Array(n * 3); this.V = new Float32Array(n * 3); this.L = new Float32Array(n * 4);
     this.C = new Float32Array(n * 4); this.C0 = new Float32Array(n * 4); this.S = new Float32Array(n); this.G = new Float32Array(n * 2); this.R = new Float32Array(n); this.RV = new Float32Array(n);
     const g = new THREE.BufferGeometry();
@@ -88,7 +88,7 @@ class Pool {
     // nothing alive and nothing new since the last upload: no work, no upload, no draw
     if (!this.dirty && this.live === 0) return;
     this.dirty = false;
-    const { P, V, L, C, C0, S, G, R, RV } = this;
+    const { P, V, L, C, C0, S, G, R, RV } = this, wx = this.wx, wz = this.wz, wr = Math.min(1, dt * 0.35);
     let live = 0;
     for (let i = 0; i < this.n; i++) {
       const o = i * 4;
@@ -96,6 +96,7 @@ class Pool {
       L[o] -= dt; live++;
       const t = 1 - L[o] / L[o + 1], k = i * 3;
       V[k + 1] -= G[i * 2] * dt;
+      if (G[i * 2] < 0) { const age = Math.min(1, t * 2.5); V[k] += (wx - V[k]) * wr * age; V[k + 2] += (wz - V[k + 2]) * wr * age; }   /* [wave3] rising smoke leans over in the breeze once it's clear of the fire */
       const dr = Math.exp(-G[i * 2 + 1] * dt); V[k] *= dr; V[k + 1] *= dr; V[k + 2] *= dr;
       P[k] += V[k] * dt; P[k + 1] += V[k + 1] * dt; P[k + 2] += V[k + 2] * dt;
       if (P[k + 1] < 0.02 && G[i * 2] > 0) { P[k + 1] = 0.02; V[k + 1] *= -0.3; V[k] *= 0.6; V[k + 2] *= 0.6; }
@@ -531,6 +532,7 @@ export function makeFX(scene, world = null) {
     lights,
     update(dt, cam) {
       if (!pooled) { pool(); if (!pooled && ++F._noW > 120) { pooled = true; for (const l of fxLights) scene.add(l); } }
+      { const wr = typeof window !== 'undefined' && window.ZA && window.ZA.scene && window.ZA.scene.userData.weather, gu = wr ? wr.gustNow || 0 : 0.5; smoke.wx = 0.4 + gu * 0.9; smoke.wz = 0.15 + gu * 0.35; }   /* [wave3] the breeze (same gusts as the rain and the trees) */
       glow.update(dt); smoke.update(dt); bits.update(dt); streaks.update(dt); debUpdate(dt); holeUpdate(dt); beamUpdate(dt);   // [gfx] streaks, flashlight beam
       if (MEMLOG && (memT += dt) >= 30) { memT = 0; memLog(); }   // [mob]
       if (!F._lights) { F._lights = {}; scene.traverse(o => { if (o.isHemisphereLight) F._lights.hemi = o; else if (o.isDirectionalLight && o.castShadow) F._lights.sun = o; }); }
@@ -617,6 +619,9 @@ export function makeFX(scene, world = null) {
         return;
       }
       const soft = mat === 'dirt' || mat === 'grass' || mat === 'mud' || mat === 'sand';
+      /* [wave3] the hit kicks a fast little jet of dust straight off the surface that stops dead in the air, then drifts */
+      for (let i = 0; i < (soft ? 4 : 3); i++) { const sp = 3 + Math.random() * 4; smoke.emit(p.x + n.x * 0.03, p.y + n.y * 0.03, p.z + n.z * 0.03, n.x * sp + rnd(0.6), n.y * sp + rnd(0.6) + 0.3, n.z * sp + rnd(0.6), 0.5 + Math.random() * 0.5, 0.05, 0.3 * big, Math.min(1, c[0] * 1.15), Math.min(1, c[1] * 1.15), Math.min(1, c[2] * 1.15), 0.6, -0.05, 7); }
+      if (!soft && mat !== 'glass') glow.emit(p.x + n.x * 0.02, p.y + n.y * 0.02, p.z + n.z * 0.02, 0, 0, 0, 0.04, 0.12, 0.04, 0.5, 0.45, 0.38, 0.6, 0, 0);   /* [wave3] a pale wink of powdered stone at the moment of the hit */
       for (let i = 0; i < (soft ? 9 : 6) * big; i++) bits.emit(p.x, p.y, p.z, n.x * 2.5 + rnd(1.5), n.y * 2.5 + 1.5 + Math.random() * (soft ? 3 : 1.5), n.z * 2.5 + rnd(1.5), 0.6 + Math.random() * 0.5, 0.025, 0.02, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 9.8, 0.4);
       for (let i = 0; i < (soft ? 5 : 4) * big; i++) smoke.emit(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05, n.x * 0.9 + rnd(0.4), n.y * 0.9 + 0.4 + rnd(0.3), n.z * 0.9 + rnd(0.4), 0.9 + Math.random() * 0.9, 0.1, 0.55 * big, c[0], c[1], c[2], 0.55, -0.1, 2.0);
       if (mat === 'wood' || mat === 'plank' || mat === 'paper') for (let i = 0; i < 5; i++) bits.emit(p.x, p.y, p.z, n.x * 2 + rnd(1.5), rnd(1.5) + 1, n.z * 2 + rnd(1.5), 0.8, 0.035, 0.02, 0.7, 0.58, 0.4, 1, 9.8, 0.6);
@@ -650,8 +655,10 @@ export function makeFX(scene, world = null) {
     // a hit: a spray of dark droplets thrown along the blow, a fine red mist, drops falling to the ground
     blood(p, d, amt = 1) {
       const dx = d ? d.x : 0, dy = d ? d.y : 0, dz = d ? d.z : 0;
-      for (let i = 0; i < 22 * amt; i++) { const k = 0.8 + Math.random() * 2.6; bits.emit(p.x, p.y, p.z, dx * k * 1.4 + rnd(1.3), dy * k + rnd(1) + 0.6, dz * k * 1.4 + rnd(1.3), 0.5 + Math.random() * 0.5, 0.022 + Math.random() * 0.02, 0.012, 0.62 + Math.random() * 0.14, 0.03, 0.02, 1, 9.8, 0.3); }   // [blood] properly red drops
-      for (let i = 0; i < 6 * amt; i++) smoke.emit(p.x + rnd(0.05), p.y + rnd(0.05), p.z + rnd(0.05), dx * 0.9 + rnd(0.4), dy * 0.5 + rnd(0.3), dz * 0.9 + rnd(0.4), 0.35 + Math.random() * 0.35, 0.05, 0.32 * amt, 0.6, 0.04, 0.03, 0.55, 0.5, 3.5);
+      /* [wave3] real blood: dark arterial red to near-black drops (not one bright red), big and small, thrown along the blow */
+      for (let i = 0; i < 22 * amt; i++) { const k = 0.8 + Math.random() * 2.6, dk = 0.55 + Math.random() * 0.45, big = Math.random() < 0.2; bits.emit(p.x, p.y, p.z, dx * k * 1.4 + rnd(1.3), dy * k + rnd(1) + 0.6, dz * k * 1.4 + rnd(1.3), 0.5 + Math.random() * 0.5, big ? 0.04 + Math.random() * 0.02 : 0.016 + Math.random() * 0.018, big ? 0.03 : 0.01, 0.62 * dk, 0.035 * dk, 0.03 * dk, 1, 9.8, big ? 0.15 : 0.35); }   // [blood] properly red drops
+      for (let i = 0; i < 4 * amt; i++) bits.emit(p.x + rnd(0.06), p.y - 0.03, p.z + rnd(0.06), dx * 0.3 + rnd(0.15), -0.2 - Math.random() * 0.4, dz * 0.3 + rnd(0.15), 0.45 + Math.random() * 0.3, 0.02, 0.016, 0.34, 0.02, 0.02, 1, 9.8, 0.1);   /* [wave3] drips running straight off the wound */
+      for (let i = 0; i < 5 * amt; i++) smoke.emit(p.x + rnd(0.05), p.y + rnd(0.05), p.z + rnd(0.05), dx * 1.1 + rnd(0.4), dy * 0.5 + rnd(0.3), dz * 1.1 + rnd(0.4), 0.3 + Math.random() * 0.3, 0.04, 0.26 * amt, 0.42, 0.03, 0.025, 0.5, 0.5, 4);   /* [wave3] a darker, tighter mist */
       if (F.onBlood) F.onBlood(p, d, amt);
     },
     // a thrown bottle shattering: glints of glass
@@ -661,7 +668,8 @@ export function makeFX(scene, world = null) {
       // tongues of flame: they lick up fast from the fuel and die within half a metre or so (not floating orbs),
       // the hottest yellow low in the middle, deep orange at the tips
       for (let i = 0; i < n * 2; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r, edge = q / Math.max(0.1, r); glow.emit(p.x + Math.cos(a) * q, p.y + 0.04, p.z + Math.sin(a) * q, rnd(0.12), 1.6 + Math.random() * 1.8 * (1 - edge * 0.5), rnd(0.12), 0.25 + Math.random() * 0.3 * (1.2 - edge), 0.8 + Math.random() * 0.6 * (1.2 - edge), 0.2, 1, 0.38 + (1 - edge) * 0.3 + Math.random() * 0.12, 0.06, 0.6, -0.8, 2.2, true); }
-      if (Math.random() < 0.5) glow.emit(p.x + rnd(r * 0.3), p.y + 0.3, p.z + rnd(r * 0.3), 0, 0.4, 0, 0.5, r * 2.4, r * 2.8, 1, 0.42, 0.1, 0.1, 0, 0);   /* [gfx] the heat glow round the fire */ if (Math.random() < 0.3 * n) { const a = Math.random() * 6.28, q = Math.random() * r * 0.8; glow.emit(p.x + Math.cos(a) * q, p.y + 0.3, p.z + Math.sin(a) * q, rnd(0.6), 1.5 + Math.random() * 2, rnd(0.6), 1.2 + Math.random() * 1.2, 0.035, 0.02, 1, 0.55, 0.15, 1, -0.4, 0.8); }   /* [gfx] embers */ if (Math.random() < 0.35) smoke.emit(p.x + rnd(r * 0.6), p.y + 1.2, p.z + rnd(r * 0.6), rnd(0.3), 1.6 + Math.random(), rnd(0.3), 3 + Math.random() * 2, 0.4, 2.2, 0.1, 0.09, 0.08, 0.55, -0.15, 0.4); holdLight(p, tv.set(p.x, p.y + 0.6, p.z), 4 + r * 2.5, 5 + r * 2.2, 0xff7a2a); },
+      if (Math.random() < 0.7) { const a = Math.random() * 6.28, q = Math.random() * r * 0.45; glow.emit(p.x + Math.cos(a) * q, p.y + 0.03, p.z + Math.sin(a) * q, rnd(0.08), 0.9 + Math.random() * 0.8, rnd(0.08), 0.18 + Math.random() * 0.14, 0.55 + Math.random() * 0.3, 0.15, 1, 0.82, 0.45, 0.7, -0.6, 2.5, true); }   /* [wave3] the white-yellow heart low in the fire */
+      if (Math.random() < 0.5) glow.emit(p.x + rnd(r * 0.3), p.y + 0.3, p.z + rnd(r * 0.3), 0, 0.4, 0, 0.5, r * 2.4, r * 2.8, 1, 0.42, 0.1, 0.1, 0, 0);   /* [gfx] the heat glow round the fire */ if (Math.random() < 0.3 * n) { const a = Math.random() * 6.28, q = Math.random() * r * 0.8; glow.emit(p.x + Math.cos(a) * q, p.y + 0.3, p.z + Math.sin(a) * q, rnd(0.6), 1.5 + Math.random() * 2, rnd(0.6), 1.2 + Math.random() * 1.2, 0.035, 0.02, 1, 0.55, 0.15, 1, -0.4, 0.8); }   /* [gfx] embers */ if (Math.random() < 0.35 + Math.min(0.2, r * 0.08)) { const sd = 0.06 + Math.random() * 0.08; smoke.emit(p.x + rnd(r * 0.6), p.y + 1.1 + Math.random() * 0.4, p.z + rnd(r * 0.6), rnd(0.3), 1.6 + Math.random(), rnd(0.3), 3 + Math.random() * 2.5, 0.4, 2.2 + Math.random() * 0.8, sd, sd * 0.92, sd * 0.85, 0.6, -0.15, 0.4); }   /* [wave3] sootier, uneven smoke */ holdLight(p, tv.set(p.x, p.y + 0.6, p.z), 4 + r * 2.5, 5 + r * 2.2, 0xff7a2a); },
     // a small flame on a rag or a wick: a few tight tongues of fire and a thread of smoke
     torch(p, s = 1) {
       for (let i = 0; i < 2; i++) glow.emit(p.x + rnd(0.015), p.y, p.z + rnd(0.015), rnd(0.08), 0.5 + Math.random() * 0.5, rnd(0.08), 0.18 + Math.random() * 0.16, 0.13 * s, 0.03 * s, 1, 0.5 + Math.random() * 0.25, 0.12, 0.9, -0.6, 1.5, true);   // [gfx]

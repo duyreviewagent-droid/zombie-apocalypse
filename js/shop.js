@@ -11,7 +11,7 @@ import * as LOOKS from './looks.js';
 import { ITEMS } from './loot.js';
 import { icon, ITEM_ICON } from './icons.js';
 import { C } from './state.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, SHOP_EXTRA } from './weapons.js';   // [content] SHOP_EXTRA: the crossbow, bow, flare gun, firecrackers
 import * as M from './money.js';
 export { handModel } from './money.js';
 
@@ -42,6 +42,7 @@ const STOCK = {
     ['battery', 10, 3], ['bottle', 3, 4], ['bat', 35, 1]],
 };
 const VEND = [['water', 10, 3], ['soda', 8, 3], ['chips', 7, 3], ['bar', 8, 3], ['bandage', 15, 2], ['battery', 12, 2]];
+for (const m in SHOP_EXTRA) if (STOCK[m]) for (const a of SHOP_EXTRA[m]) if (!STOCK[m].some(b => b[0] === a[0])) STOCK[m].push(a);   // [content]
 
 // ---------------------------------------------------------------- where (counter frame: origin = the counter's middle,
 // local +z = the customer's side; keeper/customer/register/vending in that frame unless given in world coords)
@@ -214,7 +215,7 @@ export function context(px, pz, yaw) {
   for (const c of piles) if (!c.searched && Math.hypot(c.x - px, c.z - pz) < 1.3) return { at: { x: c.x, y: (c.floorY || 0) + 0.3, z: c.z }, key: c, label: 'Pick up the zLux', sub: `Z ${c.cash} Lux on the ground`, go: () => E.startSearch(c) };
   for (const S of SHOPS) {
     const who = keeperOK(S);
-    if (who && Math.hypot(S.cust.x - px, S.cust.z - pz) < 1.5 && facing(px, pz, yaw, S.x, S.z)) return { at: { x: S.x, y: (S.y || 0) + 1.2, z: S.z }, key: S, label: `Buy from ${who}`, sub: `${S.title.replace(/zLUX/, 'zLux')} · you have Z ${n} Lux`, go: () => openShop(S, 'keeper') };
+    if (who && Math.hypot(S.cust.x - px, S.cust.z - pz) < 1.5 && facing(px, pz, yaw, S.x, S.z)) return { at: { x: S.x, y: (S.y || 0) + 1.2, z: S.z }, key: S, label: `Buy from ${who}`, sub: `${S.title.replace(/zLUX/, 'zLux')} · you have Z ${n} Lux`, bias: -0.06, go: () => openShop(S, 'keeper') };   /* [wave3] the keeper is what the counter is for: on a phone the screen-middle aim sat nearer the till (maple) or the counter lantern (desert), so Buy hid behind a pick list or lost outright; those still win when aimed right at */
     const V = S.vendAt; if (V && Math.hypot(V.x - px, V.z - pz) < 1.3 && facing(px, pz, yaw, V.cx, V.cz)) return { at: { x: V.cx, y: (V.y || 0) + 1.1, z: V.cz }, key: V, label: V.kind === 'box' ? 'The zLux honesty box' : 'zLux vending machine', sub: `takes zLux · you have Z ${n} Lux`, go: () => openShop(S, 'vend') };
   }
   return null;
@@ -245,6 +246,7 @@ function injectUI() {
   .zsNm { color: #f1ede4; line-height: 1.2; overflow-wrap: anywhere; } .zsNm small { color: #a39d90; }
   .zsD { font-size: 11px; color: #8d877b; line-height: 1.3; min-height: 14px; overflow-wrap: anywhere; }
   .zsRow { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex-wrap: wrap; } .zsPrice { font-size: 16px; } .zsStock { font-size: 11px; color: #a39d90; }
+  .zsIt .zsRow { margin-top: auto; } .zsIt .zsRow + button { margin-top: 0; }   /* [wave3] a two-line name ("Camping lantern" on a phone) no longer drops its price below the row's other prices */
   .zsIt button { margin-top: auto; padding: 7px 6px; background: rgba(232,200,96,.16); border: 1px solid #c9a24a; color: #fff; font: inherit; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; border-radius: 2px; white-space: normal; line-height: 1.25; }
   .zsIt button:hover:not([disabled]) { background: rgba(232,200,96,.34); } .zsIt button[disabled] { cursor: default; border-color: #4a463e; background: transparent; color: #a39d90; }
   #shop .btns.sticky { margin-top: 14px; }

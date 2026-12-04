@@ -21,6 +21,8 @@ import { makeFX, PSCALE } from './fx.js';
 import * as SND from './audio.js';
 import { C, emit } from './state.js';
 import { fire, refreshHitShapes, rayUnits, damage, kill, meleeWorld, sphereSurface } from './combat.js';
+import { arsenalInit, arsenalTick, arsenalKey, arsenalUse, arsenalSlot } from './combat.js';   // [content] crossbow, bow, flare gun, firecrackers
+import { setupCrates } from './melee.js';   // [content] the crowbar's padlocked supply crates
 import { Z, DIFF as ZD, makeZombie, wake, sleep, zombieThink, zombiePose, zombieHurt, knockDown, giveVest } from './zombies.js';
 import { ITEMS, rollLoot, searchInfo } from './loot.js';
 import { NOTES, RADIO, CHAPTERS, TUTORIAL, TIPS as TUT_TIPS } from './story.js';
@@ -46,7 +48,10 @@ import * as SHOP from './shop.js';   // [zLux] money + a store on every map (sho
 import * as BOSS from './bosses.js';   // [boss] mini bosses, bosses and THE ZOMBIE (bosses.js; zombies.js rolls them)
 import { whoInfoHTML, WHO_INFO_CSS } from './whoinfo.js';
 import * as ACT from './act/core.js';   // [act] activities + the one-button chooser (js/act/README.md)
+import * as EV from './events.js';   // [content] world events (supply drops, survivors, the night horde) + radio side jobs (events.js)
 import * as ACC from './access.js';   // [acc] accessibility: damage numbers, zombie counter, health bars, danger arrows, bigger text   // [who] the file on the person you pick
+import * as DOG from './dog.js';   // [content] your dog: a kennel or a stray on every map; follows, guards, sniffs out loot (dog.js)
+import * as CRAFT from './craft.js';   // [content] crafting (the CRAFT tab in the bag) + barricades (boards on doors and windows)
 // line icons into the static markup
 for (const e of document.querySelectorAll('[data-ic]')) e.outerHTML = icon(e.dataset.ic);
 
@@ -73,7 +78,13 @@ function switchMap(id, toWho) { id = validMap(id); if (id === MAP_ID) return; sa
 
 // ---------------------------------------------------------------- renderer
 const canvas = $('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: MANUAL });
+/* [wave3] if the GPU drops the context while it's being made (WebKit sometimes does under memory pressure: getShaderPrecisionFormat
+   comes back null and the constructor throws), the page sat on the loading screen forever. Reload instead, at most twice in a row. */
+const renderer = (() => {
+  const K = 'za.glretry'; let n = 0; try { n = +sessionStorage.getItem(K) || 0; } catch { }
+  try { const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: MANUAL }); try { sessionStorage.removeItem(K); } catch { } return r; }
+  catch (e) { if (n < 2) { try { sessionStorage.setItem(K, String(n + 1)); } catch { } setTimeout(() => location.reload(), 400); } throw e; }
+})();
 renderer.info.autoReset = false;   // (reset once a frame in render(): the counts cover every pass)
 renderer.debug.checkShaderErrors = DBG;   // (checking every shader's compile log stalls the first frames)
 if (MOB) renderer.shadowMap.autoUpdate = true;
@@ -404,6 +415,7 @@ async function load() {
   $('loadtext').textContent = 'building ' + MAPS[MAP_ID].name; await tick(); await tick();
   world.KINDS = KINDS;   // [stadium] the map builders can pose the real character models (the stadium's fans and players)
   ACT.init({ scene, world, camera, renderer, canvas, G, C, Z, P: () => P, SND, MP, PEOPLE, STATS, fx, keys, TOUCH, MAP_ID: () => MAP_ID, toast, think, noise, later, addItem, damage });   // [act] (before the build: activities add their things to the map)
+  arsenalInit({ G, P: () => P, world, toast, think, noise, later, equipGun, equipMelee, startThrow, closeBag, MP, ACT, setupCrates, ITEMS, mobile: !!MOB });   // [content] (before the build: the crates go into the map)
   MAPINFO = await world.buildAsync(MAP_ID); C.mapInfo = MAPINFO;
   if (world.mapId !== MAP_ID) MAP_ID = world.mapId || 'maple';
   // (Chrome sometimes cancels this dynamic import right after the heavy world build — net::ERR_ABORTED — and caches the
@@ -416,6 +428,7 @@ async function load() {
   if (world.lockGates) world.lockGates();
   ACC.init({ C, G, save, camera, Z, P: () => P, writeSave });   // [acc]
   SHOP.init({ scene, world, camera, G, keys, KINDS, PEOPLE, SND, P: () => P, MAP_ID: () => MAP_ID, toast, think, addItem, startSearch, showScreen, closeBag, equipGun, startThrow, later, fillTank, STATS });   // [zLux] the store, its keeper, the HUD wallet [fix100] STATS: Big Spender
+  EV.init({ scene, world, camera, G, Z, P: () => P, SND, MP, fx, KINDS, STATS, MAP_ID: () => MAP_ID, toast, think, bigText, noise, later, addItem, wake });   // [content] world events + side jobs
   initHeli();
   DRIVE.initDrive({ scene, world, SND, fx, camera, damage, noise, Z, C, getP: () => P, hasKeys: () => (G.inv && G.inv.keys || 0) > 0, PEOPLE });
   TRAFFIC.initTraffic({ scene, world, SND, fx, camera, damage, noise, Z, C, G, getP: () => P, PEOPLE, KINDS, onStep, MP });   // [traffic]
@@ -502,24 +515,28 @@ async function load() {
     try { const ps = composer.passes.filter(x => x.enabled !== false), oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);   // [push] the post passes' shaders (the grade, FXAA) compile off-thread too, not in the first real frame
       ps.forEach((x, i) => { const m = x.fsQuad && x.fsQuad._mesh; if (!m || x instanceof OutputPass || !renderer.compileAsync || Q.has('noprime')) return; const rt0 = renderer.getRenderTarget(); renderer.setRenderTarget(i === ps.length - 1 ? null : composer.readBuffer);   // [push] (the last one draws to the screen)
         try { renderer.compileAsync(m, oc).catch(() => { }); } finally { renderer.setRenderTarget(rt0); } }); } catch (e) { console.log('post warm', e); }   // [push]
-    const loadEnd = performance.now() + (DEV.phone ? 20000 : 24000);   // [mob] the loading screen's share; the rest goes on in the background
+    const loadEnd = performance.now() + (Q.has('warmcut') ? +Q.get('warmcut') : DEV.phone ? 20000 : 24000);   // [mob] the loading screen's share; the rest goes on in the background   /* [wave3] ?warmcut=ms: a test hook that plays a slow iPad (the budget runs out) */
     let bn = 6;
     while (MW.i < MW.q.length && performance.now() < loadEnd) { window.__warm = 'mob ' + MW.i + '/' + MW.q.length; await batch(bn); bn = MW.ms > 80 ? Math.max(2, bn - 2) : Math.min(12, bn + 1); await tick(); }
-    MW.loadMs = Math.round(performance.now() - MW.t0); MW.loadI = MW.i;
+    MW.loadMs = Math.round(performance.now() - MW.t0); MW.loadI = MW.i; MW.cut = MW.i < MW.q.length;   /* [wave3] ran out of time (a slow iPad): the prime below still runs, and compiles what the first frames would */
     // [push] the first sight of the town, staged. The one warm-up frame below used to upload it all at once (on an iPad ~0.45 s,
     // ~4800 vertex buffers / ~38 MB, the bone textures and ~15 shadow-depth programs in a single frame: the kind of burst that can
     // cost iOS its graphics context). Now the same objects (what that frame would draw: visible, in view or in a shadow's view)
     // go a few dozen per tick into a 4x4 target with the scene's own lights and fog (so the very programs compiled above), shadows on.
-    if (MW.i >= MW.q.length && renderer.render && !Q.has('noprime')) {   // [push] (?noprime=1: the old single-frame upload, for A/B tests)
+    // [wave3] ...and it runs even when the compile above ran out of time: then its small adaptive batches are also what compiles the
+    // missing programs (the town round the start, the bodies on stage, their shadow-depth twins), a few objects per tick under the
+    // loading screen, instead of the whole lot at once in the first play frame (the multi-second freeze on a slow iPad).
+    if (renderer.render && !Q.has('noprime')) {   // [push] (?noprime=1: the old single-frame upload, for A/B tests)
       const PR = MW.prime = { q: [], i: 0, n: 0, ms: 0, max: 0, slow: [], t0: performance.now() }, sk = new Set(), lights = [];   // [push]
       scene.updateMatrixWorld();   // [push] (so the view and shadow tests below see where things really are)
       const spots = [], near = new Set(), sph = new THREE.Sphere();   // [push] ...and whatever stands round where a run starts (any way you look): the first play frame's own uploads
       try { for (const st of [startSpot(), homeHouse(), ...Object.values((MAPINFO && MAPINFO.starts) || {})]) { const q = typeof st === 'string' ? spotOf(st) : st; if (q && q.x != null && q.z != null) spots.push(q); } } catch { }   // [push]
       const isNear = o => { if (!spots.length || o.isSkinnedMesh) return false; try { if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); sph.copy(o.boundingSphere); } else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); sph.copy(o.geometry.boundingSphere); } } catch { return false; }   // [push]
         sph.applyMatrix4(o.matrixWorld); return sph.radius < 400 && spots.some(q => Math.hypot(sph.center.x - q.x, sph.center.z - q.z) - sph.radius < 30); };   // [push] (30 m round each start; nothing town-sized)
+      const big = new Set(), isBig = o => { if (!o.frustumCulled) return true; try { const g = o.isInstancedMesh ? (o.boundingSphere || (o.computeBoundingSphere(), o.boundingSphere)) : (o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere)); return g.radius * o.matrixWorld.getMaxScaleOnAxis() >= 400; } catch { return false; } };   /* [wave3] cut short: the sky, the ground, town-wide instanced sets (in every first frame, wherever you start) go first too */
       scene.traverseVisible(o => { if (o.isLight) { if (o.layers.test(camera.layers)) lights.push(o); return; } if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material || !o.geometry) return;   // [push]
         const k = o.isInstancedMesh || o.isSkinnedMesh ? o.uuid : o.geometry.uuid + '|' + (Array.isArray(o.material) ? o.material.map(m => m && m.uuid).join() : o.material.uuid) + (o.castShadow ? 's' : '');   // [push] (a shared mesh + material is uploaded once)
-        if (!sk.has(k)) { sk.add(k); PR.q.push(o); if (o.frustumCulled && isNear(o)) near.add(o); } });   // [push]
+        if (!sk.has(k)) { sk.add(k); PR.q.push(o); if (o.frustumCulled && (isNear(o) || (MW.cut && o.isSkinnedMesh))) near.add(o); else if (MW.cut && isBig(o)) big.add(o); } });   // [push] [wave3] cut short: every body on stage too, in view or not (their skins were next in the queue)
       const fs = new THREE.Scene(), rt = new THREE.WebGLRenderTarget(4, 4, { type: composer.readBuffer.texture.type, depthBuffer: true });   // [push]
       fs.matrixWorldAutoUpdate = false; fs.fog = scene.fog; fs.environment = scene.environment;   // [push] (a stand-in scene: the real objects, never re-parented)
       const draw = b => { const kids = b.map(o => o.children), lk = lights.map(l => l.children), SM = renderer.shadowMap, au = SM.autoUpdate, nu = SM.needsUpdate, rt0 = renderer.getRenderTarget();   // [push]
@@ -527,18 +544,23 @@ async function load() {
         SM.autoUpdate = false; SM.needsUpdate = true; renderer.setRenderTarget(rt);   // [push]
         try { renderer.render(fs, camera); } catch (e) { console.log('prime', e); }   // [push]
         finally { renderer.setRenderTarget(rt0); SM.autoUpdate = au; SM.needsUpdate = nu; fs.children = []; b.forEach((o, i) => { o.children = kids[i]; if (near.has(o)) o.frustumCulled = true; }); lights.forEach((l, i) => { l.children = lk[i]; }); } };   // [push]
-      let pn = 12; const primeEnd = performance.now() + (DEV.phone ? 8000 : 10000);   // [push]
-      while (PR.i < PR.q.length && performance.now() < primeEnd) { const b = PR.q.slice(PR.i, PR.i + pn); PR.i += b.length; const t0 = performance.now(), np = renderer.info.programs.length; draw(b); PR.ms = performance.now() - t0; PR.max = Math.max(PR.max, PR.ms); PR.n++; if (PR.ms > 40 && PR.slow.length < 12) PR.slow.push([PR.i, b.length, Math.round(PR.ms), renderer.info.programs.length - np]);   // [push] (slow batches, for tests)
-        pn = PR.ms > 45 ? Math.max(3, pn >> 1) : PR.ms < 16 ? Math.min(160, pn + 8) : pn; window.__warm = 'mob-prime ' + PR.i + '/' + PR.q.length; await tick(); }   // [push]
-      rt.dispose(); PR.ms = Math.round(performance.now() - PR.t0); PR.q = PR.q.length; PR.near = near.size; near.clear(); PR.max = Math.round(PR.max);   // [push]
+      if (near.size || big.size) { const nq = PR.q.filter(o => big.has(o) || near.has(o)); PR.q = nq.concat(PR.q.filter(o => !big.has(o) && !near.has(o))); }   // [wave3] round the start first (if time runs out, what's left is what the first frames don't see)
+      let pn = MW.cut ? 3 : 12; const pMin = MW.cut ? 1 : 3, primeEnd = performance.now() + (MW.cut ? (DEV.phone ? 12000 : 15000) : DEV.phone ? 8000 : 10000);   // [push] [wave3] cut short: compiling as it goes, so smaller batches and a bit more time
+      PR.cut = !!MW.cut; const bar = $('loadbar'), nearN = near.size + big.size, nearEnd = primeEnd + (MW.cut ? (DEV.phone ? 8000 : 10000) : 0);   // [wave3]
+      /* [wave3] cut short and still on the objects round the start (the very ones the first play frames draw): a little longer for those, so they never all compile at once in the first play frame; the rest stops at primeEnd */
+      while (PR.i < PR.q.length && performance.now() < (PR.i < nearN ? nearEnd : primeEnd)) { const b = PR.q.slice(PR.i, PR.i + pn); PR.i += b.length; const t0 = performance.now(), np = renderer.info.programs.length; draw(b); PR.ms = performance.now() - t0; PR.max = Math.max(PR.max, PR.ms); PR.n++; if (PR.ms > 40 && PR.slow.length < 12) PR.slow.push([PR.i, b.length, Math.round(PR.ms), renderer.info.programs.length - np]);   // [push] (slow batches, for tests)
+        pn = PR.ms > 45 ? Math.max(pMin, pn >> 1) : PR.ms < 16 ? Math.min(MW.cut ? 40 : 160, pn + (MW.cut ? 2 : 8)) : pn; window.__warm = 'mob-prime ' + PR.i + '/' + PR.q.length; if (MW.cut && bar && !(PR.n % 8)) bar.style.width = (95 + 5 * PR.i / PR.q.length) + '%'; await tick(); }   // [push] [wave3] (the bar keeps moving)
+      rt.dispose(); PR.done = PR.i >= PR.q.length; PR.programs = renderer.info.programs.length; PR.ms = Math.round(performance.now() - PR.t0); PR.q = PR.q.length; PR.near = nearN; PR.nearDone = PR.i >= nearN; near.clear(); big.clear();   /* [wave3] nearDone */ PR.max = Math.round(PR.max);   // [push]
     }
-    if (MW.i >= MW.q.length) { window.__warm = 'mob-render'; await tick(); try { composer.render(); } catch (e) { console.log('warm render', e); } }   // [mob] everything's compiled: one real frame (the shadow-depth and post shaders)
+    if (MW.i >= MW.q.length || (MW.prime && (MW.prime.done || (MW.prime.cut && MW.prime.nearDone)))) { window.__warm = 'mob-render'; await tick(); try { composer.render(); } catch (e) { console.log('warm render', e); } }   // [mob] everything's compiled: one real frame (the shadow-depth and post shaders)   /* [wave3] or everything in sight is (the prime finished): the output pass and the last uploads here, not in the first play frame */
     window.__warm = MW.i >= MW.q.length ? 'mob-done' : 'mob-bg ' + MW.i + '/' + MW.q.length;
     if (MW.i < MW.q.length) (async () => {   // [mob] the rest in the background: a few materials per idle tick (~50 ms of work at most), faster once they're out
+      let st0 = null, stT = 0;   // [wave3]
       while (MW.i < MW.q.length) {
         const calm = !C.G || C.G.phase === 'calm' || C.G.state !== 'play';
         await new Promise(r => setTimeout(r, calm ? 90 : 20));
         if (document.hidden) continue;
+        { const st = C.G && C.G.state; if (st !== st0) { st0 = st; stT = performance.now(); } if (st === 'play' && performance.now() - stT < 2000) continue; }   // [wave3] hands off the first 2 s of a run (the first frames upload the town round you: no compile batch on top)
         await batch(MW.ms > 50 ? 1 : calm ? 3 : 6); window.__warm = 'mob-bg ' + MW.i + '/' + MW.q.length;
       }
       MW.bgMs = Math.round(performance.now() - MW.t0); window.__warm = 'mob-done';
@@ -628,6 +650,7 @@ function useItem(id) {
   }
   if (id === 'lantern') { if (!LANTERN.carrying()) LANTERN.carry(true); const S = P.s, a = S.yaw; LANTERN.place(S.pos.x + Math.sin(a) * 0.6, S.pos.z + Math.cos(a) * 0.6, a); G.inv.lantern--; toast('Lantern set down', 'grey'); return true; }
   if (id === 'battery') { G.inv[id]--; const lanternLow = G.inv.lantern > 0 && LANTERN.charge() < 100, torchLow = G.inv.flashlight > 0 && G.battery < 100; if ((lanternLow && (!torchLow || LANTERN.carrying() || LANTERN.charge() < G.battery)) || (!(G.inv.flashlight > 0) && G.inv.lantern > 0)) { LANTERN.recharge(); toast('Fresh batteries in the lantern', 'grey'); return true; } G.battery = 100; batteryAnim(); toast('Fresh batteries in the flashlight', 'grey'); return true; }
+  if (arsenalUse(id)) return true;   // [content] bolts, arrows, flares, firecrackers
   return SHOP.useMore(id);   // [zLux] everything else in the pack does something too
 }
 function quickHeal() {
@@ -750,6 +773,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyQ') quickHeal();
   if (e.code === 'KeyG') startThrow('bottle');
   if (e.code === 'KeyH') startThrow('molotov');
+  if (arsenalKey(e.code)) { e.preventDefault(); return; }   // [content] 6: crossbow / bow / flare gun · J: firecrackers
   const n = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5 }[e.code]; if (n) selectSlot(n);
   e.preventDefault();
 });
@@ -1115,7 +1139,7 @@ function playerStep(dt) {
     G.inv[W.ammo] = am.res;
     A.pose(dt, {});
     if (fired) {
-      fire(P, G.aimPoint); MP.shot(P, A.cur);   // MP: the others hear it
+      fire(P, G.aimPoint); if (!A.W.silent) MP.shot(P, A.cur);   // MP: the others hear it [content] (not a bow or a crossbow)
       const k = A.W.recoil * (aim ? 0.5 : 0.8);
       G.recoilP = (G.recoilP || 0) + k * 0.35; G.recoilY = (G.recoilY || 0) + (Math.random() - 0.5) * k * 0.25;
       G.stats.shots++; STATS.event('shot'); tut('attack');
@@ -1222,6 +1246,7 @@ function contextCands() {
   { const Ln = LANTERN.nearest(px, pz, 1.3); if (Ln) add({ label: 'Pick up the lantern', sub: `${Math.round(Ln.charge)}% battery`, go: () => { LANTERN.pickUp(Ln); G.inv.lantern = (G.inv.lantern || 0) + 1; SND.mech && SND.mech('switch'); } }, { x: Ln.x, y: gy + 0.3, z: Ln.z }, Ln); }
   const noteNear = world.containers.some(c => c.mapNote && !c.searched && !c.hidden && !(G.notes || []).includes(c.mapNote) && Math.hypot(c.x - px, c.z - pz) < 1.6 && Math.abs((S.gy || 0) - cFl(c)) < 1.4);   // [fix100] an unread story note beats the car you're standing by
   { const dv = DRIVE.canUse(px, pz, P); if (dv) add(dv.locked ? { label: dv.label, sub: dv.sub, at: dv.at, key: dv.key, go: () => { dv.go(); think('Locked. No keys in this one.', 2.5); } } : { ...dv, go: () => { const was = DRIVE.active(); dv.go(); const v = DRIVE.current(); if (!was && DRIVE.active() && v) STATS.event('drive', { kind: v.kind }); } }, null, 'drive', noteNear ? 0.08 : 0); }   // [mob] an unread note only out-ranks the car (both listed; tap the car to drive) — never hides it
+  for (const o of DRIVE.moreUses(px, pz, P)) add(o, null, o.key);   // [content] siphon gas, fill a motorbike's tank, ride pillion
   if (HELI.canBoard(S.pos) && !HELI.passengers().includes('player')) {
     const dp = HELI.doorPos(), at = { x: dp.x, y: Math.max(gy + 1, dp.y), z: dp.z };
     const nd = (END() && END().needs || []).find(id => !((G.inv[id] || 0) > 0));
@@ -1229,7 +1254,7 @@ function contextCands() {
     else add({ label: MAPLE() ? 'Climb into the helicopter' : (END() && END().prompt) || 'Climb into the ' + rideName(), sub: `${Math.ceil(HELI.timeLeft())} s left`, go: boardHeli }, at, 'heli', -0.3);
   }
   { const A = ambulanceBack(); if (A) add({ label: 'Get in the ambulance', sub: `${Math.ceil(A.openT)} s · ${Math.round(PH.chance * 100)}% chance they can help`, go: () => boardAmbulance(A) }, { x: A.pos.x - Math.sin(A.g.rotation.y) * 3.1, y: gy + 1.1, z: A.pos.z - Math.cos(A.g.rotation.y) * 3.1 }, A, -0.2); }
-  { const n = PEOPLE.talkable(px, pz); if (n) { const a = Math.abs(wrapPi(Math.atan2(n.s.pos.x - px, n.s.pos.z - pz) - S.yaw)); if (a < 1.4 || ACT.pinned(n)) add({ label: 'Talk to ' + (n.name ? nm(n.name) : PEOPLE.firstOf ? PEOPLE.firstOf(n) : n.role === 'surv' ? 'the survivor' : 'your neighbour'), sub: n.role === 'surv' ? 'another survivor' : G.phase === 'calm' ? 'a neighbour' : '', go: () => talkTo(n) }, { x: n.s.pos.x, y: (n.s.gy || n.s.pos.y || 0) + 1.35, z: n.s.pos.z }, n); } }
+  { const n = PEOPLE.talkable(px, pz); if (n) { const a = Math.abs(wrapPi(Math.atan2(n.s.pos.x - px, n.s.pos.z - pz) - S.yaw)); if (a < 1.4 || ACT.pinned(n)) add({ label: 'Talk to ' + (n.name ? nm(n.name) : PEOPLE.firstOf ? PEOPLE.firstOf(n) : n.role === 'surv' ? 'the survivor' : 'your neighbour'), sub: n.role === 'surv' ? 'another survivor' : n.sub ? n.sub : G.phase === 'calm' ? (MAP_ID === 'maple' ? 'a neighbour' : '') : '',   /* [wave3] local job label */ go: () => talkTo(n) }, { x: n.s.pos.x, y: (n.s.gy || n.s.pos.y || 0) + 1.35, z: n.s.pos.z }, n); } }
   for (const c of world.containers) {
     if (c.hidden) continue;
     const cf = cFl(c);   // [fix100] (a container up a tower with no floorY: its floor is under it)
@@ -2070,6 +2095,8 @@ function runData() {
     nch: CHS().length,   // [fix100] the chapter count (the slot list shows "Chapter n" without this map loaded)
     st: (() => { const R = STATS.run(); return R ? { c: R.c, kills: R.kills, dist: R.dist } : null; })(),   // [fix100] this run's STATS so far
     npcSaved: PEOPLE.PPL.list.filter(u => u.boarded).map(u => u.id),   // [fix100] who already flew out
+    dog: DOG.snap(),   // [content] your dog (dog.js)
+    brc: CRAFT.snap(),   // [content] the boards you nailed up (craft.js)
   };
   return JSON.parse(JSON.stringify(d));
 }
@@ -2080,6 +2107,8 @@ async function continueRun() {
   showScreen(null); await newGame(d);
 }
 function applyRun(d) {
+  DOG.restore(d.dog);   // [content] your dog comes back with you (dog.js)
+  CRAFT.restore(d.brc);   // [content] your barricades come back (craft.js)
   // the story so far
   if (d.G.phase === 'outbreak') { if (MAPLE()) { startNews(); endNews(true, true); } else { G.phase = 'calm'; startMapNews(); endMapNews(true, true); } G.obT = G.t - (d.obElapsed || 0); }
   Object.assign(G, JSON.parse(JSON.stringify(d.G))); G.radioDone = !!d.radioDone; G.phase = d.G.phase === 'news' ? 'calm' : d.G.phase; if (G.phase === 'calm') G.hour = Math.min(G.hour, obHour() - 0.05);
@@ -3260,7 +3289,7 @@ function renderBagSub() {
 function renderBag() {
   const tile = (id, n, d, btn) => `<div class="it" data-id="${id}"><div class="ib">${icon(ITEM_ICON[id] || 'box')}${n ? `<em>${n}</em>` : ''}</div><div class="nm">${ITEMS[id] ? ITEMS[id].name : id}</div><div class="d">${d || '&nbsp;'}</div>${btn || ''}</div>`;
   const fxOf = I => [I.food ? `food +${I.food}` : '', I.water ? `water ${I.water > 0 ? '+' : ''}${I.water}` : '', I.heal ? `health +${I.heal}` : '', I.stopBleed ? 'stops bleeding' : '', I.cure ? `infection −${I.cure}` : '', I.stam ? `stamina +${I.stam}` : ''].filter(Boolean).join(' · ');
-  const items = ids => ids.filter(id => G.inv[id] > 0).map(id => { const I = ITEMS[id]; return tile(id, G.inv[id], fxOf(I) || (I.cat === 'ammo' ? 'ammunition' : I.cat === 'throw' ? (id === 'molotov' ? 'throw: H' : 'throw: G — a distraction') : ''), I.use ? `<button data-use="${id}" ${HANDS.busy() ? 'disabled' : ''}>${I.use}</button>` : ''); }).join('');
+  const items = ids => ids.filter(id => G.inv[id] > 0).map(id => { const I = ITEMS[id]; return tile(id, G.inv[id], fxOf(I) || (I.cat === 'ammo' ? 'ammunition' : I.cat === 'throw' ? (id === 'molotov' ? 'throw: H' : id === 'firecracker' ? (TOUCH ? 'a distraction' : 'throw: J — a distraction') : 'throw: G — a distraction') : ''), I.use ? `<button data-use="${id}" ${HANDS.busy() ? 'disabled' : ''}>${I.use}</button>` : ''); }).join('');
   const held = id => G.weapon === id;
   const weapons = ['fists', ...MELEE_ORDER.filter(id => G.melee[id] != null)].map(id => tile(id, 0, id === 'fists' ? 'always with you' : `condition ${Math.round(G.melee[id] / MELEE[id].dur * 100)}%`, `<button data-eq="${id}" class="${held(id) ? 'held' : ''}">${held(id) ? 'In hand' : 'Hold'}</button>`).replace('<div class="nm">' + (ITEMS[id] ? ITEMS[id].name : id), '<div class="nm">' + MELEE[id].name[0] + MELEE[id].name.slice(1).toLowerCase())).join('')
     + SLOTS.filter(id => P.arms.guns[id]).map(id => tile(id, 0, `${P.arms.ammo[id].mag} loaded · ${G.inv[WEAPONS[id].ammo] || 0} spare`, `<button data-gun="${id}" class="${held(id) ? 'held' : ''}">${held(id) ? 'In hand' : 'Hold'}</button>`)).join('');
@@ -3268,8 +3297,9 @@ function renderBag() {
   const front = `<div class="it phoneIt"><div class="ib">${icon('phone')}</div><div class="nm">Your phone</div><div class="d">${PH.unread.mom + PH.unread.bro ? (PH.unread.mom + PH.unread.bro) + ' unread' : 'messages · calls · 911'}</div><button id="bagPhone">Open (T)</button></div>`
     + items(['zlux', 'keys', 'keycardRed', 'keycardBlue', 'keycardGreen', 'keycardGold', 'sewerKey']) + G.notes.map(id => `<div class="it"><div class="ib">${icon('note')}</div><div class="nm">${(noteOf(id) || { title: 'A note' }).title}</div><div class="d">read it again</div><button class="notebtn" data-note="${id}">Read</button></div>`).join('');
   renderBagSub();
-  $('bagBody').innerHTML = pocket('main', 'MAIN COMPARTMENT', 'weapons · ammo · gear', weapons + items(['ammo9', 'shells', 'rifleAmmo', 'battery', 'flashlight', 'lantern', 'bottle', 'molotov', 'gascan']), '')
+  $('bagBody').innerHTML = pocket('main', 'MAIN COMPARTMENT', 'weapons · ammo · gear', weapons + items(['ammo9', 'shells', 'rifleAmmo', 'bolts', 'arrows', 'flares', 'battery', 'flashlight', 'lantern', 'bottle', 'molotov', 'firecracker', 'gascan']), '')
     + ARM.bagHtml(tile, pocket)   // [armor] the ARMOUR pocket
+    + CRAFT.bagHtml()   // [content] the CRAFT tab
     + pocket('food', 'FOOD POCKET', 'eat and drink', items(['beans', 'soup', 'chips', 'bar', 'apple', 'cereal', 'dates', 'bread', 'water', 'soda', 'juice']), 'Nothing to eat. Kitchens, pantries and fridges.')
     + pocket('med', 'MEDICINE POCKET', 'patch yourself up', items(['bandage', 'medkit', 'pills', 'antibiotics']), 'No medicine. Bathroom cabinets, the pharmacy, the ambulance.')
     + pocket('front', 'FRONT POCKET', 'phone · keys · notes', front, '');
@@ -3277,6 +3307,7 @@ function renderBag() {
   for (const b of $('bagBody').querySelectorAll('[data-eq]')) b.onclick = () => { equipMelee(b.dataset.eq); renderBag(); };
   for (const b of $('bagBody').querySelectorAll('[data-gun]')) b.onclick = () => { equipGun(b.dataset.gun); renderBag(); };
   ARM.bindBag($('bagBody'), renderBag);   // [armor]
+  CRAFT.bindBag($('bagBody'), renderBag);   // [content]
   for (const b of $('bagBody').querySelectorAll('[data-note]')) b.onclick = () => { showScreen(null); showNote(b.dataset.note, () => { openBag(); }); };
   $('bagPhone').onclick = () => { closeBag(); openPhone(); };
 }
@@ -3612,6 +3643,7 @@ function updateCamera(dt) {
   camera.position.copy(camPos);
   camera.lookAt(camLook);
   camera.rotateX(shakeV.y * 0.5); camera.rotateY(shakeV.x * 0.5);
+  if (G.state === 'dead' && MP.specCam) MP.specCam(camera, camPos, dt);   // [content] MP: down, waiting for help: watch a friend
   // a little sway when you're hurt or exhausted
   if (P && P.alive && G.state === 'play') { const k = (1 - P.hp / P.maxHp) * 0.012 + (G.winded ? 0.01 : 0); camera.rotateZ(Math.sin(t * 1.1) * k); camera.rotateX(Math.sin(t * 0.8) * k * 0.6); }
   if (G.bobK > 0.001) camera.rotateZ(Math.sin(G.bobPh) * 0.0035 * G.bobK);   // [render] the faint roll of a handheld camera in step
@@ -3759,6 +3791,7 @@ function hud(dt) {
     else oh += `<div class="dl">${icon('clock')}NO MORE ${RD}S</div>`;
   }
   $('objCh').textContent = calm && !MP ? 'PROLOGUE · ' + String(mapName()).toUpperCase() : calm ? 'PROLOGUE · SATURDAY' : `CHAPTER ${st2 + 1} · ${CH.title}`;
+  oh += EV.objHTML();   // [content] side jobs + world events
   if (TOUCH) oh = touchWords(oh);
   if ($('objList')._h !== oh) { $('objList').innerHTML = oh; $('objList')._h = oh; document.documentElement.style.setProperty('--objB', Math.round($('obj').getBoundingClientRect().bottom) + 'px'); }
   // compass with where you're going on it
@@ -3774,6 +3807,7 @@ function hud(dt) {
     : st2 === 2 ? [LZ, 'MAIN & MAPLE']
     : st2 === 1 && G.inv.gascan > 0 && world.truck && !world.truck.fueled && G.notes.includes('dale1') ? [world.truck, 'TRUCK'] : null;
   if (tg && tg[0]) { const a = Math.atan2(tg[0].x - P.s.pos.x, tg[0].z - P.s.pos.z), rel = wrapPi(a - G.camYaw), d = Math.hypot(tg[0].x - P.s.pos.x, tg[0].z - P.s.pos.z); if (Math.abs(rel) < 1.4) ch += `<span class="m" style="left:${clamp(hw - rel / 1.4 * hw, Math.max(70, cw * 0.3), Math.min(cw - 70, cw * 0.7))}px;white-space:nowrap">▼ ${tg[1]} ${d.toFixed(0)}m</span>`; }
+  ch += EV.compassHTML(P.s.pos, G.camYaw, cw);   // [content]
   $('compass').innerHTML = ch;
   // weapon
   const A = P.arms;
@@ -3789,6 +3823,7 @@ function hud(dt) {
   const qx = `<span>${icon('bottle')}${G.inv.bottle || 0}<em>G</em></span><span>${icon('flame')}${G.inv.molotov || 0}<em>H</em></span><span>${icon('cross')}${(G.inv.bandage || 0) + (G.inv.medkit || 0)}<em>Q</em></span><span class="${G.flashlight ? 'on' : ''}">${icon('torch')}${Math.round(G.battery)}%<em>F</em></span>`;
   if ($('wextra')._h !== qx) { $('wextra').innerHTML = qx; $('wextra')._h = qx; }
   const slots = [['fists', 1, 'FISTS'], [MELEE_ORDER.find(id => G.melee[id] != null && id === G.weapon) || MELEE_ORDER.find(id => G.melee[id] != null), 2, 'MELEE'], ['pistol', 3, 'PISTOL'], ['shotgun', 4, 'SHOTGUN'], ['sniper', 5, 'RIFLE']];
+  slots.push(arsenalSlot(G, A));   // [content] slot 6: crossbow / bow / flare gun
   const sl = slots.map(([id, n, nm]) => { const have = id === 'fists' || (id && (MELEE[id] ? G.melee[id] != null : A.guns[id])); const on = id && G.weapon === id; return `<div class="slot ${on ? 'on' : ''} ${have ? '' : 'none'}"><b>${n}</b>${icon(ITEM_ICON[id || ''] || (n === 2 ? 'bat' : 'fist'))}${id && MELEE[id] && id !== 'fists' ? MELEE[id].name.split(' ').slice(-1)[0] : nm}</div>`; }).join('');
   if ($('slots')._h !== sl) { $('slots').innerHTML = sl; $('slots')._h = sl; }
   const ctx = G.state === 'play' && P.alive && !G.grabbedBy ? context() : null;
@@ -3880,6 +3915,7 @@ function step(dt) {
   else if (G.state === 'news') { P.s.update(dt, {}); MEL.pose(true); newsStep(dt); G.noCull = !!(G.news && G.news.tv); PEOPLE.PPL.noCull = G.noCull; }
   else if (G.state !== 'result' && G.state !== 'pause' && !MP.riding(dt)) playerStep(dt);   // MP: a passenger in a friend's car goes where it goes
   ACT.update(dt);   // [act] poses, hands, the outline on what E would use, boosts, the activities' own clocks
+  DRIVE.tick(dt);   // [content] car alarms, siphoning gas, friends' motorbikes, the vehicle HUD
   if (G.state === 'play') updateEscape(dt);   // [fix100] the truck ending: watch for the pickup at the east roadblock
   if (G.state !== 'result') packStep(rdt);
   // the open bag's header (HP, food, water, bleeding) stays live; its Eat/Drink buttons come back when your hands are free
@@ -3907,9 +3943,11 @@ function step(dt) {
     if (G.state === 'title' && world.NAV.gen === 0) { const T0 = MAPLE() ? { x: -46, z: 9 } : startSpot(); world.navFrom(T0.x, T0.z, 40); }
     if (MP.isClient()) clientZombies(dt); else zombiesStep(dt);   // MP: a client shows the host's dead
     updateThrows(dt);
+    arsenalTick(dt);   // [content] bolts, arrows, flares, firecrackers
   }
   C.noises = C.noises.filter(n => G.t - n.t < 1.5);
   BOSS.update(dt);   // [boss] deaths that let more out, The Zombie, the boss bar (nothing to do when none are about)
+  EV.update(dt);   // [content] supply drops, survivors, the horde, side jobs (events.js)
   // fires and smoke
   for (const e of world.emitters) {
     if (e.off) continue;
@@ -4145,6 +4183,7 @@ MP.init({
 const MP_CHARS = ['Sam Carter', 'Jordan Hale', 'Walter Hughes', 'Mike Russo', 'Nina Brooks', 'Tasha Greene', 'Maya Ortiz', 'Jade Wilson'];
 function mpVehicle() {
   if (MP.isRiding()) return MP.rideState();
+  { const pv = DRIVE.pillionVeh(); if (pv) return pv; }   // [content] on the back of a friend's motorbike
   const V = DRIVE.active() && DRIVE.current(); if (!V) return null;
   const r = x => Math.round(x * 100) / 100, car = V.kind === 'car', i = car ? DRIVE.cars.indexOf(V) : DRIVE.bikes.indexOf(V);
   return i < 0 ? null : [car ? 'c' : 'b', i, r(V.g.position.x), r(V.g.position.z), r(V.g.rotation.y)];

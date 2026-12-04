@@ -75,3 +75,6 @@ mp_rim_0/1, mp_board_0/1, mp_seesaw, mp_lid_0/1.mp3 - Kenney "Impact Sounds" (im
 j_gen.mp3    - "Morasko 2, 61-680 Poznan, Polska - power generator" (radio aporee), Public Domain Mark https://archive.org/details/aporee_61849_71161 — 6.5 s cut, looped
 j_static.mp3 - "Static B.wav", CC0 https://commons.wikimedia.org/wiki/File:Static_B.wav
 j_horn.mp3   - "Fog signal Bremerhaven.ogg" (a ship's fog horn), CC0 https://commons.wikimedia.org/wiki/File:Fog_signal_Bremerhaven.ogg — the first blast
+# [wave3] desert.js — the caravan camels and goats (made here, no recordings):
+camel_0/1/2.mp3 - synthesized camel grumbles (rough period-doubled low voice through long-throat formants, soft-palate gurgle, nostril blow), original, CC0
+goat_0/1/2.mp3  - synthesized goat bleats (tremolo "meh-eh-eh"), original, CC0

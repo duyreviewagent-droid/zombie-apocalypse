@@ -48,6 +48,12 @@ const CSS = `
 #zcBubbles { position: fixed; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
 #zcBubbles .bb { position: absolute; transform: translate(-50%, -100%); max-width: min(240px, 60vw); padding: 5px 9px; background: rgba(250,247,240,.93); color: #1b1a17; font: 500 13px/1.3 Oswald, Arial, sans-serif; border-radius: 9px; box-shadow: 0 3px 10px rgba(0,0,0,.45); white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
 #zcBubbles .bb::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(250,247,240,.93); }
+#zcChat .ln.qc { font-style: italic; letter-spacing: .03em; }
+#zcChat .ln.qc .q { display: inline-block; padding: 0 6px; margin-left: 2px; border-radius: 2px; background: rgba(0,0,0,.35); border-left: 2px solid currentColor; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; font-style: normal; font-size: 12px; }
+#zcBubbles .bb.qc { background: linear-gradient(180deg, rgba(22,20,17,.94), rgba(10,9,8,.94)); color: #f2ecdf; border: 1px solid var(--qc, #e8b04a); border-left-width: 4px; border-radius: 4px; font: 600 15px/1.15 Oswald, Arial, sans-serif; letter-spacing: .09em; text-transform: uppercase; padding: 6px 11px 6px 9px; display: flex; align-items: center; gap: 7px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.6), 0 0 12px color-mix(in srgb, var(--qc, #e8b04a) 35%, transparent); }
+#zcBubbles .bb.qc::after { border-top-color: var(--qc, #e8b04a); }
+#zcBubbles .bb.qc svg { width: 17px; height: 17px; flex: none; color: var(--qc, #e8b04a); }
+#zcBubbles .bb.qc small { display: block; font: 500 9px/1 Oswald, Arial, sans-serif; letter-spacing: .22em; color: #a39c8e; margin-bottom: 2px; }
 `;
 
 export function initChat(ctx) {
@@ -121,7 +127,8 @@ function add(l) {
   const d = document.createElement('div'); d.className = 'ln' + (l.sys ? ' sys' : '');
   const tm = document.createElement('span'); tm.className = 'tm'; tm.textContent = hhmm(l.t); d.appendChild(tm);
   if (!l.sys) { const nm = document.createElement('span'); nm.className = 'nm'; nm.style.color = l.color; nm.textContent = l.name + ':'; d.appendChild(nm); }
-  d.appendChild(document.createTextNode(l.text));
+  if (l.qc) { d.classList.add('qc'); const q = document.createElement('span'); q.className = 'q'; q.style.color = l.color; q.textContent = l.text; d.appendChild(q); }   /* [content] */
+  else d.appendChild(document.createTextNode(l.text));
   logEl.appendChild(d);
   if (atBottom || !typing) logEl.scrollTop = logEl.scrollHeight;
   idle = 0; root.classList.remove('idle');
@@ -130,11 +137,23 @@ export function history() { return lines.slice(); }
 export function clear() { lines = []; if (logEl) logEl.textContent = ''; clearBubbles(); close(); }
 
 // ---------------------------------------------------------------- speech bubbles (own DOM version)
-export function bubble(id, text) {
+export function bubble(id, text, opt = null) {
   if (!bubbleLayer) return;
   let b = bubbles.get(id);
-  if (!b) { b = { el: document.createElement('div'), t: 0 }; b.el.className = 'bb'; bubbleLayer.appendChild(b.el); bubbles.set(id, b); }
-  b.el.textContent = text.length > 120 ? text.slice(0, 117) + '…' : text; b.t = BUBBLE_T; b.el.style.opacity = 0;
+  if (!b) { b = { el: document.createElement('div'), t: 0 }; bubbleLayer.appendChild(b.el); bubbles.set(id, b); }
+  b.el.className = 'bb' + (opt && opt.qc ? ' qc' : '');
+  if (opt && opt.qc) {   /* [content] a quick-chat voice line: icon + who + the line, in their colour */
+    b.el.style.setProperty('--qc', opt.color || '#e8b04a'); b.el.textContent = '';
+    if (opt.svg) { const s = document.createElement('span'); s.innerHTML = opt.svg; b.el.appendChild(s.firstChild || s); }
+    const w = document.createElement('span'); if (opt.who) { const sm = document.createElement('small'); sm.textContent = opt.who; w.appendChild(sm); } w.appendChild(document.createTextNode(text)); b.el.appendChild(w);
+  } else b.el.textContent = text.length > 120 ? text.slice(0, 117) + '…' : text;
+  b.t = opt && opt.t ? opt.t : BUBBLE_T; b.t0 = b.t; b.el.style.opacity = 0;
+}
+// [content] a quick-chat / ping line in the log: "Bob: NEED HELP!" (their colour, the line in a tag)
+export function callout(m) {
+  if (!root || !m || !m.text) return;
+  const d = { name: esc(m.name || 'Player'), color: m.color || colorFor(m.from), text: esc(m.text), t: Date.now(), qc: true };
+  add(d);
 }
 function clearBubbles() { for (const b of bubbles.values()) b.el.remove(); bubbles.clear(); }
 export function dropPlayer(id) { const b = bubbles.get(id); if (b) { b.el.remove(); bubbles.delete(id); } }
@@ -150,9 +169,9 @@ export function update(dt) {
     if (!p) { b.el.style.opacity = 0; continue; }
     const W = innerWidth, H = innerHeight, x = Math.max(70, Math.min(W - 70, p.x)), y = Math.max(40, Math.min(H - 10, p.y - 18));
     b.el.style.left = x + 'px'; b.el.style.top = y + 'px';
-    b.el.style.opacity = Math.min(1, b.t * 2, (BUBBLE_T - b.t) * 6);
+    b.el.style.opacity = Math.min(1, b.t * 2, ((b.t0 || BUBBLE_T) - b.t) * 6);
   }
 }
 
-const api = { initChat, isTyping, open, close, setVisible, receive, system, history, clear, bubble, dropPlayer, update, colorFor };
+const api = { initChat, isTyping, open, close, setVisible, receive, system, history, clear, bubble, callout, dropPlayer, update, colorFor };
 export default api;

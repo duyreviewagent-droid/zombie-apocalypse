@@ -1337,12 +1337,16 @@ export default function setup(A) {
   // ================================================================================================ [details] THE CAMELS (the caravan camp north of the village)
   // Pet one (it turns its head to you and rumbles), or hold out a handful of hay (it lowers its head to your hand and
   // chews). The camels are built and animated by maps/desert.js (W.camels: neck/head/jaw groups, pet/feed timers).
-  const camelSay = (c, cm, rate = 0.55) => { const s = c.sound('act/snore', VV(cm.muzzle.x, cm.muzzle.y, cm.muzzle.z), { gain: 0.45, rate, ref: 3 }); c.later(() => s && s.stop && s.stop(0.25), 1.1); };
+  const camelSay = (c, cm) => { const g = cm.kind === 'goat' ? 'goat' : 'camel'; c.sound('act/' + g + '_' + ((Math.random() * 3) | 0), VV(cm.muzzle.x, cm.muzzle.y, cm.muzzle.z), { gain: 0.55, rate: 0.95 + Math.random() * 0.1, ref: 3 }); };   /* [wave3] real camel/goat clips */
+  /* [wave3] seen from where you stand: the spot's own point sits inside the animal's collider (the chooser's line of
+     sight test hit the camel's own body, so Pet never came up); test to a point just outside it, on your side */
+  const seenFrom = (c, p, out = 0.6) => { const W = c.world, S = c.S; if (!W || !W.los || !S) return true; const dx = S.pos.x - p.x, dz = S.pos.z - p.z, d = Math.hypot(dx, dz) || 1, k = Math.min(out, d * 0.8);
+    return W.los(VV(S.pos.x, (S.gy || 0) + 1.15, S.pos.z), VV(p.x + dx / d * k, Math.max(p.y, (S.gy || 0) + 0.45), p.z + dz / d * k)); };
   A.registerSpot({
-    id: 'desert.camelPet', map: 'desert', radius: 1.9,
+    id: 'desert.camelPet', map: 'desert', radius: 1.9, los: false,
     where: W => (W.camels || []).map(cm => ({ x: cm.shoulder.x, z: cm.shoulder.z, y: cm.shoulder.y - cm.y0, yaw: 0, floorY: cm.y0, obj: hull(W.actDesert, 'box', cm.shoulder.x, cm.shoulder.y - 0.35, cm.shoulder.z, 0.8, 0.9, 1.5, cm.yaw), rec: { cm } })),
     label: c => 'Pet ' + c.rec.cm.name, sub: c => outbreak(c.G) ? 'it\'s trembling' : 'coarse, warm wool',
-    canUse: (G, P, c) => !c.state.busy,
+    canUse: (G, P, c) => !c.state.busy && seenFrom(c, c.rec.cm.shoulder, 0.65),
     use(c) {
       const st = c.state, cm = c.rec.cm, S = c.S; st.busy = true; cm.pet = 4.5;
       c.face(cm.shoulder.x, cm.shoulder.z);
@@ -1358,10 +1362,10 @@ export default function setup(A) {
     reset(I) { I.state.busy = false; },
   });
   A.registerSpot({
-    id: 'desert.camelFeed', map: 'desert', radius: 1.7, bias: -0.02,
+    id: 'desert.camelFeed', map: 'desert', radius: 1.7, bias: -0.02, los: false,
     where: W => (W.camels || []).map(cm => ({ x: cm.muzzle.x, z: cm.muzzle.z, y: cm.muzzle.y - cm.y0, yaw: 0, floorY: cm.y0, obj: hull(W.actDesert, 'box', cm.muzzle.x, cm.muzzle.y - 0.2, cm.muzzle.z, 0.35, 0.4, 0.6, cm.yaw), rec: { cm } })),
     label: c => 'Feed ' + c.rec.cm.name, sub: 'a handful of hay',
-    canUse: (G, P, c) => c.state.busy ? false : c.rec.cm.feed > 0 ? 'Still chewing the last lot.' : true,
+    canUse: (G, P, c) => c.state.busy || !seenFrom(c, c.rec.cm.muzzle, 0.3) ? false : c.rec.cm.feed > 0 ? 'Still chewing the last lot.' : true,
     use(c) {
       const st = c.state, cm = c.rec.cm, S = c.S; st.busy = true; cm.feed = 6;
       c.face(cm.muzzle.x, cm.muzzle.z);
@@ -1374,6 +1378,59 @@ export default function setup(A) {
       c.later(() => c.sound('r/crunch', VV(p.x, p.y, p.z), { n: 7, gain: 0.2, rate: 0.75, ref: 1.5 }), 1.9);
       c.later(() => camelSay(c, cm, 0.5), 2.6);
       c.later(() => { st.busy = false; c.think(pick(['Lips like a rubber glove. It got all of it.', 'It chews sideways. Like a cow doing a dance.', 'Now it wants more. Everybody wants more.']), 2.6); }, 3.0);
+      c.noise(c.at, 3);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+
+  // ================================================================================================ [wave3] THE VILLAGE ANIMALS
+  // Pet a stray dog (it wags and leans into your hand), a goat or the donkey; give the goats or the donkey a handful
+  // of alfalfa. Built and animated by maps/desert.js (W.critters: head/neck/tail groups, pet/feed timers).
+  const petLines = {
+    dog: ['Good dog. Who\'s a good dog? You are.', 'Its ribs stick out. Nobody\'s fed it in days.', 'It licked my hand. Salty.', 'Fleas, probably. Worth it.'],
+    goat: ['It tried to eat my sleeve.', 'Wiry hair, and it smells like a goat. Obviously.', 'Those eyes — the pupils are sideways rectangles.'],
+    donkey: ['Soft nose, like velvet.', 'He leaned his whole head on me. Heavy.', 'Big ears. He can hear everything.'],
+  };
+  /* [wave3] feed only from in front of the head: from the flank (where you pet it) the muzzle spot is just as near, and on
+     touch (no aim point) Feed / "Still chewing." always won, so a goat could never be petted from its side */
+  const inFront = (c, cm) => { const S = c.S; if (!S) return true; const fx = Math.sin(cm.yaw), fz = Math.cos(cm.yaw), m = (cm.muzzle.x - cm.x) * fx + (cm.muzzle.z - cm.z) * fz;
+    return (S.pos.x - cm.x) * fx + (S.pos.z - cm.z) * fz > m - 0.3; };
+  A.registerSpot({
+    id: 'desert.animalPet', map: 'desert', radius: 1.6, los: false,
+    where: W => (W.critters || []).filter(cm => !cm.high).map(cm => ({ x: cm.shoulder.x, z: cm.shoulder.z, y: cm.shoulder.y - cm.y0, yaw: 0, floorY: cm.y0,
+      obj: hull(W.actDesert, 'box', cm.shoulder.x, cm.shoulder.y - (cm.kind === 'donkey' ? 0.3 : 0.15), cm.shoulder.z, cm.kind === 'donkey' ? 0.6 : 0.4, cm.kind === 'donkey' ? 0.7 : 0.4, cm.kind === 'donkey' ? 1.3 : 0.8, cm.yaw), rec: { cm } })),
+    label: c => 'Pet ' + c.rec.cm.name, sub: c => outbreak(c.G) ? 'it\'s scared' : c.rec.cm.kind === 'dog' ? 'it\'s wagging' : 'it doesn\'t mind',
+    canUse: (G, P, c) => !c.state.busy && seenFrom(c, c.rec.cm.shoulder, c.rec.cm.kind === 'donkey' ? 0.55 : 0.35),
+    use(c) {
+      const st = c.state, cm = c.rec.cm, S = c.S; st.busy = true; cm.pet = 4;
+      c.face(cm.shoulder.x, cm.shoulder.z);
+      const dx = S.pos.x - cm.shoulder.x, dz = S.pos.z - cm.shoulder.z, d = Math.hypot(dx, dz) || 1, k = Math.min(cm.kind === 'donkey' ? 0.36 : 0.2, d - 0.2);
+      const p = { x: cm.shoulder.x + dx / d * k, y: cm.shoulder.y + (cm.kind === 'dog' ? 0.06 : 0), z: cm.shoulder.z + dz / d * k };
+      c.hands(1, p, { inT: 0.4, hold: 1.5, out: 0.4, curl: 0.15 });
+      c.later(() => c.sound('act/j_stroke', VV(p.x, p.y, p.z), { n: 3, gain: 0.16, rate: 0.8, ref: 1.5 }), 0.6);
+      c.later(() => c.sound('act/j_stroke', VV(p.x, p.y, p.z), { n: 3, gain: 0.14, rate: 0.85, ref: 1.5 }), 1.2);
+      if (cm.kind === 'dog') c.later(() => c.sound('r/v_pant', VV(cm.muzzle.x, cm.muzzle.y, cm.muzzle.z), { n: 11, gain: 0.25, rate: 1.7, ref: 2 }), 0.5);
+      else c.later(() => camelSay(c, cm, cm.kind === 'goat' ? 1.1 : 0.7), 0.9);
+      c.later(() => { st.busy = false; c.think(outbreak(c.G) && cm.kind === 'dog' ? 'It\'s shaking. It knows something\'s wrong.' : pick(petLines[cm.kind] || petLines.dog), 2.6); c.buff('calm', 40, { label: 'Calm', icon: cm.kind === 'dog' ? '🐕' : cm.kind === 'goat' ? '🐐' : '🫏', stamina: 1 }); }, 2.0);
+    },
+    reset(I) { I.state.busy = false; },
+  });
+  A.registerSpot({
+    id: 'desert.animalFeed', map: 'desert', radius: 1.5, bias: -0.02, los: false,
+    where: W => (W.critters || []).filter(cm => cm.feedable).map(cm => ({ x: cm.muzzle.x, z: cm.muzzle.z, y: cm.muzzle.y - cm.y0, yaw: 0, floorY: cm.y0,
+      obj: hull(W.actDesert, 'box', cm.muzzle.x, cm.muzzle.y - 0.1, cm.muzzle.z, 0.3, 0.35, 0.45, cm.yaw), rec: { cm } })),
+    label: c => 'Feed ' + c.rec.cm.name, sub: 'a handful of alfalfa',
+    canUse: (G, P, c) => c.state.busy || !inFront(c, c.rec.cm) || !seenFrom(c, c.rec.cm.muzzle, 0.25) ? false : c.rec.cm.feed > 0 ? 'Still chewing.' : true,
+    use(c) {
+      const st = c.state, cm = c.rec.cm, S = c.S; st.busy = true; cm.feed = 5;
+      c.face(cm.muzzle.x, cm.muzzle.z);
+      const dx = cm.muzzle.x - S.pos.x, dz = cm.muzzle.z - S.pos.z, d = Math.hypot(dx, dz) || 1, k = Math.min(0.5, d * 0.5);
+      const p = { x: S.pos.x + dx / d * k, y: cm.y0 + (cm.kind === 'donkey' ? 0.95 : 0.7), z: S.pos.z + dz / d * k };
+      c.hands(1, p, { inT: 0.45, hold: 2.0, out: 0.4, curl: 0.7 });
+      c.sound('r/rummage', VV(p.x, p.y, p.z), { n: 29, gain: 0.2, rate: 1.3, ref: 1.5 });
+      c.later(() => c.sound('r/crunch', VV(p.x, p.y, p.z), { n: 7, gain: 0.2, rate: 0.9, ref: 1.5 }), 1.1);
+      c.later(() => c.sound('r/crunch', VV(p.x, p.y, p.z), { n: 7, gain: 0.18, rate: 0.95, ref: 1.5 }), 1.7);
+      c.later(() => { st.busy = false; c.think(cm.kind === 'goat' ? pick(['Gone in two bites. Now it wants my shoelace.', 'It ate the alfalfa and then the paper it was in.']) : pick(['Big yellow teeth. Gentle, though.', 'He chews like he\'s thinking about it.']), 2.6); }, 2.8);
       c.noise(c.at, 3);
     },
     reset(I) { I.state.busy = false; },

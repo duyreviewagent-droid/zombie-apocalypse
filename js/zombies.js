@@ -11,9 +11,9 @@ import * as THREE from 'three';
 import { C, emit } from './state.js';
 import { tier } from './tex.js';
 import { Soldier, zombieKind, clamp, lerp, wrapPi, damp, dampAngle, aimBone, addTurn } from './soldier.js';
-import { refreshHitShapes } from './combat.js';
-import { hairDead } from './hair.js';
 import { applyLook, lookFor, lkOf, kindName, outfit, chFinish, chKey, faceLod } from './looks.js';   // [mob] faceLod   // [gfx] chFinish: the character finish   // [fix100] outfit: Dale's dyed work clothes
+import { hairDead } from './hair.js';   // [content] (after looks.js: hair.js -> looks.js -> hair.js first broke looks.js's top level: STYLES before initialization)
+import { refreshHitShapes } from './combat.js';   // [content] (after looks.js: combat -> people -> drive -> net -> hair.js reached hair.js before looks.js)
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -29,9 +29,9 @@ const SLOTN = { skin: 0, cloth: 1, eye: 2, teeth: 3, hair: 4, mixed: 5 };
 // amt: a {value} uniform 0..1 for a body still turning (the colour drains out of them as they lie there)
 function zombify(src, slot, variant, mouthY = 1.57, amt = null) {
   // [zReal] variant 100+: a boss's look (more rotten: more wounds, more blood, filthier) — the same look underneath
-  const boss = variant >= 100; variant %= 100;
+  const sp = Math.floor(variant / 100), boss = sp === 1; variant %= 100;   // [content] 2+: a special's look (SPEC_TYPES[..].look)
   if (tier() > 1) variant %= 4;   // phones: 4 looks per body, not 12 (a third of the materials to keep and switch between)
-  const key = src.uuid + ':' + (boss ? 'b' : '') + variant + ':' + slot;
+  const key = src.uuid + ':' + (sp ? 's' + sp : '') + variant + ':' + slot;   // [content]
   if (!amt && ZMATS.has(key)) return ZMATS.get(key);
   const m = src.clone();
   const LK = lkOf(src);   // a look's dye (looks.js): the dead wear the same clothes and skin, dyed the same way first
@@ -45,6 +45,12 @@ function zombify(src, slot, variant, mouthY = 1.57, amt = null) {
     zPale: { value: 0.85 + vr(v, 4) * 0.3 }, zDry: { value: vr(v, 5) < 0.5 ? 1 : 0 }, zMouthY: { value: mouthY }, zAmt: amt || { value: 1 },
     zBoss: { value: boss ? 1 : 0 },   // [zReal]
   };
+  // [content] the specials' own look: a fresh RUNNER (colour still in the skin, blood wet), a yellow-green swollen
+  // BLOATER, a bloodless blue-white SCREAMER, a CRAWLER torn half apart (wound + rip pattern of a boss)
+  if (sp === 2) { U.zAmt = amt || { value: 0.62 }; U.zBlood.value = 1.15; U.zDry.value = 0; U.zDirt.value = 0.25; }
+  else if (sp === 3) { U.zTint.value.set(0xb2b06e); U.zPale.value = 0.95; U.zBlood.value = 0.45; U.zDirt.value = 0.95; U.zDry.value = 1; }
+  else if (sp === 4) { U.zTint.value.set(0xb6bcc8); U.zPale.value = 1.18; U.zBlood.value = 0.9; U.zDirt.value = 0.35; }
+  else if (sp === 6) { U.zBoss.value = 1; U.zBlood.value = 1.2; U.zDirt.value = 1; }
   // [zReal] desktop: real relief (wounds sunk in, swollen rims, raised veins, pores, cloth creases) through the
   // lighting normal; phones keep the flat (cheaper) version
   if (tier() <= 1 && !C.mobile) m.defines = Object.assign({}, m.defines, { ZHI: 1 });
@@ -277,6 +283,33 @@ export const BOSS_TYPES = {
 // (The Zombie's own mind), heavyHit(u, victim) (a boss's blow lands), step(u, e) (a boss's foot comes down)
 export const BOSSH = {};
 const PLAIN = { size: 1, speed: 1, dmg: 1, hp: 1, kd: 0, vp: 1, mass: 1, atkRate: 1 };
+// ---------------------------------------------------------------- [content] the special dead (bosses.js does the rest)
+// Mixed in by difficulty (SPEC_RATE: the share of new ones that are special). All rolled on the host / single player;
+// a client gets the type with the host's zombie state (net.js [13]) and dresses its copy the same way.
+//  RUNNER   fresh: colour still in the skin, wet blood, sprints flat out
+//  CRAWLER  both legs gone below the knee: drags itself along the ground on its back, low and quiet, hard to spot
+//  BLOATER  swollen with gas: slow and tough; it bursts when it dies and the cloud burns your lungs (keep back)
+//  SCREAMER starved, blue-white: when it sees you it rears back and shrieks, and every one of the dead near it comes
+//  RIOT     riot police: helmet, vest, pads and shin guards — hits from the front glance off; go for the head or back
+export const SPEC_TYPES = {
+  runner: { name: 'RUNNER', many: 'RUNNERS', look: 2, hp: 0.85, vp: 1.07 },
+  crawler: { name: 'CRAWLER', many: 'CRAWLERS', look: 6, hp: 0.7, vp: 0.95 },
+  bloater: { name: 'BLOATER', many: 'BLOATERS', look: 3, hp: 1.5, vp: 0.76 },
+  screamer: { name: 'SCREAMER', many: 'SCREAMERS', look: 4, hp: 0.75, vp: 1.12 },
+  riot: { name: 'RIOT', many: 'RIOT', look: 0, hp: 1.25, vp: 0.92 },
+};
+const SPEC_RATE = { EASY: 0.1, MEDIUM: 0.18, HARD: 0.24, EXTREME: 0.3, APOCALYPSE: 0.34, ZombieX: 0.38 };
+const SPEC_CAP = { runner: 8, crawler: 6, bloater: 4, screamer: 2, riot: 5 };
+// filled in by bosses.js: allow() (may one roll?), scream(u) (a screamer's shriek), armor(u, info) (a hit glanced off)
+export const SPECH = {};
+function rollSpec() {
+  const D = DIFF.cur; if (Math.random() >= (SPEC_RATE[D.name] ?? 0.18) * (SPECH.rateK ?? 1)) return null;
+  const W = { runner: D.runners === 0 ? 0 : 30, crawler: 22, bloater: 18, screamer: D.name === 'EASY' ? 6 : 12, riot: D.name === 'EASY' ? 6 : 18 };
+  const have = {}; for (const q of Z.list) if (q.alive && q.specT) have[q.specT] = (have[q.specT] || 0) + 1;
+  let tot = 0; for (const k in W) { if ((have[k] || 0) >= SPEC_CAP[k] * (C.mobile && k === 'riot' ? 0.6 : 1)) W[k] = 0; tot += W[k]; }
+  let r = Math.random() * tot; for (const k in W) { if ((r -= W[k]) < 0 && W[k] > 0) return k; }
+  return null;
+}
 function roomFor(x, z, r) {
   const W = C.world; if (!W || !W.walkable) return true;
   for (let a = 0; a < 8; a++) if (!W.walkable(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r)) return false;
@@ -300,7 +333,7 @@ function applyBoss(u, type) {
   u.atkR = type === 'giant' ? 5.5 : null; u.bossDone = false; u.bossKid = false;
   if (S._onStep0 !== undefined) { S.onStep = S._onStep0; delete S._onStep0; }
   // [zReal] a boss wears the rotten version of its look (more wounds, blood and rips); put back when the body's reused
-  if (!u.turned && !S.zTurn && u.variant != null) { const want = u.bossT ? 100 + u.variant : u.variant; if (u.zLookV !== want && (u.bossT || u.zLookV != null)) { dressZombie(S, want); u.zLookV = want; } }
+  if (!u.turned && !S.zTurn && u.variant != null) { const lk = u.bossT ? 1 : u.specT ? SPEC_TYPES[u.specT].look : 0, want = lk * 100 + u.variant; if (u.zLookV !== want && (lk || u.zLookV != null)) { dressZombie(S, want); u.zLookV = want; } }   // [content] a special's look too
   if (!u.bossT) { S.strideK = 1; S.big = !!u.big; return; }
   if (u.z && type === 'boss') u.z.gait = 1;   // [push] a boss's whole weight rolls over onto each foot as it comes
   u.big = false; u.bigK = 1; u.base = { walk: u.walkSpeed, run: u.runSpeed, runner: u.runner };   // (tests: what an ordinary one would have been)
@@ -342,7 +375,8 @@ export function makeZombie(kind, scene, variant, onStep) {
   Z.pool.push(u); C.units.push(u);
   return u;
 }
-export function giveVest(u) { if (u.bossT) { applyBoss(u, null); u.s.root.scale.setScalar(1); u.sizeK = 1; bulk(u.s, false); u.maxHp = u.hp = 100; }   // [boss] Dale is just Dale
+export function giveVest(u) { if (u.specT) { u.specT = null; applySpec(u, null, {}); applyBoss(u, null); }   // [content] Dale is never a special
+  if (u.bossT) { applyBoss(u, null); u.s.root.scale.setScalar(1); u.sizeK = 1; bulk(u.s, false); u.maxHp = u.hp = 100; }   // [boss] Dale is just Dale
   vest(u.s); u.dale = true; u.name = 'DALE'; }
 export function vestOn(s) { vest(s); }
 // a person who's just died and is getting back up: their own body becomes one of the dead
@@ -396,7 +430,9 @@ export function wake(u, x, z, opts = {}) {
   // [zReal] its own way of moving: 0 a plain shamble, 1 a lurch (rolling side to side), 2 dragging a bad leg,
   // 3 hunched over with its head craned out; one arm may hang dead or stay half raised; the odd twitch of the head
   { const Zb = u.z, r = Math.random(); Zb.gait = r < 0.3 ? 0 : r < 0.55 ? 1 : r < 0.8 ? 2 : 3; Zb.gSide = Math.random() < 0.5 ? 1 : -1;
-    Zb.arm = Math.random() < 0.35 ? (Math.random() < 0.5 ? 1 : 2) : 0; Zb.twT = rnd(1, 6); Zb.tw = 0; Zb.twA = 0; Zb.twB = 0; Zb.headJ = 0; Zb.gP = Math.random() * 6; }
+    Zb.arm = Math.random() < 0.35 ? (Math.random() < 0.5 ? 1 : 2) : 0; Zb.twT = rnd(1, 6); Zb.tw = 0; Zb.twA = 0; Zb.twB = 0; Zb.headJ = 0; Zb.gP = Math.random() * 6;
+    /* [wave3] how often it lunges in with its swing, when it next stumbles, which way a bad leg goes; doorway / feeler state */
+    Zb.lungeK = Math.random(); Zb.tripT = rnd(5, 18); Zb.trip = 0; Zb.limpV = (Math.random() * 3) | 0; Zb.sideT = 0; Zb.dway = null; Zb.feelT = 0; Zb.feelA = null; }
   if (u.s.zTurn && u.s.zTurn.value < 1) u.z.turnFrom = u.s.zTurn.value;
   if (opts.lying) { u.s.play('Death_D', { hold: true, snap: true, from: 3 }); u.z.down = 999; u.z.lying = true; }
   // [boss] 8% of them a mini boss, 3% a boss — outdoors, after the outbreak, never a turned neighbour, Dale, one
@@ -406,35 +442,238 @@ export function wake(u, x, z, opts = {}) {
     const r = Math.random(); bt = r < 0.03 ? 'boss' : r < 0.11 ? 'mini' : null; rolled = !!bt;
   }
   if (bt && bt !== 'giant' && !opts.force && !roomFor(x, z, BOSS_TYPES[bt].room)) bt = null;   // no room to stand up in
+  // [content] a special: the host's type on a client (net.js sends it where the boss type goes), forced (opts.spec),
+  // or rolled — never a boss, a turned neighbour, Dale, one lying in the road, or before the outbreak
+  let sp = null;
+  if (typeof bt === 'string' && SPEC_TYPES[bt]) { sp = bt; bt = null; }
+  else if (!bt && opts.spec !== undefined) sp = SPEC_TYPES[opts.spec] ? opts.spec : null;
+  else if (!bt && !opts.lying && !u.turned && !u.dale && !C.calm && !('hp' in opts) && SPECH.allow && SPECH.allow(u)) sp = rollSpec();
+  u.specT = sp;
   applyBoss(u, bt);
+  applySpec(u, sp, opts);   // [content]
   if (!Z.list.includes(u)) Z.list.push(u);
   if (u.bossT && BOSSH.rolled) BOSSH.rolled(u, rolled);
   return u;
 }
 // a big one's bulk, put on through the bones (and taken off again: the pool reuses bodies)
-const BULK = ['Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'];
+// [content] shape(): the same, for any build — a big one's, a BLOATER's swollen gut, a SCREAMER's starved frame, a
+// CRAWLER's legs gone below the knee. Every scale is on the bone's own axes; what the chest gains, the neck and
+// shoulders take back (so the head and arms stay their size).
+const BULK = ['Spine', 'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'];
 const bq = new THREE.Matrix3(), bm4 = new THREE.Matrix4();
-function bulk(s, on) {
+const BIG = { s1: [1.12, 1, 1.1], s2: [1.08, 1.02, 1.06], neck: [1.08, 1, 1.08], arm: [1.1, 1.1, 1.1], upLeg: [1.14, 1, 1.14], leg: [1.06 / 1.14, 1, 1.06 / 1.14] };
+export const SHAPES = {   // [content]
+  bloater: { sp: [1.3, 1, 1.42], s1: [1.2, 1, 1.28], s2: [1.06, 1.01, 1.08], neck: [1.1, 1, 1.1], arm: [1.14, 1.02, 1.14], upLeg: [1.18, 1, 1.18], leg: [1.08 / 1.18, 1, 1.08 / 1.18] },
+  screamer: { s1: [0.9, 1.03, 0.86], s2: [0.94, 1.02, 0.92], neck: [0.92, 1.12, 0.92], arm: [0.86, 1.02, 0.86], upLeg: [0.88, 1.02, 0.88], leg: [0.94 / 0.88, 1, 0.94 / 0.88] },
+  crawler: { leg: [0.05, 0.05, 0.05] },
+};
+function bulk(s, on) { shape(s, on ? BIG : null); }
+export function shape(s, F) {
   const B = s.B, B0 = s.bulkBase ||= Object.fromEntries(BULK.filter(n => B[n]).map(n => [n, B[n].scale.clone()]));
+  if (!B0.Spine && B.Spine) B0.Spine = B.Spine.scale.clone();   // (a body first bulked before Spine was on the list)
   for (const n in B0) B[n].scale.copy(B0[n]);
-  if (!on) return;
+  if (!F) return;
   const mul = (n, x, y, z) => B0[n] && B[n].scale.set(B0[n].x * x, B0[n].y * y, B0[n].z * z);
-  const cx = 1.12 * 1.08, cy = 1.02, cz = 1.1 * 1.06;
-  mul('Spine1', 1.12, 1, 1.1); mul('Spine2', 1.08, 1.02, 1.06);
-  mul('Neck', 1.08 / cx, 1 / cy, 1.08 / cz);   // a thick neck, but the head stays its own size
+  const sp = F.sp || [1, 1, 1], s1 = F.s1 || [1, 1, 1], s2 = F.s2 || [1, 1, 1], nk = F.neck || [1, 1, 1];
+  if (F.sp) mul('Spine', ...sp);
+  if (F.s1) mul('Spine1', ...s1);
+  if (F.s2) mul('Spine2', ...s2);
+  const cx = sp[0] * s1[0] * s2[0], cy = sp[1] * s1[1] * s2[1], cz = sp[2] * s1[2] * s2[2];
+  if (F.s1 || F.s2 || F.sp || F.neck) mul('Neck', nk[0] / cx, nk[1] / cy, nk[2] / cz);   // a thick neck, but the head stays its own size
   // the shoulders take back the chest's widening (turned into their own axes), then the arms get heavy
   for (const side of ['Left', 'Right']) {
     const sh = B[side + 'Shoulder'];
-    if (sh) {
+    if (sh && (F.s1 || F.s2 || F.sp)) {
       bq.setFromMatrix4(bm4.makeRotationFromQuaternion(sh.quaternion));
       const e = bq.elements, inv = [1 / cx, 1 / cy, 1 / cz], d = [0, 0, 0];
       for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) d[i] += e[i * 3 + k] * e[i * 3 + k] * inv[k];   // diag of R^T S^-1 R
       mul(side + 'Shoulder', d[0], d[1], d[2]);
     }
-    mul(side + 'Arm', 1.1, 1.1, 1.1);
-    mul(side + 'UpLeg', 1.14, 1, 1.14);
-    mul(side + 'Leg', 1.06 / 1.14, 1, 1.06 / 1.14);
+    if (F.arm) mul(side + 'Arm', ...F.arm);
+    if (F.upLeg) mul(side + 'UpLeg', ...F.upLeg);
+    if (F.leg) mul(side + 'Leg', ...F.leg);
   }
+}
+// ---------------------------------------------------------------- [content] a special's body, gear and ways
+function applySpec(u, sp, opts) {
+  const S = u.s;
+  if (u.specM) { for (const m of u.specM) m.removeFromParent(); u.specM = null; }
+  u.dmgMod = null; u.zTag = null; u.tagT = -9; u.specDone = false; u.horde = false; u.gas = 0;
+  if (u.z) { u.z.scream = null; u.z.scrCD = null; }
+  if (!sp) { if (u.specShaped) { u.specShaped = false; bulk(S, u.big); } u.specT = null; return; }
+  const T = SPEC_TYPES[sp], D = DIFF.cur, client = 'hp' in opts;
+  u.specT = sp; u.big = false; u.bigK = 1;
+  if (!u.turned) S.root.scale.setScalar((S.lookL ? S.lookL.zs : rnd(0.93, 1.05)) * (sp === 'screamer' ? 1.04 : sp === 'bloater' ? 1.02 : 1));
+  u.sizeK = S.root.scale.x;
+  shape(S, SHAPES[sp] || null); u.specShaped = true; S.big = false;
+  if (!client) u.maxHp = u.hp = rnd(75, 110) * (DIFF.cur.hpK ?? HPK[DIFF.cur.name] ?? 1) * T.hp;
+  u.vpK = T.vp;
+  const vw = S.vw || 1;
+  if (sp === 'runner') { u.runner = true; u.walkSpeed = Math.min(7, vw * rnd(1.05, 1.3) * D.speed); u.runSpeed = Math.min(9, rnd(4.3, 5.0) * Math.sqrt(D.run || 1)); }
+  else if (sp === 'bloater') { u.runner = false; u.walkSpeed = Math.min(5, vw * rnd(0.62, 0.78) * D.speed); u.runSpeed = u.walkSpeed * 1.15; if (u.z) u.z.gait = 1; }
+  else if (sp === 'screamer') { u.runner = false; u.walkSpeed = Math.min(6, vw * rnd(0.85, 1.05) * D.speed); u.runSpeed = u.walkSpeed * 1.4; }
+  else if (sp === 'riot') { u.walkSpeed *= 0.9; u.runSpeed *= 0.9; u.dmgMod = (dmg, by, info) => riotMod(u, dmg, by, info); }
+  else if (sp === 'crawler') {
+    u.runner = false; u.crawl = true; u.limp = true; u.legDmg = 999;
+    const dd = S.acts.Death_D && S.acts.Death_D.dur; if (dd) S.play('Death_D', { hold: true, snap: true, from: dd - 0.05 });
+    if (u.z) { u.z.down = 0; u.z.lying = false; }
+  }
+  u.zTag = n => { if (C.t - (u.tagT ?? -9) < 0.3) { n.col = '#b4c6d6'; return ' ARMOR'; } return n.kill ? ' ' + T.name : ''; };
+  // its gear and wounds, one mesh per bone (merged, built once per body)
+  const parts = gearFor(S, sp); if (!parts.length) return;
+  u.specM = [];
+  for (const [bone, geo, mat] of parts) {
+    const b = S.B[bone], m = new THREE.Mesh(geo, mat); if (!b) continue;
+    const i = bindIdx(S, b); if (i < 0) continue;
+    bm4.copy(skinOf(S).skeleton.boneInverses[i]); bm4.decompose(m.position, m.quaternion, m.scale);
+    m.castShadow = !C.mobile && mat !== MATS().visor; m.userData.noShadow = C.mobile; m.userData.lkKeep = true; m.userData.specGear = true;
+    b.add(m); u.specM.push(m);
+  }
+}
+// a hit on a riot zombie: from in front (body, arms, legs) it glances off the vest, pads and guards. The head (the
+// visor's up) and the back take it all. Blasts and fire don't care.
+function riotMod(u, dmg, by, info) {
+  if (info.blast || info.fire || info.fall || info.vehicle || info.remoteBy || info.part === 'head') return dmg;   /* [content] a car isn't stopped by a vest; a friend's hit comes in already cut by the gear on their side (net.js forwardHit) */
+  let dx, dz; if (info.dir) { dx = info.dir.x; dz = info.dir.z; } else if (by && by.s) { dx = u.s.pos.x - by.s.pos.x; dz = u.s.pos.z - by.s.pos.z; } else return dmg;
+  const L = Math.hypot(dx, dz); if (L < 1e-4) return dmg;
+  if ((dx * Math.sin(u.s.yaw) + dz * Math.cos(u.s.yaw)) / L > -0.3) return dmg;   // the side or the back: no plate there
+  u.tagT = C.t; if (SPECH.armor) SPECH.armor(u, info, dmg);
+  return dmg * (info.melee ? 0.3 : 0.1);
+}
+// ---- building the gear: in the body's bind pose (metres, y up, facing +z), then hung on the bone
+function skinOf(S) { if (S._skin !== undefined) return S._skin; let m = null; S.root.traverse(o => { if (!m && o.isSkinnedMesh && o.skeleton && o.skeleton.bones.includes(S.B.Hips)) m = o; }); return (S._skin = m); }
+function bindIdx(S, b) { const m = skinOf(S); return m ? m.skeleton.bones.indexOf(b) : -1; }
+const bindP = (S, n) => { const b = S.B[n], i = b ? bindIdx(S, b) : -1; return i < 0 ? null : V().setFromMatrixPosition(tm.copy(skinOf(S).skeleton.boneInverses[i]).invert()); };
+let _M = null;
+export function MATS() {
+  if (_M) return _M;
+  const grime = (() => { if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, 64, 64); for (let i = 0; i < 260; i++) { const v = 150 + Math.random() * 105 | 0; g.fillStyle = `rgba(${v},${v - 6},${v - 14},${0.25 + Math.random() * 0.35})`; g.fillRect(Math.random() * 64, Math.random() * 64, 1 + Math.random() * 5, 1 + Math.random() * 2); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const label = (() => { if (typeof document === 'undefined' || C.mobile) return null; const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d'); g.font = 'bold 40px Impact, Oswald, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#e8e2c8'; g.fillText('POLICE', 128, 26); g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.6})`; g.fillRect(Math.random() * 256, Math.random() * 48, 1 + Math.random() * 4, 1 + Math.random() * 3); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  _M = {
+    gear: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12, map: grime }),
+    visor: new THREE.MeshStandardMaterial({ color: 0x3a4650, roughness: 0.06, metalness: 0.4, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }),
+    label: label ? new THREE.MeshStandardMaterial({ map: label, roughness: 0.7, alphaTest: 0.45, side: THREE.DoubleSide }) : null,
+    flesh: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0 }),
+  };
+  _M.gear.name = _M.flesh.name = 'specGear';
+  return _M;
+}
+// one merged geometry from pieces [geometry, colour hex, matrix]: vertex colours, normals, uvs
+function merge(list) {
+  let n = 0; const gs = list.map(([g, col, M]) => { let q = g.index ? g.toNonIndexed() : g.clone(); if (M) q.applyMatrix4(M); n += q.attributes.position.count; return [q, new THREE.Color(col)]; });
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), Cc = new Float32Array(n * 3); let o = 0;
+  for (const [q, c] of gs) { const k = q.attributes.position.count; P.set(q.attributes.position.array, o * 3); N.set(q.attributes.normal.array, o * 3); if (q.attributes.uv) U.set(q.attributes.uv.array, o * 2); for (let i = 0; i < k; i++) { const sh = 0.9 + 0.2 * vr(o + i, 9); Cc[(o + i) * 3] = c.r * sh; Cc[(o + i) * 3 + 1] = c.g * sh; Cc[(o + i) * 3 + 2] = c.b * sh; } o += k; q.dispose(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
+  g.computeBoundingSphere(); return g;
+}
+const mT = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(sx, sy, sz));
+const along = (a, b, sx = 1, sz = 1) => { const d = V().subVectors(b, a), L = d.length(); return new THREE.Matrix4().compose(V().addVectors(a, b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()), V(sx, 1, sz)); };
+// lumpy: a ball with its surface pushed in and out (wet meat, a boil) — fixed per seed
+function lumpy(r, det, seed, amt = 0.3) { const g = new THREE.IcosahedronGeometry(r, det), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (vr(Math.round((x + 3) * 91 + (y + 3) * 57 + (z + 3) * 23), seed) - 0.5) * amt * 2; p.setXYZ(i, x * k, y * k, z * k); } g.computeVertexNormals(); return g; }
+const GEAR = new Map();
+function gearFor(S, sp) {
+  if (sp !== 'riot' && sp !== 'crawler' && sp !== 'bloater') return [];
+  const key = ((S.kind && S.kind.root && S.kind.root.uuid) || 'x') + sp + (C.mobile ? 'm' : '');
+  if (GEAR.has(key)) return GEAR.get(key);
+  let out = [];
+  try { out = (sp === 'riot' ? riotGear : sp === 'crawler' ? stumps : boils)(S); } catch (e) { console.warn('specGear', e); }
+  GEAR.set(key, out); return out;
+}
+// the torso's half width, half depth and middle (bind pose) between heights y0..y1: skin and clothes on the spine bones only
+function torso(S, y0, y1) {
+  const ok = new Set(['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulder'].map(n => S.B[n]).filter(Boolean));
+  let mx = 0, z0 = 1e9, z1 = -1e9, n = 0; const cx = (bindP(S, 'Spine2') || V()).x;
+  S.root.traverse(o => {
+    if (!o.isSkinnedMesh || !o.geometry || !o.visible || /eye|teeth|hair|beard|head/i.test(o.name)) return;
+    const g = o.geometry, P = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bs = o.skeleton.bones; if (!P || !si || !sw) return;
+    for (let i = 0; i < P.count; i++) {
+      const y = P.getY(i); if (y < y0 || y > y1) continue;
+      let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; bi = si.getComponent(i, k); } }
+      if (!ok.has(bs[bi])) continue;
+      mx = Math.max(mx, Math.abs(P.getX(i) - cx)); const z = P.getZ(i); z0 = Math.min(z0, z); z1 = Math.max(z1, z); n++;
+    }
+  });
+  return n > 20 ? { hw: mx, dz: (z1 - z0) / 2, cz: (z1 + z0) / 2 } : null;
+}
+// riot gear: helmet (visor pushed up), vest with a trauma plate, collar and pouches, POLICE on the back, shoulder
+// pads, knee caps and shin guards. Black and dark grey with grime; a few bolts.
+function riotGear(S) {
+  const M = MATS(), out = [], mob = C.mobile;
+  const hd = bindP(S, 'Head'), nk = bindP(S, 'Neck'), s2 = bindP(S, 'Spine2'), s1 = bindP(S, 'Spine1'), la = bindP(S, 'LeftArm'), ra = bindP(S, 'RightArm');
+  if (!hd || !nk || !s2 || !s1) return out;
+  const top = bindP(S, 'HeadTop_End') || V(hd.x, hd.y + 0.2, hd.z), hk = (top.y - hd.y) / 0.2;
+  const BLK = 0x1b1d21, GRY = 0x34383e, STL = 0x8a8e94, STR = 0x24272b;
+  // ---- helmet
+  const r = 0.122 * clamp(hk, 0.85, 1.15), hc = V(hd.x, hd.y + (top.y - hd.y) * 0.5 + 0.005, hd.z + 0.01), th = Math.PI * 0.56;
+  const H = [[new THREE.SphereGeometry(r, mob ? 14 : 22, mob ? 8 : 12, 0, Math.PI * 2, 0, th), BLK, mT(hc.x, hc.y, hc.z, 0, 0, 0, 1, 1.04, 1.13)]];
+  if (!mob) {
+    H.push([new THREE.TorusGeometry(r * Math.sin(th), 0.011, 6, 28), GRY, mT(hc.x, hc.y + r * Math.cos(th) * 1.04, hc.z, Math.PI / 2, 0, 0, 1, 1.13, 1)]);
+    H.push([new THREE.CylinderGeometry(r * 1.02, r * 1.1, 0.07, 14, 1, true, Math.PI - 1.1, 2.2), BLK, mT(hc.x, hc.y + r * Math.cos(th) - 0.03, hc.z - 0.005, 0, 0, 0, 1, 1, 1.1)]);   // neck guard
+    H.push([new THREE.TorusGeometry(r * 1.03, 0.012, 6, 20, Math.PI), GRY, mT(hc.x, hc.y, hc.z + 0.03, 0, 0, 0, 1, 1.04, 1)]);   // visor rail over the crown
+    for (const sx of [-1, 1]) H.push([new THREE.CylinderGeometry(0.018, 0.018, 0.014, 10), STL, mT(hc.x + sx * r * 1.04, hc.y, hc.z + 0.03, 0, 0, Math.PI / 2)]);   // hinge bolts
+  }
+  out.push(['Head', merge(H), M.gear]);
+  if (!mob) out.push(['Head', merge([[new THREE.CylinderGeometry(r * 1.1, r * 1.12, r * 0.85, 18, 1, true, -1.15, 2.3), 0xffffff, mT(hc.x, hc.y + r * 0.42, hc.z + 0.012, -0.42, 0, 0, 1, 1, 1.12)]]), M.visor]);   // visor, pushed up
+  // ---- vest: sized to this body's own torso (its clothes included), measured from the skin at chest height
+  const spn = bindP(S, 'Spine'), tp = nk.y - 0.03, bt = Math.min(s1.y - 0.13, spn ? spn.y - 0.06 : 9), h = tp - bt, cy = (tp + bt) / 2, T0 = torso(S, cy - 0.06, cy + 0.06);
+  const hw = T0 ? clamp(T0.hw + 0.035, 0.14, 0.28) : clamp(la && ra ? Math.abs(la.x - ra.x) * 0.5 * 1.15 : 0.19, 0.15, 0.24), dz = T0 ? clamp(T0.dz + 0.035, 0.1, 0.24) : hw * 0.8, cz = T0 ? T0.cz : s2.z + 0.02;
+  const T1 = torso(S, bt, bt + 0.07), lo = T1 ? clamp(Math.max((T1.hw + 0.03) / hw, (T1.dz + 0.03) / dz), 0.9, 1.35) : 0.95;   // the waist: a coat flares, a gut sticks out
+  const rad = y => 1 + (lo - 1) * clamp((tp - y) / h, 0, 1);   // the vest's radius (x hw, dz) at a height
+  // two halves, so it bends where the body does: the chest on Spine2, the belly on Spine (overlapping a little)
+  const ym = s1.y, Vb = [], segs = mob ? 14 : 24;
+  const Vt = [[new THREE.CylinderGeometry(1, rad(ym - 0.03), tp - ym + 0.03, segs, 1, true), BLK, mT(s2.x, (tp + ym - 0.03) / 2, cz, 0, 0, 0, hw, 1, dz)]];
+  Vb.push([new THREE.CylinderGeometry(rad(ym + 0.03) * 1.01, lo * 1.01, ym + 0.03 - bt, segs, 1, true), BLK, mT(s2.x, (ym + 0.03 + bt) / 2, cz, 0, 0, 0, hw, 1, dz)]);
+  Vt.push([new THREE.CylinderGeometry(rad(cy + h * 0.41) * 1.05, rad(cy - h * 0.21) * 1.05, h * 0.62, 12, 1, true, -0.8, 1.6), GRY, mT(s2.x, cy + h * 0.1, cz, 0, 0, 0, hw, 1, dz)]);   // trauma plate
+  if (!mob) {
+    Vt.push([new THREE.TorusGeometry(0.095, 0.026, 7, 18, Math.PI * 1.45), BLK, mT(nk.x, tp - 0.005, nk.z - 0.005, Math.PI / 2, 0, -Math.PI * 1.225, 1, 1.15, 1)]);   // collar (open at the throat)
+    for (let i = -1; i <= 1; i++) Vb.push([new THREE.CapsuleGeometry(0.028, 0.045, 3, 8), STR, mT(s2.x + i * hw * 0.5, bt + 0.07, cz + dz * rad(bt + 0.07) + 0.01, 0, 0, 0, 1, 1, 0.62)]);   // pouches
+    for (const sx of [-1, 1]) Vb.push([new THREE.CylinderGeometry(rad(cy - h * 0.2) * 1.012, rad(cy - h * 0.2) * 1.012, 0.035, 8, 1, true, sx > 0 ? 1.05 : -1.75, 0.7), STR, mT(s2.x, cy - h * 0.2, cz, 0, 0, 0, hw, 1, dz)]);   // side straps
+    for (const sx of [-1, 1]) Vt.push([new THREE.SphereGeometry(0.009, 6, 4), STL, mT(s2.x + sx * hw * 0.42, cy + h * 0.33, cz + dz * rad(cy + h * 0.33) * 1.02)]);   // plate rivets
+  }
+  out.push(['Spine2', merge(Vt), M.gear]); out.push([S.B.Spine ? 'Spine' : 'Spine1', merge(Vb), M.gear]);
+  if (M.label) out.push(['Spine2', merge([[new THREE.CylinderGeometry(rad(cy + h * 0.25) * 1.015, rad(cy + h * 0.19) * 1.015, 0.065, 12, 1, true, Math.PI - 0.8, 1.6), 0xffffff, mT(s2.x, cy + h * 0.22, cz, 0, 0, 0, hw, 1, dz)]]), M.label]);
+  if (mob) return out;
+  // ---- shoulder pads
+  for (const [side, a, sx] of [['LeftArm', la, 1], ['RightArm', ra, -1]]) {
+    if (!a) continue;
+    const ax = Math.sign(a.x - s2.x) || sx;
+    out.push([side, merge([[new THREE.SphereGeometry(0.075, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), BLK, mT(a.x + ax * 0.035, a.y + 0.035, a.z, 0, 0, -ax * 0.85, 1.1, 0.8, 1.25)],
+      [new THREE.SphereGeometry(0.068, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.4), GRY, mT(a.x + ax * 0.1, a.y + 0.0, a.z, 0, 0, -ax * 1.25, 1, 0.75, 1.15)]]), M.gear]);
+  }
+  // ---- knee caps and shin guards
+  for (const side of ['Left', 'Right']) {
+    const k = bindP(S, side + 'Leg'), f = bindP(S, side + 'Foot'); if (!k || !f) continue;
+    const a = V().lerpVectors(k, f, 0.12), b = V().lerpVectors(k, f, 0.86); a.z += 0.025; b.z += 0.03;
+    out.push([side + 'Leg', merge([[new THREE.CylinderGeometry(0.058, 0.048, 1, 12, 1, true, -1.25, 2.5), BLK, along(a, b).multiply(mT(0, 0, 0, 0, 0, 0, 1, b.distanceTo(a), 1))],
+      [new THREE.SphereGeometry(0.056, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), GRY, mT(k.x, k.y, k.z + 0.04, Math.PI / 2, 0, 0, 1, 0.75, 1.1)],
+      [new THREE.CylinderGeometry(0.061, 0.061, 0.022, 10, 1, true, -1.3, 2.6), STR, along(a, b).multiply(mT(0, -0.05, 0))]]), M.gear]);
+  }
+  return out;
+}
+// a crawler's stumps: the legs end at the knee in torn trouser cloth, wet meat and the end of the bone
+function stumps(S) {
+  const M = MATS(), out = [];
+  for (const side of ['Left', 'Right']) {
+    const k = bindP(S, side + 'Leg'), hip = bindP(S, side + 'UpLeg'); if (!k || !hip) continue;
+    const d = V().subVectors(k, hip).normalize(), seed = side === 'Left' ? 3 : 7;
+    const cloth = new THREE.CylinderGeometry(0.072, 0.062, 0.09, 12, 2, true), cp = cloth.attributes.position;
+    for (let i = 0; i < cp.count; i++) if (cp.getY(i) > 0.01) cp.setY(i, cp.getY(i) + vr(i, seed) * 0.05);   // ragged hem (toward the knee)
+    cloth.computeVertexNormals();
+    const P = [[lumpy(0.064, 1, seed, 0.28), 0x5a0d0a, along(V().copy(k).addScaledVector(d, -0.005), V().copy(k).addScaledVector(d, 0.03), 1, 1).multiply(mT(0, 0, 0, 0, 0, 0, 1, 0.75, 1))],
+      [new THREE.CylinderGeometry(0.014, 0.018, 0.08, 7), 0xd8ccb0, along(V().copy(k).addScaledVector(d, 0.0), V().copy(k).addScaledVector(d, 0.07))],
+      [cloth, 0x3a352c, along(V().copy(k).addScaledVector(d, -0.07), V().copy(k).addScaledVector(d, 0.02))]];
+    if (!C.mobile) P.push([lumpy(0.03, 0, seed + 2, 0.4), 0x7a1410, along(V().copy(k).addScaledVector(d, 0.02), V().copy(k).addScaledVector(d, 0.06)).multiply(mT(0.02, 0, 0.01))]);
+    out.push([side + 'UpLeg', merge(P), M.flesh]);
+  }
+  return out;
+}
+// a bloater's skin: boils and blisters swelling out of the gut and back, glistening yellow-grey
+function boils(S) {
+  if (C.mobile) return [];
+  const M = MATS(), s1 = bindP(S, 'Spine1'), sp = bindP(S, 'Spine'); if (!s1 || !sp) return [];
+  const P = []; const spots = [[0.07, 0.03, 0.11, 0.032], [-0.05, -0.04, 0.12, 0.04], [0.11, -0.08, 0.06, 0.026], [-0.12, 0.05, 0.02, 0.03], [0.04, 0.06, -0.11, 0.034], [-0.07, -0.02, -0.12, 0.028], [0.0, -0.1, 0.12, 0.024]];
+  spots.forEach(([x, y, z, r], i) => P.push([lumpy(r, 1, 11 + i, 0.18), i % 3 ? 0xa8a068 : 0x8c6a4a, mT(sp.x + x, (sp.y + s1.y) / 2 + y, sp.z + z, 0, 0, 0, 1, 0.8, 1)]));
+  return [['Spine', merge(P), M.flesh]];
 }
 export function sleep(u) {
   u.active = false; u.alive = false; u.s.setVisible(false); u.corpse = null;  u.held = false;   // [mob]
@@ -486,9 +725,11 @@ function hear(u) {
 // so a crowd never stalls the game. A clear straight line needs no search at all.
 let findPath = null;
 import('./people.js').then(m => { findPath = m.findPath; }).catch(() => {});
+let pushB = null;   /* [wave3] cars left about, bikes, traffic: solid only through drive.js pushBodies (not in the world's boxes) */
+import('./drive.js').then(m => { pushB = m.pushBodies; }).catch(() => {});
 let PQ = 0, PQt = -1;
 const hpF = new THREE.Vector3();
-const pA = V(), pB = V();
+const pA = V(), pB = V(), fP = V();   // [wave3] fP: the feeler
 function wayTo(u, gx, gz, every = 1.5) {
   const Zb = u.z, S = u.s, W = C.world;
   const straight = Math.atan2(gx - S.pos.x, gz - S.pos.z);
@@ -557,6 +798,7 @@ export function zombieThink(u, dt, P, G) {
   if (Zb.getUp) { if (!S.act || S.act !== 'LayToIdle') Zb.getUp = false; else return cmd; }
   if (Zb.stunT > 0) { Zb.stunT -= dt; if (!Zb.hold) return cmd; }   // a hard hit: it stalls a moment, swaying, before it comes on again
   // who it's after: you, or one of the living around town
+  if (Zb.tgt && Zb.tgt.zIgnore && Zb.state === 'chase') { Zb.tgt = null; Zb.state = 'idle'; Zb.path = null; }   /* [content] an infected player (MP infection mode): they lose interest */
   if (Zb.tgt && Zb.tgt !== P && (!Zb.tgt.alive || Zb.tgt.gone)) { const v = Zb.tgt; Zb.tgt = null; if (Zb.state === 'chase') { if (v.downAt && !v.gone && S.pos.distanceTo(v.s.pos) < 6) { Zb.state = 'feed'; Zb.feedOn = v; Zb.t = rnd(5, 9) * (C.feedK || 1); } else { Zb.state = 'investigate'; Zb.goal = Zb.lastSeen.clone(); Zb.t = 5; } } }
   const T = Zb.tgt && Zb.tgt !== P ? Zb.tgt : P;
   const pd = S.pos.distanceTo(T.s.pos);
@@ -567,12 +809,12 @@ export function zombieThink(u, dt, P, G) {
     Zb.losT = pd < 12 ? 0.15 : pd < 35 ? 0.35 : 0.8;
     const dP = S.pos.distanceTo(P.s.pos);
     // one that's feeding only looks up for somebody right on top of it
-    if (P.alive && !C.ignoreP && (!feeding || dP < 9) && canSee(u, P, G)) {
+    if (P.alive && !C.ignoreP && !P.zIgnore && (!feeding || dP < 9) && canSee(u, P, G)) {
       if (Zb.state !== 'chase' || Zb.tgt !== P) { if (Zb.state !== 'chase') voice(u, 'zombieSpots', u.runner ? 1.3 : 1.1, dP); if (S.act === 'Fixing_Kneeling') S.stopAct(0.3); Zb.state = 'chase'; Zb.path = null; }
       Zb.tgt = P; Zb.seen = C.t; Zb.lastSeen.copy(P.s.pos);
     } else if (C.npcs && C.npcs.length && Zb.tgt !== P) {
       let best = null, bd = 1e9;
-      for (const h of C.npcs) { if (!h.alive || h.hidden || h.gone) continue; const d = S.pos.distanceTo(h.s.pos); if (d < bd && d < 28 && canSeeH(u, h)) { best = h; bd = d; } }
+      for (const h of C.npcs) { if (!h.alive || h.hidden || h.gone || h.zIgnore) continue; const d = S.pos.distanceTo(h.s.pos); if (d < bd && d < 28 && canSeeH(u, h)) { best = h; bd = d; } }
       if (best && (!feeding || bd < 4) && (Zb.state !== 'chase' || best === Zb.tgt || (bd < pd - 2 && !(Zb.lockT > C.t)))) {
         if (Zb.state !== 'chase') { voice(u, 'zombieSpotsNPC', 1.1, best); if (S.act === 'Fixing_Kneeling') S.stopAct(0.3); }
         if (Zb.tgt !== best) Zb.path = null;
@@ -583,6 +825,17 @@ export function zombieThink(u, dt, P, G) {
   const n = C.calm ? null : hear(u);
   if (n && Zb.state !== 'chase' && (Zb.state !== 'feed' || n.loud > 40)) { if (S.act === 'Fixing_Kneeling') S.stopAct(0.3); Zb.state = 'investigate'; Zb.goal = freeCell(V(n.x + rnd(-2, 2), 0, n.z + rnd(-2, 2))); Zb.path = null; Zb.t = rnd(8, 14); if (n.loud > 40 && Math.random() < 0.4) voice(u, 'zombieAlert', 1.6); }
   else if (n && Zb.state === 'chase' && T === P && C.t - Zb.seen > 2) { Zb.lastSeen.set(n.x, 0, n.z); }
+  // ---- [content] a SCREAMER that has you in sight: it stops, rears back and shrieks (bosses.js: the sound, and every
+  // one of the dead nearby coming), then comes on; again every 13-19 s while it can still see you
+  if (u.specT === 'screamer' && !u.crawl) {
+    Zb.scrCD = (Zb.scrCD ?? rnd(0.3, 1.2)) - dt;
+    if (Zb.scream) {
+      Zb.scream.t += dt; Zb.reach = 0; Zb.swing = null; S.noLod = true;
+      if (!Zb.scream.done && Zb.scream.t >= 0.35) { Zb.scream.done = true; if (SPECH.scream) SPECH.scream(u, T); }
+      if (Zb.scream.t > 2.6) Zb.scream = null;
+      else return { move: null, speed: 0, face: Math.atan2(T.s.pos.x - S.pos.x, T.s.pos.z - S.pos.z) };
+    } else if (Zb.state === 'chase' && T.alive && C.t - Zb.seen < 0.4 && Zb.scrCD <= 0 && pd < 30 && pd > 2 && !S.act && !S.up) { Zb.scream = { t: 0 }; Zb.scrCD = rnd(13, 19); }
+  }
   // ---- legs shot out: it lies on its back and drags itself along the floor toward you, head first ----
   if (u.crawl && u.alive) {
     const dd = S.acts.Death_D.dur;
@@ -597,7 +850,7 @@ export function zombieThink(u, dt, P, G) {
       // lying on its back with its head toward you: the body's yaw points away from where it's going
       S.yaw = dampAngle(S.yaw, dir + Math.PI, 2.5, dt);
       Zb.crawlT = (Zb.crawlT || 0) + dt * 4;
-      const pull = 0.6 * Math.max(0, Math.sin(Zb.crawlT)) * Math.min(1, Math.abs(Math.cos(wrapPi(S.yaw - dir - Math.PI))) + 0.2);
+      const pull = (u.specT === 'crawler' ? 0.85 : 0.6) * Math.max(0, Math.sin(Zb.crawlT)) * Math.min(1, Math.abs(Math.cos(wrapPi(S.yaw - dir - Math.PI))) + 0.2);
       S.pos.x += Math.sin(dir) * pull * dt; S.pos.z += Math.cos(dir) * pull * dt;
       if (Math.sin(Zb.crawlT) > 0.7 && !Zb.crawlSnd) { Zb.crawlSnd = true; if (Math.random() < 0.3) voice(u, 'zombieGroan', 1.4, true); }
       if (Math.sin(Zb.crawlT) < 0) Zb.crawlSnd = false;
@@ -606,7 +859,7 @@ export function zombieThink(u, dt, P, G) {
     Zb.atkT -= dt;
     if (Zb.state === 'chase' && T.alive && pd < 1.0 && Zb.atkT <= 0) { Zb.atkT = rnd(1.8, 2.8) / (DIFF.cur.aggro || 1); if (T === P) { if (!G.vaulting) emit('zombieClaw', u, { half: true, low: true }); } else emit('zombieClawNPC', u, T, { half: true }); }
     Zb.groanT -= dt;
-    if (Zb.groanT <= 0) { Zb.groanT = rnd(4, 10); voice(u, 'zombieGroan', 1.8, Zb.state === 'chase'); }
+    if (Zb.groanT <= 0) { Zb.groanT = rnd(4, 10) * (u.specT === 'crawler' ? 2.2 : 1); voice(u, 'zombieGroan', 1.8, Zb.state === 'chase'); }   // [content] a crawler: hardly a sound
     Zb.lastP.copy(S.pos);
     return cmd;
   }
@@ -645,7 +898,7 @@ export function zombieThink(u, dt, P, G) {
         // the hit lands when the captured swing's hand gets there at this speed (plus a frame: never before it)
         const rate = rnd(1.0, 1.25) * (u.atkRate || 1);
         S.playUp('Zombie_Scratch', { rate, fade: 0.1, fadeAt: 1.3 / (u.atkRate || 1), fadeOut: 0.3 });
-        Zb.swing = { t: 0, hitAt: (Z.swings?.Zombie_Scratch?.hit || 0.6) / rate + 1 / 60, done: false, on: T };
+        Zb.swing = { t: 0, hitAt: (Z.swings?.Zombie_Scratch?.hit || 0.6) / rate + 1 / 60, done: false, on: T, lunge: !u.bossT && !u.big && !u.limp && pd > 0.8 && Math.random() < 0.15 + (Zb.lungeK || 0) * 0.4 };   // [wave3] lunge: some throw their whole weight in
         voice(u, 'zombieGrowl', 0.7);
       }
     }
@@ -691,10 +944,12 @@ export function zombieThink(u, dt, P, G) {
   // ---- doors in the way: beat on them until they give ----
   Zb.doorT -= dt;
   if (cmd.move != null && Zb.doorT <= 0) {
-    Zb.doorT = 0.25; Zb.door = null;
+    Zb.doorT = 0.25; Zb.door = null; Zb.dway = null;
+    let bwd = 2.6;   /* [wave3] the nearest open (or broken) doorway too: it lines up square with it before going through */
     for (const D of W.doors) {
-      if (D.broken || D.box.off) continue;
-      const dd = Math.hypot(D.x - S.pos.x, D.z - S.pos.z); if (dd > 1.15) continue;
+      const dd = Math.hypot(D.x - S.pos.x, D.z - S.pos.z); if (dd > 2.6) continue;
+      if (D.broken || D.box.off) { if (dd < bwd && !D.fall) { bwd = dd; Zb.dway = D; } continue; }
+      if (dd > 1.15) continue;
       const toD = Math.atan2(D.x - S.pos.x, D.z - S.pos.z);
       if (Math.abs(wrapPi(toD - cmd.move)) < 1.2) { Zb.door = D; break; }
     }
@@ -715,6 +970,67 @@ export function zombieThink(u, dt, P, G) {
       }
     }
   }
+  // ---- [wave3] an open doorway ahead: come at it square, down the middle (cutting the corner caught a shoulder
+  // on the jamb, and it ground there, twitching left-right). Aim at a point on the door's centre line between it and
+  // the door, then straight through and out the other side.
+  if (cmd.move != null && Zb.dway && !Zb.door && !u.giant) {
+    const D = Zb.dway, nX = Math.sin(D.yaw), nZ = Math.cos(D.yaw), tX = Math.cos(D.yaw), tZ = -Math.sin(D.yaw);
+    const rx = S.pos.x - D.x, rz = S.pos.z - D.z, a = rx * nX + rz * nZ, l = rx * tX + rz * tZ;
+    const mn = Math.sin(cmd.move) * nX + Math.cos(cmd.move) * nZ;
+    if (Math.abs(a) < 2.2 && Math.abs(l) < 1.4 && mn * a < -0.2 * Math.abs(a) && Math.abs(a) > 0.02) {
+      const sa = Math.sign(a), k = Math.abs(l) > 0.12 && (Math.abs(a) > 0.55 || Math.abs(l) > 0.25) ? Math.max(0.35, Math.abs(a) * 0.45) : -1.2;
+      const ax = D.x + nX * sa * k, az = D.z + nZ * sa * k;
+      cmd.move = Math.atan2(ax - S.pos.x, az - S.pos.z); Zb.inDoor = C.t;
+    }
+  }
+  // ---- [wave3] feeler: a probe half a step ahead; a pot, a porch post, a car's corner the route map doesn't know
+  // about pushes it aside, and it steers round that way instead of walking into it and grinding
+  if (cmd.move != null && cmd.speed > 0.05 && !u.giant && W.collide) {
+    Zb.feelT -= dt;
+    if (Zb.feelT <= 0) {
+      Zb.feelT = C.mobile ? 0.16 : 0.1; Zb.feelA = null;
+      const fx = Math.sin(cmd.move), fz = Math.cos(cmd.move);
+      for (const L of [0.35, 0.7]) {   // (two probes: a thin thing, a bike on its side, is missed by one that lands past it)
+        const px = S.pos.x + fx * L, pz = S.pos.z + fz * L;
+        fP.set(px, S.pos.y, pz); fP.gy = S.pos.gy; fP.noClimb = true;   /* [wave3] a zombie's probe: the zombie-only stair blocks count too */
+        const hitW = W.collide(fP, 0.3), hitC = pushB ? pushB(fP, 0.3) : false;
+        if (!hitW && !hitC) continue;
+        const sx = fP.x - px, sz = fP.z - pz, push = Math.hypot(sx, sz);
+        if (push < 0.03) continue;
+        const side = (sx * fz - sz * fx) / push;
+        if (Math.abs(side) > 0.3 || Zb.inDoor > C.t - 0.3) Zb.feelA = wrapPi(Math.atan2(fP.x - S.pos.x, fP.z - S.pos.z) - cmd.move);
+        else if (hitC || (hitW && hitW.navSkip)) {
+          // square on to something small the route map can't see: round it, one way, and keep to that way a while
+          if (!(Zb.avT > C.t)) Zb.avS = Math.abs(side) > 0.05 ? Math.sign(side) : (Math.random() < 0.5 ? 1 : -1);
+          Zb.avT = C.t + 1.5; Zb.feelA = Zb.avS * 0.85;
+        }
+        /* (a wall square on: no way round from here; the route and the stuck handling take it) */
+        break;
+      }
+      // going round one way: stay on that way (the far end of the thing nudging it back was a left-right dither);
+      // getting nowhere that way, try the other
+      if (Zb.avT > C.t) {
+        if (Zb.stuckT > 0.5 && !(Zb.avFlip > C.t)) { Zb.avS = -Zb.avS; Zb.avFlip = C.t + 1.2; Zb.stuckT = 0; Zb.avT = C.t + 1.5; }
+        if (Zb.feelA != null && Math.sign(Zb.feelA) !== Zb.avS) Zb.feelA = Zb.avS * 0.85;
+      }
+    }
+    if (Zb.feelA != null) cmd.move = wrapPi(cmd.move + clamp(Zb.feelA * 1.3, -1.1, 1.1));
+  } else Zb.feelA = null;
+  // ---- [wave3] a lunge: as the arm comes over it throws itself a half step in at you (the legs take the step: the
+  // stride follows how far the body went) ----
+  if (Zb.swing && Zb.swing.lunge && !Zb.swing.lunged && Zb.swing.t >= Zb.swing.hitAt * 0.4) {
+    Zb.swing.lunged = true; const V2 = Zb.swing.on || P, a = Math.atan2(V2.s.pos.x - S.pos.x, V2.s.pos.z - S.pos.z);
+    if (S.pos.distanceTo(V2.s.pos) > 0.75 && Math.abs(wrapPi(a - S.yaw)) < 0.7) { S.vel.x += Math.sin(a) * 1.6 * legK; S.vel.z += Math.cos(a) * 1.6 * legK; }
+  }
+  // ---- [wave3] a stumble: now and then a foot catches (the dead don't watch where they put them); it pitches
+  // forward, loses half a stride, catches itself and comes on (zombiePose leans it over) ----
+  if (Zb.trip > 0) { Zb.trip = Math.max(0, Zb.trip - dt); if (cmd.move != null) cmd.speed *= 1 - 0.6 * Math.sin(Math.PI * (1 - Zb.trip / 0.8)); }
+  else if (cmd.move != null && cmd.speed > 0.4 && !u.crawl && !u.heavy && !Zb.swing && !Zb.door) {
+    Zb.tripT -= dt;
+    if (Zb.tripT <= 0) { Zb.tripT = rnd(8, 26); if (pd > 2.5) { Zb.trip = 0.8; Zb.tripS = Math.random() < 0.5 ? 'Left' : 'Right'; } }
+  }
+  // ---- [wave3] a bad leg: the weight comes off it quick, so every other step is short (in time with the stride) ----
+  if (u.limp && !u.crawl && cmd.move != null) cmd.speed *= 0.82 + 0.3 * Math.cos(((S.phase || 0) + ((Zb.gSide || 1) > 0 ? 0 : 0.5)) * Math.PI * 2);
   // ---- the claw lands (only if the swinging hand really got to them) ----
   if (Zb.swing) {
     Zb.swing.t += dt;
@@ -734,7 +1050,10 @@ export function zombieThink(u, dt, P, G) {
     const moved = Math.hypot(S.pos.x - Zb.lastP.x, S.pos.z - Zb.lastP.z);
     Zb.stuckT = moved < cmd.speed * dt * 0.25 ? Zb.stuckT + dt : Math.max(0, Zb.stuckT - dt * 2);
     if (Zb.stuckT > 0.8 && Zb.state === 'wander') { Zb.wHead = (Zb.wHead ?? S.yaw) + Math.PI * rnd(0.6, 1.0); Zb.stuckT = 0; }   // walked into a wall: turn away from it
-    if (Zb.stuckT > 0.8) { cmd.move += Zb.side ?? (Zb.side = -(Zb.sideL || -1.2), Zb.sideL = Zb.side); if (Zb.stuckT > 2.4) { Zb.stuckT = 0; Zb.side = null; Zb.path = null; Zb.pathAt = -9; if (Zb.state !== 'chase') { Zb.state = 'wander'; Zb.t = rnd(2, 4); Zb.wHead = S.yaw + Math.PI + rnd(-0.6, 0.6); Zb.goal = null; } } }
+    /* [wave3] a sidestep it commits to (it used to flick back the moment it moved: a left-right twitch in the doorway) */
+    if (Zb.stuckT > 0.8 && !(Zb.sideT > 0)) { Zb.side = -(Zb.sideL || -1.1); Zb.sideL = Zb.side; Zb.sideT = rnd(0.7, 1.0); }
+    if (Zb.sideT > 0) { Zb.sideT -= dt; cmd.move += Zb.side; }
+    if (Zb.stuckT > 0.8) { if (Zb.stuckT > 2.4) { Zb.stuckT = 0; Zb.side = null; Zb.path = null; Zb.pathAt = -9; if (Zb.state !== 'chase') { Zb.state = 'wander'; Zb.t = rnd(2, 4); Zb.wHead = S.yaw + Math.PI + rnd(-0.6, 0.6); Zb.goal = null; } } }
   }
   // ---- not getting any closer (sliding along a car, round a fence): find a real way round ----
   if (Zb.state === 'chase' || Zb.state === 'investigate') {
@@ -813,6 +1132,16 @@ export function zombiePose(u, P, dt) {
     return;
   }
   if (S.act) return;
+  // [content] a screamer's shriek: arched right back, chin to the sky, arms flung out and back, jaw as wide as it goes,
+  // the head shaking with it (a client runs the clock itself: the host only says when)
+  if (Zb.scream) {
+    if (u.puppet) { Zb.scream.t += dt; if (Zb.scream.t > 2.6) { Zb.scream = null; return; } }
+    const t = Zb.scream.t, w = clamp(t / 0.35, 0, 1) * clamp((2.6 - t) / 0.4, 0, 1), e = w * w * (3 - 2 * w), sh = t > 0.35 ? Math.sin(t * 38) * 0.05 : 0;
+    addTurn(B.Spine1, lft, -0.16 * e); if (B.Spine2) addTurn(B.Spine2, lft, -0.14 * e); addTurn(B.Neck, lft, -0.4 * e); addTurn(B.Head, lft, -0.3 * e); addTurn(B.Head, UPV, sh * e); addTurn(B.Head, tv2, sh * 0.6 * e);
+    for (const side of ['Left', 'Right']) { if (!B[side + 'Arm']) continue; const sg = side === 'Left' ? 1 : -1; fwd.set(lft.x * sg * 0.9 - tv2.x * 0.35, -0.25, lft.z * sg * 0.9 - tv2.z * 0.35).normalize(); aimBone(B[side + 'Arm'], B[side + 'ForeArm'], fwd, 0.85 * e, true); fwd.y += 0.2; aimBone(B[side + 'ForeArm'], B[side + 'Hand'], fwd, 0.6 * e, true); S.curlFingers(sg, 0.7, e); }
+    S.setMorph(['jawOpen', 'mouthOpen'], 0.3 + 0.7 * e);
+    return;
+  }
   // its own stoop, and a flinch forward when hit from behind
   Zb.flinchF = damp(Zb.flinchF || 0, 0, 5, dt);
   addTurn(B.Spine1, lft, (Zb.lean || 0) * 0.8 + Zb.flinchF);
@@ -846,7 +1175,23 @@ export function zombiePose(u, P, dt) {
     Zb.sway += dt * 0.7;
     return;
   } else Zb.holdT = 0;
-  if (u.limp && B.Hips) { Zb.limpP = (Zb.limpP || 0) + dt * S.speed * 3.2; addTurn(B.Hips, tv2, Math.sin(Zb.limpP) * 0.12 * Math.min(1, S.speed)); }
+  // [wave3] a bad leg, in time with the stride (it used to roll on a clock of its own: the feet slid). Three ways:
+  // 0 hitching (the hip drops onto the good side), 1 a stiff leg swung out round the side, 2 dragged, the body
+  // hanging off the good side with a hand pressed to the bad thigh. The thighs undo the hip roll: feet stay planted.
+  if (u.limp && !u.crawl && B.Hips) {
+    const lw = Math.min(1, S.speed / Math.max(0.3, S.vw || 1)), gs = Zb.gSide || 1, bad = gs > 0 ? 'Left' : 'Right';
+    const ph = ((S.phase || 0) + (gs > 0 ? 0 : 0.5)) * Math.PI * 2, c = Math.cos(ph), v = Zb.limpV || 0;
+    const roll = (v === 0 ? 0.13 : 0.08) * c * gs * lw;
+    addTurn(B.Hips, tv2, roll); if (B.LeftUpLeg && B.RightUpLeg) { addTurn(B.LeftUpLeg, tv2, -roll); addTurn(B.RightUpLeg, tv2, -roll); }
+    addTurn(B.Spine1, tv2, -roll * (v === 2 ? 1.6 : 0.9));
+    if (v === 0) addTurn(B.Spine1, lft, Math.max(0, c) * 0.1 * lw);   // ducks onto the good leg
+    else if (v === 1 && B[bad + 'UpLeg']) addTurn(B[bad + 'UpLeg'], tv2, -gs * Math.max(0, -c) * 0.16 * lw);   // swung out round the side
+    else if (v === 2 && B[bad + 'Arm'] && !(Zb.reachW > 0.3)) {
+      fwd.set(tv2.x * 0.25 + lft.x * (gs > 0 ? 0.12 : -0.12), -1, tv2.z * 0.25 + lft.z * (gs > 0 ? 0.12 : -0.12)).normalize();
+      aimBone(B[bad + 'Arm'], B[bad + 'ForeArm'], fwd, 0.6, true); fwd.set(tv2.x * 0.6 - lft.x * 0.0, -1, tv2.z * 0.6).normalize(); aimBone(B[bad + 'ForeArm'], B[bad + 'Hand'], fwd, 0.5, true);
+      addTurn(B.Spine1, lft, 0.12 * lw);
+    }
+  }
   Zb.reachW = damp(Zb.reachW || 0, (Zb.reach || 0) * (S.up ? 0 : 1), 4, dt);
   if (Zb.reachW > 0.02 && P) {
     for (const side of ['Left', 'Right']) {
@@ -862,6 +1207,19 @@ export function zombiePose(u, P, dt) {
   if (Zb.swing && S.up === 'Zombie_Scratch' && Zb.swing.hitAt > 0) {
     const x = Zb.swing.t / Zb.swing.hitAt, lw = x < 0.55 ? -0.35 * Math.sin(x / 0.55 * Math.PI / 2) : x < 1.35 ? Math.sin(clamp((x - 0.55) / 0.8, 0, 1) * Math.PI) - 0.35 * (1 - clamp((x - 0.55) / 0.3, 0, 1)) : 0;
     addTurn(B.Spine1, lft, 0.16 * lw); if (B.Spine2) addTurn(B.Spine2, lft, 0.1 * lw); addTurn(B.Spine1, UPV, (Zb.gSide || 1) * 0.12 * lw);   // [push]
+    if (Zb.swing.lunge && lw > 0) { addTurn(B.Spine1, lft, 0.16 * lw); addTurn(B.Neck, lft, -0.12 * lw); S.setMorph(['jawOpen', 'mouthOpen'], 0.5 + 0.5 * lw); }   // [wave3] a lunge: bent right over into it, chin up, jaw wide
+  }
+  // [wave3] the stumble: pitched forward over the foot that caught, arms coming out to save itself, then upright
+  if (Zb.trip > 0) {
+    const e = Math.sin(Math.PI * (1 - Zb.trip / 0.8)), sd = Zb.tripS || 'Left';
+    addTurn(B.Spine1, lft, 0.32 * e); if (B.Spine2) addTurn(B.Spine2, lft, 0.12 * e); addTurn(B.Neck, lft, -0.2 * e);
+    addTurn(B.Spine1, tv2, (sd === 'Left' ? 1 : -1) * 0.1 * e);
+    if (B[sd + 'UpLeg'] && B[sd + 'Leg']) { addTurn(B[sd + 'UpLeg'], lft, 0.22 * e); addTurn(B[sd + 'Leg'], lft, -0.4 * e); }
+    if (!(Zb.reachW > 0.3)) for (const side of ['Left', 'Right']) {
+      if (!B[side + 'Arm']) continue;
+      fwd.set(tv2.x * 0.8 + lft.x * (side === 'Left' ? 0.45 : -0.45), -0.35, tv2.z * 0.8 + lft.z * (side === 'Left' ? 0.45 : -0.45)).normalize();
+      aimBone(B[side + 'Arm'], B[side + 'ForeArm'], fwd, 0.55 * e, true);
+    }
   }
   // [push] hit reactions on top of the clip: the shoulders twist away from the side it was hit on, the chest is
   // punched back, and a leg shot buckles that knee for a moment
@@ -928,9 +1286,9 @@ export function zombiePose(u, P, dt) {
 // (called by combat.damage through emit('hurt'))
 export function zombieHurt(u, dmg, by, info) {
   const Zb = u.z, S = u.s;
-  if (by && (by.isPlayer || by.npc) && (Zb.state !== 'chase' || Zb.tgt !== by && by.npc && !(Zb.tgt === C.player))) { if (S.act === 'Fixing_Kneeling') S.stopAct(0.2); Zb.state = 'chase'; Zb.tgt = by; Zb.seen = C.t; Zb.lastSeen.copy(by.s.pos); Zb.path = null; }
+  if (by && !by.zIgnore && (by.isPlayer || by.npc) && (Zb.state !== 'chase' || Zb.tgt !== by && by.npc && !(Zb.tgt === C.player))) { if (S.act === 'Fixing_Kneeling') S.stopAct(0.2); Zb.state = 'chase'; Zb.tgt = by; Zb.seen = C.t; Zb.lastSeen.copy(by.s.pos); Zb.path = null; }
   if (info.fire) return;   // [fix100] burning hurts (combat.js) but it doesn't flinch at every lick of flame: it keeps coming
-  const knock = (info.knock || 0) * (u.big ? 0.35 / u.bigK : 1) / (u.bossT ? u.sizeK * u.sizeK : 1);   // the big ones barely stagger ([boss] the special ones less still)
+  const knock = (info.knock || 0) * (u.big ? 0.35 / u.bigK : 1) / (u.bossT ? u.sizeK * u.sizeK : 1) * (u.specT === 'riot' && !info.blast ? 0.45 : u.specT === 'bloater' ? 0.6 : 1);   // [content] the gear / the bulk takes some of it   // the big ones barely stagger ([boss] the special ones less still)
   const dir = info.dir || V(Math.sin(S.yaw + Math.PI), 0, Math.cos(S.yaw + Math.PI));
   Zb.doorHit = null;
   if (info.part === 'head' && dmg > 0 && !u.giant) { Zb.headJ = Math.min(1, 0.6 + dmg / 80); Zb.headJS = Math.random() < 0.5 ? 1 : -1; }   // [zReal] the head snaps back

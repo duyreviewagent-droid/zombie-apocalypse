@@ -150,7 +150,10 @@ function lanes() {
   const tr = mobRect(document.getElementById('tut')), tutIn = !!(tr && tr.top < y + 60 && tr.left < W / 2 + 100 && tr.right > W / 2 - 100);
   const zc = () => { if (!badge) return; const r0 = mobRect(badge); if (!r0) return; const [L, R] = mobGap(y, y + r0.height, W); mobPlace(badge, y, L, R, W); badge.classList.toggle('mobMini', R - L < 300 || H < 400); const r = badge.getBoundingClientRect(); y = r.bottom + 5; };
   if (tutIn) { zc(); if (tr.bottom + 24 < H * 0.72) y = Math.max(y, tr.bottom + 4); }
-  if (cap) { const [L, R] = mobGap(y, y + 70, W); mobPlace(cap, y, L, R, Math.min(W * 0.62, 640)); mobSet(cap, 'min-width', '0px'); }
+  /* [wave3] while touch.js's free-spot placer has moved the caption (its lane spot was covered), leave it there: the two
+     used to take turns writing it and the caption jumped top <-> bottom a few times each time it appeared */
+  let capOwned = false; try { const d = window.ZA_CAPDBG && window.ZA_CAPDBG(); capOwned = !!(d && d.capMine && cap && (capOn || +getComputedStyle(cap).opacity > 0.05));   /* (and while it fades out) */ } catch { }
+  if (cap && !capOwned) { const [L, R] = mobGap(y, y + 70, W); mobPlace(cap, y, L, R, Math.min(W * 0.62, 640)); mobSet(cap, 'min-width', '0px'); }
   if (capOn) { const r = cap.getBoundingClientRect(); if (r.height > 2) y = r.bottom + 4; }
   if (!tutIn) zc();
   // boss bar
@@ -202,7 +205,7 @@ export function update(dt) {
       const sp = toScreen(n.x, n.y + n.t * 0.9, n.z); if (!sp || !n.los || hitsHud(sp[0], sp[1], 14)) continue;   // [fix100]
       const a = n.t < 0.15 ? n.t / 0.15 : 1 - Math.max(0, n.t - 0.7) / 0.5, sz = (n.head || n.kill ? 24 : 18) * (1 + Math.max(0, 0.25 - n.t) * 1.6) * (on('bigText') ? 1.25 : 1);   // [fix100] x1.25
       g.globalAlpha = Math.max(0, a); g.font = `700 ${sz}px Oswald, sans-serif`;
-      const txt = n.v + (n.head ? '!' : '');
+      const txt = n.v + (n.head ? '!' : '') + (n.tag ??= (n.who && n.who.zTag ? n.who.zTag(n) : ''));   /* [content] ARMOR / a special's name (zombies.js) */
       g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 4; g.strokeText(txt, sp[0], sp[1]); g.fillStyle = n.col; g.fillText(txt, sp[0], sp[1]);
     }
     g.globalAlpha = 1;

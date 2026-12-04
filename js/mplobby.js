@@ -11,6 +11,7 @@
 // Positions go out as 'state' messages ({ lb: [...] }, ~12 Hz) on the room's normal channel (net.js / p2p.js).
 import * as THREE from 'three';
 import { Soldier, clamp, lerp, damp, wrapPi, dampAngle } from './soldier.js';
+import * as MODES from './mpmodes.js';   // [content] the online game modes (it runs itself once started here)
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -22,7 +23,8 @@ const L = { on: false, mapId: '', T: null, cam: null, me: null, pl: new Map(), k
 const THEMES = new Map();     // map id -> built theme (kept: switching back is instant)
 const chars = () => (X.characters ? X.characters() : []);
 
-export function init(ctx) { X = ctx.X; NET = ctx.NET; CHAT = ctx.CHAT; VOICE = ctx.VOICE; NET.on('state', m => { if (L.on && m.d && m.d.lb) remoteIn(m.from, m.d.lb); }); }
+export function init(ctx) { X = ctx.X; NET = ctx.NET; CHAT = ctx.CHAT; VOICE = ctx.VOICE; NET.on('state', m => { if (L.on && m.d && m.d.lb) remoteIn(m.from, m.d.lb); if (L.on && m.d && m.d.lbb) ballIn(m.d.lbb); });   /* [content] + the hoop's balls */
+  try { MODES.init({ X, CHAT }); } catch (e) { console.error(e); } }
 export const active = () => L.on;
 
 // ---------------------------------------------------------------- in / out
@@ -39,6 +41,7 @@ export function exit() {
   L.on = false;
   removeEventListener('keydown', onKey, true); removeEventListener('keyup', onKeyUp, true); removeEventListener('blur', onBlur);
   L.keys.clear(); L.stick = L.look = L.drag = null;
+  clearBalls(); BB.charging = false;   /* [content] */
   for (const P of L.pl.values()) dropPuppet(P);
   L.pl.clear();
   if (L.me) { L.me.s.pivot.removeFromParent(); L.me.sh.removeFromParent(); L.me = null; }
@@ -58,6 +61,7 @@ export function frame(dt) {
     stepMe(dt);
     for (const P of L.pl.values()) stepPuppet(P, dt);
     if (L.T.tick) L.T.tick(dt, L.t);
+    hoopTick(dt);   /* [content] */
     camera(dt);
     tags();
     ear();
@@ -77,6 +81,7 @@ function setTheme(id, first) {
   if (!MAPS.includes(id)) id = 'maple';
   let T = THEMES.get(id);
   if (!T) { T = BUILD[id](); THEMES.set(id, T); }
+  clearBalls(); BB.charging = false;   /* [content] the hoop's balls stay in the last place */
   L.mapId = id; L.T = T;
   if (!L.cam) L.cam = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.08, 400);
   // everybody into the new place, at the spawn spots
@@ -175,32 +180,35 @@ export function emote(k) {   // 1 wave · 2 dance (toggle) · 3 cheer
   L.emote = k; L.emT = 0;
 }
 function stepMe(dt) {
-  const M = L.me, s = M.s, d = inputDir();
+  const M = L.me, s = M.s, d = BB.charging ? null : inputDir();   /* [content] lining up a shot: you stand still */
   if (d && L.emote === 2) { L.emote = 0; if (s.act === DANCE) s.stopAct(0.3); }
   const walk = L.keys.has('ShiftLeft') || L.keys.has('ShiftRight');
   const vr = s.vr || 4, vw = s.vw || 1.5, sp = d ? (walk ? vw : lerp(vw, vr * 0.82, d.m)) : 0;
-  const cmd = { move: d ? d.a : null, speed: sp, accel: 1, aimYaw: d ? d.a : s.yaw, aimPitch: 0, combat: 0, jump: L.jumpReq && L.emote !== 2 };
+  const cmd = { move: d ? d.a : null, speed: sp, accel: 1, aimYaw: d ? d.a : BB.charging && L.T.hoop ? Math.atan2(L.T.hoop.x - s.pos.x, L.T.hoop.z - s.pos.z) : s.yaw, aimPitch: 0, combat: 0, jump: L.jumpReq && L.emote !== 2 && !BB.charging };
   L.jumpReq = false;
   s.update(dt, cmd);
   collide(s.pos);
-  emoteArms(s, L.emote, L.emT); if (L.emote === 1 || L.emote === 3) { L.emT += dt; if (L.emT > 2.1) L.emote = 0; }
+  emoteArms(s, L.emote, L.emT); if (L.emote === 1 || L.emote === 3 || L.emote === 4) { if (!(L.emote === 4 && BB.charging)) L.emT += dt; if (L.emT > emDur(L.emote)) L.emote = 0; }   /* [content] 4: a shot */
   M.sh.position.set(s.pos.x, 0.02, s.pos.z);
 }
 // the wave / the cheer: the real arm, reached up and waved (the soldier's own IK, as act/more.js does it)
 const eA = V(), eF = V(), eS = V(), eP = V(), fw = V(), lf = V();
+const emDur = em => em === 4 ? 0.9 : 2.1;   /* [content] */
 function emoteArms(s, em, t) {
-  if (em !== 1 && em !== 3) return;
-  const w = clamp(t / 0.25, 0, 1) * clamp((2.1 - t) / 0.4, 0, 1); if (w < 0.01) return;
+  if (em !== 1 && em !== 3 && em !== 4) return;
+  const w = clamp(t / 0.25, 0, 1) * clamp((emDur(em) - t) / 0.4, 0, 1); if (w < 0.01) return;
   s.pivot.updateMatrixWorld(true);
   fw.set(Math.sin(s.yaw), 0, Math.cos(s.yaw)); lf.set(Math.cos(s.yaw), 0, -Math.sin(s.yaw));
   const arms = em === 1 ? [1] : [1, -1];
+  const rel = em === 4 ? clamp((t - 0.3) / 0.25, 0, 1) : 0;   /* [content] the shot: ball held over the head, then the flick up and forward */
   for (const sd of arms) {
     const sh = s.B[sd > 0 ? 'RightArm' : 'LeftArm']; if (!sh || !s.reach) continue;
     sh.getWorldPosition(eA);
     if (em === 1) eP.copy(eA).addScaledVector(UP, 0.44).addScaledVector(lf, -0.2 + Math.sin(t * 11) * 0.09).addScaledVector(fw, 0.1);
+    else if (em === 4) eP.copy(eA).addScaledVector(UP, 0.36 + rel * 0.16).addScaledVector(lf, -sd * 0.11).addScaledVector(fw, 0.16 + rel * 0.26);
     else eP.copy(eA).addScaledVector(UP, 0.48 + Math.abs(Math.sin(t * 7)) * 0.1).addScaledVector(lf, -sd * 0.14).addScaledVector(fw, 0.06);
     eF.subVectors(eP, eA); eF.y *= 0.4; eF.normalize(); eS.crossVectors(eF, UP).normalize().multiplyScalar(sd);
-    s.reach(sd, { p: eP, f: eF, s: eS, curl: em === 1 ? 0.05 : 1, blend: true }, w);
+    s.reach(sd, { p: eP, f: eF, s: eS, curl: em === 1 ? 0.05 : em === 4 ? 0.35 : 1, blend: true }, w);
   }
 }
 
@@ -208,7 +216,8 @@ function emoteArms(s, em, t) {
 const now = () => performance.now();
 function remoteIn(from, a) {
   const P = L.pl.get(from); if (!P) return;
-  const [map, x, z, yaw, vx, vz, j, em] = a;
+  const [map, x, z, yaw, vx, vz, j, em, bm, bs] = a;
+  P.bb = bs ? [bm | 0, bs | 0] : null;   /* [content] their hoops score */
   if (MAPS[map] !== L.mapId) return;   // (still in the last place: wait for them)
   P.st = { x, z, yaw, vx, vz, j, em, t: now() };
 }
@@ -223,19 +232,20 @@ function stepPuppet(P, dt) {
   const sp = Math.hypot(st.vx, st.vz);
   if (st.em === 2) { if (s.act !== DANCE && ensureAct(s, DANCE)) s.play(DANCE, { loop: true, fade: 0.4 }); }
   else if (s.act === DANCE) s.stopAct(0.3);
-  if ((st.em === 1 || st.em === 3) && P.em !== st.em) P.emT = 0;
-  P.em = st.em;
+  const em = st.em === 5 ? 4 : st.em;   /* [content] 4: a shot, 5: lining one up (arms held up) */
+  if ((em === 1 || em === 3 || em === 4) && P.em !== em) P.emT = 0;
+  P.em = em; if (st.em === 5) P.emT = 0.3;
   s.vel.set(st.vx, 0, st.vz); s.pos.x = nx - st.vx * dt; s.pos.z = nz - st.vz * dt;
   s.update(dt, { move: sp > 0.12 ? Math.atan2(st.vx, st.vz) : null, speed: sp, accel: 60, aimYaw: yaw, aimPitch: 0, combat: 0, jump: !!st.j && s.jump.st === 'ground' });
   s.pos.x = nx; s.pos.z = nz; s.yaw = yaw; s.pivot.rotation.y = yaw;
-  if (P.em === 1 || P.em === 3) { P.emT += dt; emoteArms(s, P.em, P.emT); }
+  if (P.em === 1 || P.em === 3 || P.em === 4) { P.emT += dt; emoteArms(s, P.em, P.emT); }
   P.sh.position.set(s.pos.x, 0.02, s.pos.z);
 }
 function sendMe() {
   if (!NET.connected()) return;
   const t = now(); if (t - L.sendT < 80) return; L.sendT = t;
   const s = L.me.s, r2 = x => Math.round(x * 100) / 100;
-  NET.send({ t: 'state', d: { ts: Math.round(t), lb: [MAPS.indexOf(L.mapId), r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.vel.x), r2(s.vel.z), s.jump.st === 'prep' || s.jump.st === 'air' ? 1 : 0, L.emote] } });
+  NET.send({ t: 'state', d: { ts: Math.round(t), lb: [MAPS.indexOf(L.mapId), r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.vel.x), r2(s.vel.z), s.jump.st === 'prep' || s.jump.st === 'air' ? 1 : 0, BB.charging ? 5 : L.emote, BB.made, BB.shots] } });   /* [content] + the hoops score */
 }
 
 // ---------------------------------------------------------------- the camera (orbit behind you; drag to look)
@@ -278,8 +288,8 @@ function tags() {
     e.style.display = '';
     const sc = clamp(7 / dd, 0.55, 1.1);
     e.style.transform = `translate(${((hV.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-hV.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
-    const k = `${P.name}|${P.host}|${P.ready}|${P.charName}`;
-    if (P.tagK !== k) { P.tagK = k; e.querySelector('span').textContent = P.name || 'Survivor'; e.querySelector('small').textContent = (P.host ? 'HOST · ' : '') + (P.charName ? P.charName.split(' ')[0] : 'choosing…') + (P.ready ? ' · ✓ READY' : ''); e.classList.toggle('rdy', !!P.ready); }
+    const k = `${P.name}|${P.host}|${P.ready}|${P.charName}|${P.bb ? P.bb.join('/') : ''}`;   /* [content] + hoops */
+    if (P.tagK !== k) { P.tagK = k; e.querySelector('span').textContent = P.name || 'Survivor'; e.querySelector('small').textContent = (P.host ? 'HOST · ' : '') + (P.charName ? P.charName.split(' ')[0] : 'choosing…') + (P.ready ? ' · ✓ READY' : '') + (P.bb ? ` · 🏀 ${P.bb[0]}/${P.bb[1]}` : ''); e.classList.toggle('rdy', !!P.ready); }
     e.classList.toggle('talk', !!(VOICE.speaking && VOICE.speaking(P.id)));
   }
 }
@@ -299,8 +309,9 @@ function onKey(e) {
   if (e.code === 'KeyE' || e.code === 'Digit1') emote(1);
   if (e.code === 'KeyF' || e.code === 'Digit2') emote(2);
   if (e.code === 'KeyC' || e.code === 'Digit3') emote(3);
+  if (e.code === 'KeyG') shootStart();   /* [content] the hoop */
 }
-function onKeyUp(e) { L.keys.delete(e.code); }
+function onKeyUp(e) { L.keys.delete(e.code); if (e.code === 'KeyG') shootEnd(); }
 function onBlur() { L.keys.clear(); L.stick = null; }
 
 // ---------------------------------------------------------------- HUD (+ the touch stick and look drag)
@@ -309,12 +320,16 @@ function hud(on) {
   css();
   document.body.classList.add('mplobby');
   const touch = !!X.touch, h = L.hud = document.createElement('div'); h.id = 'lbHud'; if (touch) h.classList.add('touch');
-  h.innerHTML = `<div class="lbTop"><div class="lbWhere"><small>LOBBY</small><b class="lbT"></b><span class="lbS"></span><em class="lbRoom"></em></div>
+  h.innerHTML = `<div class="lbTop"><div class="lbWhere"><small>LOBBY</small><b class="lbT"></b><span class="lbS"></span><em class="lbRoom"></em><i class="lbMode"></i></div>
     <button class="lbBtn lbRoomBtn" data-l="room">ROOM MENU${touch ? '' : ' <i>Tab</i>'}</button></div>
     <div class="lbMid"><button class="lbBtn lbReady" data-l="ready"></button><button class="lbBtn lbStart go" data-l="start">START</button><div class="lbMsg"></div></div>
-    <div class="lbEm"><button class="lbBtn" data-l="wave">👋 WAVE${touch ? '' : ' <i>E</i>'}</button><button class="lbBtn" data-l="dance">💃 DANCE${touch ? '' : ' <i>F</i>'}</button><button class="lbBtn" data-l="cheer">🙌 CHEER${touch ? '' : ' <i>C</i>'}</button>${touch ? '<button class="lbBtn" data-l="chat">💬 CHAT</button><button class="lbBtn lbJump" data-l="jump">JUMP</button>' : ''}</div>
-    ${touch ? '<div class="lbStick"><i></i></div>' : '<div class="lbHint">WASD move · Space jump · Shift walk · drag to look · Enter chat · hold B to talk</div>'}`;
+    <div class="lbEm">${touch ? '<button class="lbBtn lbShoot" data-l="shoot">🏀 SHOOT</button>' : ''}<button class="lbBtn" data-l="wave">👋 WAVE${touch ? '' : ' <i>E</i>'}</button><button class="lbBtn" data-l="dance">💃 DANCE${touch ? '' : ' <i>F</i>'}</button><button class="lbBtn" data-l="cheer">🙌 CHEER${touch ? '' : ' <i>C</i>'}</button>${touch ? '<button class="lbBtn" data-l="chat">💬 CHAT</button><button class="lbBtn lbJump" data-l="jump">JUMP</button>' : ''}</div>
+    ${touch ? '<div class="lbStick"><i></i></div>' : '<div class="lbHint">WASD move · Space jump · Shift walk · drag to look · Enter chat · hold B to talk</div>'}
+    <div class="lbMeter"><span></span><div class="lbMbar"><i></i><b></b></div><small></small>${touch ? '' : '<button class="lbBtn lbShoot" data-l="shoot">🏀 SHOOT <i>hold G</i></button>'}</div><div class="lbPop"></div>`;   /* [content] the hoop: the shot meter, the "SWISH!" */
   document.body.appendChild(h);
+  { const sb = h.querySelector('.lbShoot'), up2 = e => { e.preventDefault(); e.stopPropagation(); shootEnd(); };   /* [content] hold SHOOT, let go in the green */
+    sb.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); try { sb.setPointerCapture(e.pointerId); } catch { } shootStart(); });
+    sb.addEventListener('pointerup', up2); sb.addEventListener('pointercancel', up2); sb.addEventListener('lostpointercapture', () => shootEnd()); }
   L.tags = document.createElement('div'); L.tags.id = 'lbTags'; document.body.appendChild(L.tags);
   h.addEventListener('click', e => {
     const b = e.target.closest('[data-l]'); if (!b) return; e.stopPropagation();
@@ -356,9 +371,23 @@ function hudTick(dt) {
   h.classList.toggle('panel', NET.lobbyOpen());
   const list = NET.players(), n = list.length, rdy = list.filter(p => p.ready && p.char).length, host = NET.isHost(), mine = NET.myCharName(), meR = NET.amReady();
   h.querySelector('.lbRoom').textContent = `Room ${NET.roomCode()} · ${n} here · ${rdy}/${n} ready`;
+  { const mi = MODES.info(MODES.modeNow()), me = h.querySelector('.lbMode'), t = `MODE: ${mi.name} — ${mi.line}`; if (me.textContent !== t) me.textContent = t; }   /* [content] the host's game mode */
   const rb = h.querySelector('.lbReady'); rb.textContent = !mine ? 'PICK YOUR CHARACTER' : meR ? '✓ READY' : 'READY?'; rb.classList.toggle('on', !!meR);
   const all = NET.allReady(), sb = h.querySelector('.lbStart'); sb.style.display = host && all ? '' : 'none';
   h.querySelector('.lbMsg').textContent = host ? (all ? 'Everyone is ready!' : 'Start when everyone is ready') : all ? 'Waiting for the host to start…' : 'Tick Ready when you\'ve picked who you are';
+  if (h.classList.contains('touch')) fitMid(h);
+}
+/* [wave3] touch: the Ready / Start line sits in the real gap between the room card and ROOM MENU (the card is wider on
+   some maps, e.g. THE DESERT TOWN, and a small landscape phone has little room: a centred box ran into the card or, under
+   640 px wide, dropped onto the emote buttons). A gap too narrow for it (a phone held upright) leaves the CSS placement:
+   just under the voice button */
+function fitMid(h) {
+  const m = h.querySelector('.lbMid'), c = h.querySelector('.lbWhere'), r = h.querySelector('.lbRoomBtn'); if (!m || !c || !r) return;
+  const a = c.getBoundingClientRect(), b = r.getBoundingClientRect(), gap = Math.floor(b.left - a.right - 16);
+  const k = gap >= 170 ? `${Math.round(a.right + 8)}|${gap}` : '';
+  if (m.dataset.fit === k) return; m.dataset.fit = k;
+  if (k) { m.style.left = Math.round(a.right + 8) + 'px'; m.style.width = gap + 'px'; m.style.maxWidth = 'none'; m.style.transform = 'none'; m.style.top = 'max(10px, env(safe-area-inset-top))'; }
+  else { m.style.left = m.style.width = m.style.maxWidth = m.style.transform = m.style.top = ''; }
 }
 function css() {
   if (document.getElementById('lbCss')) return;
@@ -389,6 +418,12 @@ function css() {
   #lbHud.touch .lbEm { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 46vw; }
   #lbHud.touch .lbJump { min-width: 84px; min-height: 64px; font-size: 16px; }
   #lbHud.touch .lbMid { bottom: auto; top: max(84px, calc(env(safe-area-inset-top) + 70px)); }
+  /* [wave3] touch: the Ready / Start buttons and their line go up in the top bar, between the room card and ROOM MENU, so
+     the line never sits on the voice button (top right, ~105-150 px down) or the chat line (left, under it); a narrow
+     screen puts them just below the voice button instead */
+  #lbHud.touch .lbMid { top: max(10px, env(safe-area-inset-top)); max-width: min(46vw, calc(100vw - 440px)); gap: 4px 8px; }
+  #lbHud.touch .lbMsg { width: auto; flex-basis: 100%; font-size: 11px; line-height: 1.3; padding: 2px 10px; background: rgba(12,12,11,.55); border-radius: 2px; white-space: normal; text-wrap: balance; }   /* [wave3] (wraps instead of cutting the words off) */
+  @media (max-width: 640px) { #lbHud.touch .lbMid { top: max(160px, calc(env(safe-area-inset-top) + 150px)); max-width: 80vw; } }
   @media (max-height: 520px) { #lbHud .lbWhere b { font-size: 20px; } #lbHud .lbBtn { padding: 6px 10px; font-size: 12px; min-height: 34px; } }
   #lbTags { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
   #lbTags .lbtag { position: absolute; left: 0; top: 0; text-align: center; transform-origin: 50% 100%; width: max-content; max-width: 220px; will-change: transform; }
@@ -397,6 +432,24 @@ function css() {
   #lbTags .lbtag.talk b svg { display: inline-block; }
   #lbTags .lbtag small { display: block; font: 11px 'Oswald', sans-serif; letter-spacing: .14em; color: #c9c2b2; text-shadow: 0 0 3px #000; }
   #lbTags .lbtag.rdy small { color: #9fe08a; }
+  #lbHud .lbWhere i.lbMode { display: block; font: 400 11px/1.35 'Oswald', sans-serif; font-style: normal; color: #f0c860; letter-spacing: .08em; margin-top: 2px; max-width: 36em; }   /* [content] */
+  #lbHud .lbShoot { display: none; border-color: rgba(232,140,60,.8); color: #ffc890; }
+  #lbHud .lbShoot.show { display: inline-block; }
+  #lbHud .lbShoot.on { background: rgba(232,120,40,.45); }
+  #lbHud.touch .lbShoot { min-width: 96px; min-height: 64px; font-size: 16px; }
+  #lbHud .lbMeter { position: absolute; left: 50%; transform: translateX(-50%); bottom: 122px; width: 250px; display: none; text-align: center; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  #lbHud.touch .lbMeter { bottom: max(22px, env(safe-area-inset-bottom)); width: min(220px, 27vw); left: 38%; }   /* (clear of the stick and the emote buttons) */
+  #lbHud .lbMeter.show { display: block; }
+  #lbHud.hoop .lbHint { visibility: hidden; }
+  #lbHud .lbMeter .lbShoot { margin-top: 6px; }
+  #lbHud .lbMeter span { display: block; font: 400 20px 'Bebas Neue', sans-serif; letter-spacing: .14em; color: #ffc890; }
+  #lbHud .lbMeter small { display: block; font: 10.5px 'Oswald', sans-serif; letter-spacing: .14em; color: #c9c2b2; margin-top: 3px; }
+  #lbHud .lbMbar { position: relative; height: 12px; background: rgba(12,12,11,.7); border: 1px solid rgba(255,255,255,.3); border-radius: 6px; overflow: hidden; }
+  #lbHud .lbMbar i { position: absolute; top: 0; bottom: 0; left: 62%; width: 16%; background: rgba(120,220,100,.55); }
+  #lbHud .lbMbar b { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: linear-gradient(90deg, #e86a20, #ffc060); opacity: .85; }
+  #lbHud .lbPop { position: absolute; left: 0; top: 0; font: 400 34px 'Bebas Neue', sans-serif; letter-spacing: .12em; color: #ffd070; text-shadow: 0 0 10px rgba(255,160,40,.6), 0 2px 3px #000; pointer-events: none; opacity: 0; white-space: nowrap; }
+  #lbHud .lbPop.go { animation: lbPop 1.3s ease-out forwards; }
+  @keyframes lbPop { 0% { opacity: 0; margin-top: 10px; } 15% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -30px; } }
   body.mplobby #netPill { display: none !important; }
   `;
   document.head.appendChild(st);
@@ -465,6 +518,7 @@ const BUILD = {
     // the neighbours beyond the fence: houses, trees
     for (const [x, z, c] of [[-16, 2, 0xc9c0ae], [16, -1, 0xb7c3c9], [-6, 18, 0xd1c3a4], [9, 18, 0xbfb3a0]]) { box(8, 5, 7, x, 0, z, c); box(8.6, 0.4, 7.6, x, 5, z, 0x5b4038); }
     for (const [x, z] of [[-13, 11], [13, 9], [2, 14], [-14, -6], [14, -8]]) tree(x, z, 6, 0x456f32);
+    T.hoop = hoop(K, { x: 7.6, z: 0.4, nx: -1, nz: 0, h: 3.05 });   /* [content] a hoop on the driveway side of the yard */
     return T;
   },
   // ---- the desert town: a walled courtyard (adobe walls, a fountain, palms, an awning)
@@ -494,6 +548,7 @@ const BUILD = {
     for (const [x, z, w, h, d] of [[-14, -14, 8, 7, 7], [12, -15, 9, 9, 6], [-16, 10, 7, 6, 9], [15, 12, 8, 7, 8], [0, -18, 6, 10, 6]]) box(w, h, d, x, 0, z, 0xc79d6e);
     cyl(1.1, 1.3, 14, -9, 0, -18, 0xd8b488, { seg: 8 }); cyl(1.5, 1.1, 1.5, -9, 14, -18, 0xd8b488, { seg: 8 });
     T.tick = (dt, t) => { };
+    T.hoop = hoop(K, { x: 6.6, z: 0, nx: -1, nz: 0, h: 3.05 });   /* [content] */
     return T;
   },
   // ---- the prison: the exercise yard, a chain-link fence with razor wire, the cell block and a guard tower outside
@@ -520,7 +575,7 @@ const BUILD = {
     cyl(0.35, 0.35, 8, 15, 0, 11, 0x6f6c66, { seg: 6 }); box(3.4, 0.3, 3.4, 15, 8, 11, 0x5a5751); box(3.4, 1.1, 0.1, 15, 8.3, 9.35, 0x6f6c66); box(3.6, 1.6, 3.6, 15, 9.4, 11, 0x4a4844, { op: 0.9 }); box(4, 0.25, 4, 15, 11, 11, 0x3a3834);
     for (const [x, z] of [[-13, 10], [13, -10]]) { cyl(0.12, 0.15, 9, x, 0, z, 0x77797b, { seg: 6 }); box(1.4, 0.5, 0.4, x, 9, z, 0xf4f0d8, { em: 0x8a8670 }); }
     // inside: a basketball hoop, the weights, steel tables, a bleacher
-    cyl(0.1, 0.1, 3.2, 9.8, 0, -2.5, 0x3a3d40, { seg: 6, solid: true }); box(0.1, 1.1, 1.7, 9.4, 2.7, -2.5, 0xe8e8e8); const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.02, 4, 14), mat(0xd04a1a)); hoop.rotation.x = Math.PI / 2; hoop.position.set(9.05, 3.05, -2.5); scene.add(hoop);
+    T.hoop = hoop(K, { x: 9.05, z: -2.5, nx: -1, nz: 0, h: 3.05, paint: false });   /* [content] the yard's hoop: a real one you can shoot at (was a plain post) */
     box(1.6, 0.45, 0.45, -7.5, 0, -5.8, 0x3a3d40, { solid: true }); cyl(0.03, 0.03, 1.9, -7.5, 1.0, -5.8, 0x999999, { rz: Math.PI / 2 }); for (const sx of [-0.85, 0.85]) cyl(0.22, 0.22, 0.08, -7.5 + sx, 0.78, -5.8, 0x222222, { rz: Math.PI / 2, seg: 12 });
     for (const [x, z] of [[-7, 2.5], [-7, 5.8]]) { box(2, 0.75, 0.9, x, 0, z, 0x8a949c, { solid: true }); box(2, 0.42, 0.25, x, 0, z + 0.7, 0x7a848c, { solid: true }); box(2, 0.42, 0.25, x, 0, z - 0.7, 0x7a848c, { solid: true }); }
     for (let i = 0; i < 3; i++) box(5, 0.35, 0.7, 5, i * 0.38, 7.0 - i * 0.7, 0x9aa2a8, { solid: true });
@@ -552,6 +607,7 @@ const BUILD = {
     palm(-9.2, 1.0, 5, 0.1); palm(-9.0, 5.0, 5.2, 0.08);
     const ham = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 3.6, 10, 1, true, 0, Math.PI), mat(0xe0c070, { side: true })); ham.rotation.set(Math.PI / 2, 0, Math.PI); ham.position.set(-8.6, 1.0, 3.0); ham.scale.set(1, 1, 0.35); scene.add(ham);
     T.tick = (dt, t) => { const k = 0.85 + Math.sin(t * 17) * 0.08 + Math.sin(t * 7.3) * 0.07; fire.intensity = 6 * k; flames.forEach((f, i) => { f.scale.y = k * (1 + Math.sin(t * 11 + i) * 0.12); }); foam.position.z = 9.2 + Math.sin(t * 0.7) * 0.4; };
+    T.hoop = hoop(K, { x: 9.6, z: 1.2, nx: -1, nz: 0, h: 3.05, sand: true });   /* [content] a beach hoop */
     return T;
   },
   // ---- the stadium: the home dressing room (lockers, benches, the tactics board) and the tunnel out to the pitch
@@ -593,6 +649,166 @@ const BUILD = {
     const pitch = new THREE.Mesh(new THREE.PlaneGeometry(80, 60), new THREE.MeshBasicMaterial({ color: 0x4aa84a })); pitch.rotation.x = -Math.PI / 2; pitch.position.set(0, 0.01, 42); scene.add(pitch);
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 3), new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.35 })); glow.position.set(0, 1.5, 12.4); scene.add(glow);
     { const st = new THREE.Mesh(new THREE.BoxGeometry(60, 14, 2), new THREE.MeshBasicMaterial({ color: 0x3a4250 })); st.position.set(0, 7, 72); scene.add(st); }   // the far stand
+    T.hoop = hoop(K, { x: -4.6, z: 4.45, nx: 0, nz: -1, h: 2.6, wall: true, ceil: 3.36 });   /* [content] a training hoop on the dressing-room wall (low ceiling) */
     return T;
   },
 };
+
+// ================================================================ [content] the lobby hoop: shoot baskets while you wait
+// Every lobby has a hoop (the yard's, the beach's, a training hoop on the dressing-room wall). Walk up in front of it and
+// hold G (touch: hold 🏀 SHOOT): the meter runs back and forth; let go in the green and it drops. Everybody sees every
+// ball fly (one 'state' message per shot: { lbb }), and your score (made / shots) is on your name tag.
+const BB = { charging: false, t0: 0, c: 0, made: 0, shots: 0, streak: 0, balls: [], seen: new Set(), seq: 0 };
+const BALL_R = 0.12, RIM_R = 0.23, GRAV = 9.8, BALL_MAX = 6;
+let ballTex = null, ballGeo = null, ballMat = null;
+function hoop(K, o) {
+  const { scene, solid } = K, n = V(o.nx, 0, o.nz).normalize(), ry = Math.atan2(n.x, n.z), h = o.h;
+  const C = V(o.x, h, o.z), B = C.clone().addScaledVector(n, -0.42);   // the rim's centre, the backboard's face
+  const g = new THREE.Group(); g.position.set(B.x, 0, B.z); g.rotation.y = ry; scene.add(g);
+  const M = (col, x = {}) => new THREE.MeshStandardMaterial({ color: col, roughness: x.r ?? 0.6, metalness: x.m ?? 0.2, map: x.map || null, transparent: !!x.t, alphaTest: x.a || 0, side: x.side || THREE.FrontSide });
+  const add = (geo, mat, x, y, z, rx = 0, ryy = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ryy, rz); g.add(m); return m; };
+  // the backboard: tempered glass look (white face, the orange frame and the shooter's square), a steel frame round it
+  const face = canvasTex(256, 160, (c, w, hh) => { c.fillStyle = '#f4f6f8'; c.fillRect(0, 0, w, hh); c.strokeStyle = '#d2501e'; c.lineWidth = 9; c.strokeRect(5, 5, w - 10, hh - 10); c.lineWidth = 7; c.strokeRect(w / 2 - 38, hh - 74, 76, 56); c.fillStyle = 'rgba(0,0,0,.05)'; for (let i = 0; i < 30; i++) c.fillRect(Math.random() * w, Math.random() * hh, 30, 1); });
+  const bw = o.wall ? 1.2 : 1.5, bh = o.wall ? 0.8 : 0.95;
+  add(new THREE.BoxGeometry(bw, bh, 0.035), [M(0xdde2e6), M(0xdde2e6), M(0xdde2e6), M(0xdde2e6), M(0xffffff, { map: face, r: 0.25 }), M(0xb8bec4)], 0, h - 0.15 + bh / 2, 0);
+  add(new THREE.BoxGeometry(bw + 0.06, 0.05, 0.06), M(0x3a3f44, { m: 0.7, r: 0.4 }), 0, h - 0.17, -0.02);
+  add(new THREE.BoxGeometry(bw + 0.06, 0.05, 0.06), M(0x3a3f44, { m: 0.7, r: 0.4 }), 0, h - 0.13 + bh, -0.02);
+  // the rim and its bracket, the net (a see-through knotted mesh)
+  const rimM = M(0xd2481a, { m: 0.6, r: 0.35 });
+  add(new THREE.TorusGeometry(RIM_R, 0.011, 6, 28), rimM, 0, h, 0.42, Math.PI / 2);
+  add(new THREE.BoxGeometry(0.14, 0.03, 0.2), rimM, 0, h - 0.01, 0.1); add(new THREE.BoxGeometry(0.16, 0.12, 0.02), rimM, 0, h - 0.05, 0.03);
+  const netT = canvasTex(64, 64, (c) => { c.clearRect(0, 0, 64, 64); c.strokeStyle = '#f4f4f0'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, 0); c.lineTo(64, 64); c.moveTo(64, 0); c.lineTo(0, 64); c.stroke(); });
+  netT.wrapS = netT.wrapT = THREE.RepeatWrapping; netT.repeat.set(6, 2);
+  const net = add(new THREE.CylinderGeometry(RIM_R, 0.13, 0.4, 14, 2, true), M(0xffffff, { map: netT, t: true, a: 0.35, side: THREE.DoubleSide, r: 1, m: 0 }), 0, h - 0.2, 0.42);
+  // the post (padded at the bottom) and the arm out to the board, or wall brackets
+  if (!o.wall) {
+    const post = M(0x2c3136, { m: 0.6, r: 0.45 });
+    add(new THREE.CylinderGeometry(0.075, 0.085, h + 0.55, 12), post, 0, (h + 0.55) / 2, -0.85);
+    add(new THREE.BoxGeometry(0.08, 0.08, 0.9), post, 0, h + 0.38, -0.42); add(new THREE.BoxGeometry(0.08, 0.08, 1.0), post, 0, h + 0.05, -0.45, 0.45);
+    add(new THREE.BoxGeometry(0.34, 1.2, 0.34), M(0x1f4f9a, { r: 0.9, m: 0 }), 0, 0.6, -0.85);
+    add(new THREE.BoxGeometry(0.6, 0.06, 0.6), M(0x55595c, { r: 0.8 }), 0, 0.03, -0.85);
+    const P2 = B.clone().addScaledVector(n, -0.85); solid(P2.x - 0.2, P2.x + 0.2, P2.z - 0.2, P2.z + 0.2);
+  } else { const br = M(0x3a3f44, { m: 0.7, r: 0.4 }); for (const sx of [-0.4, 0.4]) add(new THREE.BoxGeometry(0.05, 0.05, 0.4), br, sx, h + 0.3, -0.2); }
+  // the painted key and the free-throw line on the ground
+  if (o.paint !== false) {
+    const key = canvasTex(256, 256, (c, w) => { c.clearRect(0, 0, w, w); c.strokeStyle = o.sand ? 'rgba(250,250,245,.7)' : 'rgba(250,250,245,.85)'; c.lineWidth = 5; c.strokeRect(78, 4, 100, 150); c.beginPath(); c.arc(128, 154, 50, 0, Math.PI); c.stroke(); c.beginPath(); c.arc(128, 20, 118, 0.15, Math.PI - 0.15); c.stroke(); });
+    const k = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2), new THREE.MeshLambertMaterial({ map: key, transparent: true, depthWrite: false })); k.rotation.x = -Math.PI / 2; k.rotation.z = ry; k.renderOrder = 1;
+    const kc = B.clone().addScaledVector(n, 2.6 - 0.1); k.position.set(kc.x, 0.012, kc.z); scene.add(k);
+  }
+  // a rack of balls by the post
+  const rk = B.clone().addScaledVector(n, 0.1).add(V(n.z, 0, -n.x).multiplyScalar(o.wall ? 1.1 : 1.3));
+  const rack = new THREE.Group(); rack.position.set(rk.x, 0, rk.z); rack.rotation.y = ry; scene.add(rack);
+  const rm = M(0x2c3136, { m: 0.7, r: 0.4 }); solid(rk.x - 0.3, rk.x + 0.3, rk.z - 0.3, rk.z + 0.3);
+  for (const sx of [-0.2, 0.2]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.03), rm); l.position.set(sx, 0.21, 0); rack.add(l); }
+  { const t = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.03, 0.26), rm); t.position.y = 0.42; rack.add(t); }
+  for (let i = 0; i < 2; i++) { const b = new THREE.Mesh(ballGeometry(), ballMaterial()); b.position.set(-0.1 + i * 0.2, 0.42 + BALL_R + 0.01, 0); b.rotation.set(i, i * 2, 0); rack.add(b); }
+  return { x: C.x, z: C.z, h, nx: n.x, nz: n.z, bx: B.x, bz: B.z, bw, bh, ceil: o.ceil || 0, net, netY: h - 0.2, pole: o.wall ? null : B.clone().addScaledVector(n, -0.85) };
+}
+function ballGeometry() { return ballGeo || (ballGeo = new THREE.SphereGeometry(BALL_R, 22, 14)); }
+function ballMaterial() {
+  if (ballMat) return ballMat;
+  ballTex = canvasTex(256, 128, (c, w, h) => { c.fillStyle = '#d0601e'; c.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { c.fillStyle = ['#c4581a', '#d86a26', '#b85216'][i % 3]; c.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+    c.strokeStyle = '#1a120c'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); for (const x of [0, w / 4, w / 2, 3 * w / 4]) { c.moveTo(x, 0); c.lineTo(x, h); } c.stroke();
+    c.beginPath(); for (const x0 of [w / 8, 5 * w / 8]) { for (let y = 0; y <= h; y += 2) { const x = x0 + Math.sin(y / h * Math.PI) * w / 10 * (x0 < w / 2 ? 1 : -1); y ? c.lineTo(x, y) : c.moveTo(x, y); } } c.stroke(); });
+  return (ballMat = new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.75, metalness: 0 }));
+}
+function hoopFront() { const H = L.T && L.T.hoop; if (!H || !L.me) return null; const p = L.me.s.pos, dx = p.x - H.x, dz = p.z - H.z, d = Math.hypot(dx, dz), f = dx * H.nx + dz * H.nz; return d < 8.5 && f > 0.55 ? d : null; }
+function shootStart() {
+  if (!L.on || !L.me || BB.charging || hoopFront() == null || L.me.s.jump.st !== 'ground') return;
+  if (L.emote === 2 && L.me.s.act === DANCE) L.me.s.stopAct(0.3);
+  BB.charging = true; BB.t0 = now(); BB.c = 0; L.emote = 4; L.emT = 0.3;
+}
+function shootEnd() {
+  if (!BB.charging) return; BB.charging = false;
+  const H = L.T.hoop, s = L.me.s, c = BB.c; L.emT = 0.3;
+  if (!H) return;
+  const y0 = 2.15 * (s.root ? s.root.scale.y || 1 : 1), dx = H.x - s.pos.x, dz = H.z - s.pos.z, D = Math.hypot(dx, dz); if (D < 0.4) return;
+  const ux = dx / D, uz = dz / D, x0 = s.pos.x + ux * 0.3, z0 = s.pos.z + uz * 0.3, Dd = D - 0.3, Hh = H.h - y0;
+  /* a real shooter's arc (50-60 degrees, aimed a hand past the middle of the rim so it drops in steep); under a low
+     ceiling the arc comes down until it clears it */
+  const Da = Dd + 0.05, vOf = t => { const den = 2 * Math.cos(t) ** 2 * (Da * Math.tan(t) - Hh); return den > 0.05 ? Math.sqrt(GRAV * Da * Da / den) : 1e9; };
+  let th = clamp(1.06 - Dd * 0.02 + Math.max(0, 2.2 - Dd) * 0.14, 0.9, 1.25);   /* (close in: higher) */
+  if (H.ceil) while (th > 0.6 && y0 + (vOf(th) * Math.sin(th)) ** 2 / (2 * GRAV) > H.ceil - 0.2) th -= 0.02;
+  const v = vOf(th) * (1 + (c - 0.7) * 0.12);
+  const err = (Math.random() * 2 - 1) * (0.006 + Dd * 0.0016), ca = Math.cos(err), sa = Math.sin(err), hx = ux * ca - uz * sa, hz = ux * sa + uz * ca;
+  const b = [MAPS.indexOf(L.mapId), Math.round(x0 * 100) / 100, Math.round(y0 * 100) / 100, Math.round(z0 * 100) / 100, Math.round(hx * v * Math.cos(th) * 1000) / 1000, Math.round(v * Math.sin(th) * 1000) / 1000, Math.round(hz * v * Math.cos(th) * 1000) / 1000, (NET.localId * 1000 + (++BB.seq % 1000))];
+  BB.shots++;
+  addBall(b, true);
+  if (NET.connected()) { const msg = { t: 'state', d: { ts: Math.round(now()), lbb: b } }; NET.send(msg); setTimeout(() => { if (L.on) NET.send(msg); }, 90); }   // (sent twice: a lost packet doesn't lose the ball)
+  if (X.SND && X.SND.swing) try { X.SND.swing(0.15, V(x0, y0, z0)); } catch { }
+}
+function ballIn(b) { if (!Array.isArray(b) || b.length < 8 || MAPS[b[0]] !== L.mapId) return; addBall(b, false); }
+function addBall(b, mine) {
+  if (BB.seen.has(b[7])) return; BB.seen.add(b[7]); if (BB.seen.size > 200) BB.seen = new Set([...BB.seen].slice(-100));
+  if (BB.balls.length >= BALL_MAX) dropBall(BB.balls[0]);
+  const m = new THREE.Mesh(ballGeometry(), ballMaterial()); m.position.set(b[1], b[2], b[3]); L.T.scene.add(m);
+  BB.balls.push({ m, p: V(b[1], b[2], b[3]), v: V(b[4], b[5], b[6]), t: 0, mine, made: false, rimT: 0, bT: 0, touched: false });
+}
+function dropBall(o) { if (o.mine && !o.made) BB.streak = 0; o.m.removeFromParent(); const i = BB.balls.indexOf(o); if (i >= 0) BB.balls.splice(i, 1); }
+function clearBalls() { const st = BB.streak; for (const o of [...BB.balls]) dropBall(o); BB.streak = st; }
+const bq = V(), bn = V();
+function hoopTick(dt) {
+  const H = L.T && L.T.hoop, hud = L.hud;
+  // the meter, the button
+  if (hud) {
+    const d = hoopFront(), mt = hud.querySelector('.lbMeter'), sb = hud.querySelector('.lbShoot');
+    if (BB.charging) { const t = (now() - BB.t0) / 1000 / 1.05; BB.c = 1 - Math.abs((t % 2) - 1); }
+    const show = d != null || BB.charging;
+    if (sb) { sb.classList.toggle('show', show); sb.classList.toggle('on', BB.charging); }
+    if (mt) {
+      mt.classList.toggle('show', show); hud.classList.toggle('hoop', show);
+      if (show) {
+        mt.querySelector('b').style.width = (BB.charging ? BB.c * 100 : 0).toFixed(1) + '%';
+        const tx = `🏀 ${BB.made} / ${BB.shots}${BB.streak >= 2 ? ` · ${BB.streak} IN A ROW` : ''}`; const sp = mt.querySelector('span'); if (sp.textContent !== tx) sp.textContent = tx;
+        const hint = BB.charging ? 'LET GO IN THE GREEN' : X.touch ? 'HOLD SHOOT · LET GO IN THE GREEN' : 'HOLD G · LET GO IN THE GREEN'; const sm = mt.querySelector('small'); if (sm.textContent !== hint) sm.textContent = hint;
+      }
+    }
+  }
+  if (!H) return;
+  if (H.netK > 0) { H.netK = Math.max(0, H.netK - dt * 2.2); const k = Math.sin(H.netK * Math.PI) * 0.35; H.net.scale.set(1 - k * 0.3, 1 + k, 1 - k * 0.3); H.net.position.y = H.netY - k * 0.07; }
+  const steps = 4, h = Math.min(dt, 0.05) / steps, B = L.T.bounds;
+  for (const o of [...BB.balls]) {
+    o.t += dt;
+    for (let k = 0; k < steps; k++) {
+      const py = o.p.y;
+      o.v.y -= GRAV * h; o.p.addScaledVector(o.v, h);
+      // the floor, the ceiling (indoors), the walls of the place
+      if (o.p.y < BALL_R) { o.p.y = BALL_R; if (o.v.y < -1.2 && o.bT <= 0) { o.bT = 0.08; try { X.SND.mech('bounce', o.p.clone()); } catch { } } o.v.y = Math.abs(o.v.y) < 0.6 ? 0 : -o.v.y * 0.62; o.v.x *= 0.985; o.v.z *= 0.985; }
+      if (H.ceil && o.p.y > H.ceil - BALL_R) { o.p.y = H.ceil - BALL_R; o.v.y = -Math.abs(o.v.y) * 0.5; }
+      if (o.p.x < B.x0 + BALL_R) { o.p.x = B.x0 + BALL_R; o.v.x = Math.abs(o.v.x) * 0.6; } if (o.p.x > B.x1 - BALL_R) { o.p.x = B.x1 - BALL_R; o.v.x = -Math.abs(o.v.x) * 0.6; }
+      if (o.p.z < B.z0 + BALL_R) { o.p.z = B.z0 + BALL_R; o.v.z = Math.abs(o.v.z) * 0.6; } if (o.p.z > B.z1 - BALL_R) { o.p.z = B.z1 - BALL_R; o.v.z = -Math.abs(o.v.z) * 0.6; }
+      if (o.p.y < 1.4) for (const b of L.T.boxes) { const cx = clamp(o.p.x, b.x0, b.x1), cz = clamp(o.p.z, b.z0, b.z1), ddx = o.p.x - cx, ddz = o.p.z - cz, d2 = ddx * ddx + ddz * ddz; if (d2 >= BALL_R * BALL_R || d2 < 1e-8) continue; const d = Math.sqrt(d2), nx = ddx / d, nz = ddz / d; o.p.x = cx + nx * BALL_R; o.p.z = cz + nz * BALL_R; const vn = o.v.x * nx + o.v.z * nz; if (vn < 0) { o.v.x -= 1.6 * vn * nx; o.v.z -= 1.6 * vn * nz; } }
+      // the backboard (its face, inside its edges)
+      const fx = o.p.x - H.bx, fz = o.p.z - H.bz, fd = fx * H.nx + fz * H.nz, lat = fx * H.nz - fz * H.nx;
+      if (fd < BALL_R && fd > -0.12 && Math.abs(lat) < H.bw / 2 && o.p.y > H.h - 0.15 && o.p.y < H.h - 0.15 + H.bh) { const vn = o.v.x * H.nx + o.v.z * H.nz; o.p.x += H.nx * (BALL_R - fd); o.p.z += H.nz * (BALL_R - fd); if (vn < 0) { o.v.x -= 1.62 * vn * H.nx; o.v.z -= 1.62 * vn * H.nz; o.touched = true; if (o.rimT <= 0) { o.rimT = 0.1; try { X.SND.mech('bounce', o.p.clone()); } catch { } } } }
+      // the rim: the nearest point of its ring
+      bq.set(o.p.x - H.x, 0, o.p.z - H.z); const hl = bq.length() || 1e-6;
+      bn.set(o.p.x - (H.x + bq.x / hl * RIM_R), o.p.y - H.h, o.p.z - (H.z + bq.z / hl * RIM_R)); const rd = bn.length();
+      if (rd < BALL_R + 0.011 && rd > 1e-6) { bn.multiplyScalar(1 / rd); o.p.addScaledVector(bn, BALL_R + 0.011 - rd); const vn = o.v.dot(bn); if (vn < 0) { o.v.addScaledVector(bn, -1.5 * vn); o.v.multiplyScalar(0.92); o.touched = true; if (o.rimT <= 0) { o.rimT = 0.12; try { X.SND.plateDing(o.p.clone(), 0.35); } catch { } } } }
+      // through the hoop, going down
+      if (!o.made && py > H.h && o.p.y <= H.h && o.v.y < 0 && hl < RIM_R - BALL_R * 0.3) made(o, H);
+      // the pole
+      if (H.pole && o.p.y < H.h + 0.5) { const px = o.p.x - H.pole.x, pz = o.p.z - H.pole.z, pd = Math.hypot(px, pz); if (pd < BALL_R + 0.08 && pd > 1e-6) { const nx = px / pd, nz = pz / pd; o.p.x = H.pole.x + nx * (BALL_R + 0.08); o.p.z = H.pole.z + nz * (BALL_R + 0.08); const vn = o.v.x * nx + o.v.z * nz; if (vn < 0) { o.v.x -= 1.5 * vn * nx; o.v.z -= 1.5 * vn * nz; } } }
+    }
+    o.rimT -= dt; o.bT -= dt;
+    // rolling: spin it the way it goes
+    const sp = Math.hypot(o.v.x, o.v.z); if (sp > 0.02) { bq.set(o.v.z, 0, -o.v.x).normalize(); o.m.rotateOnWorldAxis(bq, sp * dt / BALL_R); }
+    if (o.p.y <= BALL_R + 0.001) { o.v.x *= Math.max(0, 1 - 1.2 * dt); o.v.z *= Math.max(0, 1 - 1.2 * dt); }
+    o.m.position.copy(o.p);
+    if (o.t > 7) dropBall(o);
+    else if (o.t > 6.2) o.m.scale.setScalar(Math.max(0.01, (7 - o.t) / 0.8));
+  }
+}
+function made(o, H) {
+  o.made = true; H.netK = 1;
+  const swish = !o.touched;
+  if (o.mine) { BB.made++; BB.streak++; try { X.SND.bell(); } catch { } }
+  pop(swish ? 'SWISH!' : o.mine && BB.streak >= 3 ? `ON FIRE! ×${BB.streak}` : '+2', H);
+}
+function pop(text, H) {
+  const e = L.hud && L.hud.querySelector('.lbPop'); if (!e) return;
+  const p = V(H.x, H.h + 0.6, H.z).project(L.cam); if (p.z > 1) return;
+  e.textContent = text; e.style.left = ((p.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; e.style.top = ((-p.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px'; e.style.transform = 'translate(-50%, -100%)';
+  e.classList.remove('go'); void e.offsetWidth; e.classList.add('go');
+}
+Object.assign(_test, { BB, shootStart, shootEnd, hoopFront });   /* [content] (tests) */

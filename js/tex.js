@@ -1593,17 +1593,31 @@ export function detailPatch(m, kind, o = {}) {
       float dtN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dtH(i), dtH(i + vec2(1, 0)), f.x), mix(dtH(i + vec2(0, 1)), dtH(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `
       { vec2 uvM = vMapUv / ${sc};
-        vec3 d = 1.0 - (1.0 - texture2D(map, vMapUv).rgb) * 1.6;                       // the fine detail, a bit bolder
+        vec3 dtx = texture2D(map, vMapUv).rgb;
+        vec3 d = 1.0 - (1.0 - dtx) * 1.6;                       // the fine detail, a bit bolder
         float b = dtN(uvM * 0.45) * 0.55 + dtN(uvM * 1.3 + 7.1) * 0.3 + dtN(uvM * 3.7 + 3.3) * 0.15;   // blotches and faded patches
         float st = dtN(vec2(uvM.x * 5.0, uvM.y * 0.35) + 11.0);                         // streaks running down
         d *= 1.0 + ((b - 0.5) * 0.26 - smoothstep(0.62, 0.9, st) * 0.08) * ${mid};
+        /* [wave3] wear and dirt: the dark blotches and run-down streaks are warm brown grime (not grey), and duller */
+        float gm = smoothstep(0.55, 0.85, 1.0 - b) * 0.5 + smoothstep(0.62, 0.9, st) * 0.5;
+        d *= mix(vec3(1.0), vec3(0.97, 0.93, 0.86), min(1.0, gm * ${mid}));
+        dtR = (1.0 + (b - 0.5) * 0.28) * (1.0 + gm * 0.12);
+        ${kind === 'metal' ? 'dtRu = clamp((dtx.r - dtx.b) * 5.0, 0.0, 1.0);' : ''}
         ${pleat ? 'float pl = abs(fract(uvM.x * 11.0) - 0.5); d *= mix(0.6, 1.0, smoothstep(0.02, 0.1, pl));' : ''}
         diffuseColor.rgb *= clamp(d, 0.45, 1.2); ${dN ? 'dtL = d.g;' : ''} }`);
+    /* [wave3] every device: the roughness varies across the surface with the same blotches (a few ALU ops, no texture):
+       polished where hands and wear have rubbed it, matte where the dirt sits; on metal the rust blooms go matte and
+       stop being metal */
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat dtR = 1.0, dtRu = 0.0;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor * dtR + dtRu * 0.35, 0.04, 1.0);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      metalnessFactor *= 1.0 - dtRu * 0.7;`);
     if (dN) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat dtL = 1.0;')   // [gfx]
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = clamp(roughnessFactor * mix(1.15, 0.9, smoothstep(0.6, 1.1, dtL)), 0.04, 1.0);   // [gfx] scuffs and grime duller, clean paint a touch glossier`);
   };
-  m.customProgramCacheKey = () => k0 + '|dt3' + sc + mid + pleat + (dN ? 'n' : '');   // [gfx] n: with relief
+  m.customProgramCacheKey = () => k0 + '|dt3w3' + (kind === 'metal' ? 'm' : '') + sc + mid + pleat + (dN ? 'n' : '');   // [gfx] n: with relief   [wave3] w3 + kind (metal's rust branch)
   m.color.multiplyScalar(1.08); m.needsUpdate = true;
   return m;
 }

@@ -47,8 +47,10 @@ function cinderTex(base, seed) {
     // [prison-real] years of use: a greasy band where shoulders and hands rub (≈0.9–1.6 m), patchy touch-up paint
     // that never quite matches, chips knocked out of the block corners, a dribble of something down the wall
     { const gr = g.createLinearGradient(0, h * 0.33, 0, h * 0.62); gr.addColorStop(0, 'rgba(60,52,40,0)'); gr.addColorStop(0.5, 'rgba(60,52,40,0.09)'); gr.addColorStop(1, 'rgba(60,52,40,0)'); g.fillStyle = gr; g.fillRect(0, h * 0.33, w, h * 0.29); }
-    for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(50,44,36,${0.05 + r() * 0.07})`; g.beginPath(); g.ellipse(r() * w, h * (0.38 + r() * 0.2), 4 + r() * 7, 6 + r() * 9, r(), 0, 7); g.fill(); }   // palm prints
-    for (let i = 0; i < 5; i++) { const x = r() * w, y = r() * h, ww = 30 + r() * 70, hh = 20 + r() * 50; g.fillStyle = rgba(base, 1.02 + r() * 0.03, 0.2); g.fillRect(x, y, ww, hh); }   // touch-up patches [push] faint (they tiled across every wall as pale squares)
+    /* [wave3] the palm-print dots and the rectangular touch-up patches are gone: repeated every 2.4 m they read as odd
+       dark spots and pale paint squares tiled across every wall. Instead, soft grime that follows the mortar (paint
+       pools and dirt settles in the joints), very faint, no hard edges */
+    for (let i = 0; i < 18; i++) { const x = r() * w, y = h * (0.3 + r() * 0.65), rad = 18 + r() * 40, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(70,62,50,${0.025 + r() * 0.03})`); gr.addColorStop(1, 'rgba(70,62,50,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
     for (let i = 0; i < 40; i++) { const x = ((r() * 7) | 0) * bw + (r() < 0.5 ? bw / 2 : 0), y = ((r() * 12) | 0) * bh, s = 2 + r() * 4; g.fillStyle = 'rgba(120,114,100,0.85)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + s * (r() < 0.5 ? 1 : -1), y + s * 0.3); g.lineTo(x + s * 0.2, y + s); g.fill(); }   // chipped arrises
     for (let i = 0; i < 3; i++) { const x = r() * w, y = h * (0.2 + r() * 0.4), len = 30 + r() * 90, gr = g.createLinearGradient(0, y, 0, y + len); gr.addColorStop(0, 'rgba(90,70,40,0.22)'); gr.addColorStop(1, 'rgba(90,70,40,0)'); g.fillStyle = gr; g.fillRect(x, y, 2 + r() * 3, len); }
   }, null);
@@ -348,6 +350,15 @@ export function prisonMats(K) {
   add('pPhoto0', std({ map: photoTex(41), roughness: 0.4 }), 1); add('pPhoto1', std({ map: photoTex(57), roughness: 0.4 }), 1);
   add('pWire', std({ map: wireTex(), color: 0x9a9ea2, alphaTest: 0.5, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.45 }), 1);
   add('pPoolC', poolMat(0xe4ecff, false), 1);
+  /* [wave3] the cell ceilings: a cast slab, rolled with off-white paint (soft roller mottle, the board marks of the
+     formwork showing through, a damp stain), was the cinder-block wall texture laid flat overhead */
+  add('pCeil', std({ map: cv(256, 256, (g, w, h) => { const r = rng(52); g.fillStyle = '#d6d3ca'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 40; i++) { const x = r() * w, y = r() * h, rad = 20 + r() * 60, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, r() < 0.5 ? 'rgba(150,146,136,0.045)' : 'rgba(255,252,244,0.045)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+    for (let y = 0; y < h; y += 64) { g.fillStyle = 'rgba(120,116,106,0.12)'; g.fillRect(0, y + (r() - 0.5) * 3, w, 1.5); }
+    speck(g, w, h, 1800, ['rgba(120,116,106,0.18)', 'rgba(255,255,255,0.15)'], r, 1.4);
+    { const x = 60 + r() * 120, y = 60 + r() * 120, gr = g.createRadialGradient(x, y, 4, x, y, 46); gr.addColorStop(0, 'rgba(150,120,70,0.0)'); gr.addColorStop(0.75, 'rgba(150,120,70,0.10)'); gr.addColorStop(1, 'rgba(150,120,70,0)'); g.fillStyle = gr; g.fillRect(x - 46, y - 46, 92, 92); } }), roughness: 0.9 }), 3);
+  /* [wave3] indoor glass (the bubble): clear, faintly green-edged, barely reflective, so it doesn't mirror the outdoor sky map's tree line inside a cell house */
+  add('pGlassIn', std({ color: 0xa8b8b4, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.2, depthWrite: false, envMapIntensity: 0.12 }), 1);
   add('sBus', std({ map: stencil(['DEPT. OF CORRECTIONS'], '#f2f2ee', '#1a3a8a', 1024, 96, 72), roughness: 0.5 }), 1);
   add('sSafe', std({ map: stencil(['HALLORAN', 'SAFE & VAULT CO.'], '#1a1a1a', '#d8b860', 256, 128, 54), roughness: 0.4, metalness: 0.5 }), 1);
   add('pFelt', std({ color: 0x2a4a3a, roughness: 1 }), 1);

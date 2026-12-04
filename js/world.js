@@ -112,7 +112,7 @@ class Builder {
     for (const i of order) { A.p.push(P[i][0], P[i][1], P[i][2]); A.n.push(n[0], n[1], n[2]); A.uv.push(uvs[i][0], uvs[i][1]); }
   }
   // an oriented box. faces: fn(face) → material key or null; face ∈ px nx pz nz top bot
-  box(x, y0, z, hx, y1, hz, yaw, faces, tiles) {
+  box(x, y0, z, hx, y1, hz, yaw, faces, tiles, uvo) {   /* [wave3] uvo: [ox, oz] world origin of the top face's texture grid (sidewalk slabs line up with the walk's edges) */
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const W = (lx, y, lz) => [x + lx * c + lz * s, y, z - lx * s + lz * c];
     const fx = [c, 0, -s], fz = [s, 0, c];
@@ -130,7 +130,7 @@ class Builder {
     for (const [face, y, ny] of [['top', y1, 1], ['bot', y0, -1]]) {
       const key = faces(face); if (!key) continue;
       const t = tiles[key] || 1, P = [W(-hx, 0, -hz), W(hx, 0, -hz), W(hx, 0, hz), W(-hx, 0, hz)];
-      this.quad(key, ...P.map(p => [p[0], y, p[2]]), [0, ny, 0], P.map(p => [p[0] / t, p[2] / t]), x, z);
+      const ox = uvo ? uvo[0] : 0, oz = uvo ? uvo[1] : 0; this.quad(key, ...P.map(p => [p[0], y, p[2]]), [0, ny, 0], P.map(p => [(p[0] - ox) / t, (p[2] - oz) / t]), x, z);
     }
   }
   tri(key, a, b, c, n, t, cx, cz) {   // a triangle (gable ends), uv by world position
@@ -332,8 +332,8 @@ export function makeWorld(scene, renderer) {
   CARS.forEach((c, i) => { MAT['car' + i] = carPaintM(c, 30 + i); });
   MAT.carWhite = carPaintM('#d8d8d4', 50);
   MAT.carBlack = carPaintM('#18191b', 51);
-  MAT.rug0 = std({ map: TX.carpetTexture([120, 50, 40], 41), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
-  MAT.rug1 = std({ map: TX.carpetTexture([60, 70, 100], 42), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+  MAT.rug0 = std({ map: TX.carpetTexture([120, 50, 40], 41), roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });   /* [wave3] rugs sit ahead of the floor-wear decal (-3), so its grime never draws on them */
+  MAT.rug1 = std({ map: TX.carpetTexture([60, 70, 100], 42), roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   // store bits: louvred light diffusers, a cigarette rack, an awning, the ice chest, pegboard, ceiling tiles
   const ctex = (w, h, fn, rep2 = null) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; fn(cv.getContext('2d'), w, h, TX.rng(w * 7 + h)); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (rep2) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep2); } return t; };
   MAT.louvre = ctex(256, 128, (g) => { g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#b8b8b0'; for (let x = 0; x < 256; x += 16) g.fillRect(x, 0, 4, 128); for (let y = 0; y < 128; y += 32) g.fillRect(0, y, 256, 4); g.fillRect(0, 0, 256, 8); g.fillRect(0, 120, 256, 8); });
@@ -381,7 +381,7 @@ export function makeWorld(scene, renderer) {
   MAT.pillowM = std({ ...TX.relief(TX.beddingTexture('pillow', 62), 0.6), roughness: 0.95 });
   for (let i = 0; i < 3; i++) { MAT['quilt' + i] = std({ ...TX.relief(TX.beddingTexture('quilt' + i, 63 + i), 0.7), roughness: 0.95 }); MAT['quilt' + i].map.repeat.set(2, 2); }
   MAT.knit = std({ ...TX.relief(TX.beddingTexture('knit', 66), 0.9), roughness: 1 }); MAT.knit.map.repeat.set(6, 3);
-  for (const [k, kind] of [['rugPersian', 'persian'], ['rugModern', 'modern'], ['rugRunner', 'runner'], ['bathMat', 'bath']]) MAT[k] = std({ ...TX.relief(TX.rugTexture(kind, 71), 0.8), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  for (const [k, kind] of [['rugPersian', 'persian'], ['rugModern', 'modern'], ['rugRunner', 'runner'], ['bathMat', 'bath']]) MAT[k] = std({ ...TX.relief(TX.rugTexture(kind, 71), 0.8), roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });   /* [wave3] -4: ahead of the floor-wear decal */
   MAT.books = std({ map: TX.bookAtlasTexture(), roughness: 0.75 });
   // a painted / stained cupboard face for each carcass material, cached per (material, style, proportions): the door
   // leaves and drawer fronts are meshes of their own already, so a textured face costs nothing extra to draw
@@ -646,14 +646,16 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       float vn2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `
         vec2 w = vWP.xz;
-        vec4 m = texture2D(mask, (w + ${MASK_R.toFixed(1)}) / ${(MASK_R * 2).toFixed(1)});
+        vec2 wq = w + (vec2(vn2(w * 0.9), vn2(w * 0.9 + 17.0)) - 0.5) * 0.9${LOW ? '' : ' + (vec2(vn2(w * 3.1 + 5.0), vn2(w * 3.1 + 41.0)) - 0.5) * 0.22'};   /* [wave3] the lookup wanders: no texel-square or diamond edges (check: phones skip the fine octave, two fewer noise lookups per ground pixel) */
+        vec4 m = texture2D(mask, (wq + ${MASK_R.toFixed(1)}) / ${(MASK_R * 2).toFixed(1)});
         float big = vn2(w * 0.04) * 0.6 + vn2(w * 0.13) * 0.4;
         vec3 gr = mix(texture2D(tGrass, w / 3.1).rgb, texture2D(tGrass, mat2(0.8, -0.6, 0.6, 0.8) * w / 7.3).rgb, smoothstep(0.3, 0.7, vn2(w * 0.09))) * mix(0.78, 1.08, big);
         gr = mix(gr, gr * vec3(1.14, 1.02, 0.72), smoothstep(0.5, 0.85, vn2(w * 0.07 + 9.0)) * 0.35);   // a few dry patches
         vec3 di = texture2D(tDirt, w / 2.6).rgb;
         vec3 mu = texture2D(tMud, w / 2.2).rgb * vec3(0.8, 0.76, 0.7);
-        float dirtK = clamp(m.r + (big - 0.5) * 0.35 * step(0.02, m.r), 0.0, 1.0);
-        vec3 c = mix(gr, di, smoothstep(0.25, 0.6, dirtK));
+        float fray = vn2(w * 4.3 + 3.0);   // [wave3] grass thinning into the dirt in tufts, not along a clean line
+        float dirtK = clamp(m.r + (big - 0.5) * 0.35 * smoothstep(0.0, 0.08, m.r), 0.0, 1.0);
+        vec3 c = mix(gr, di, smoothstep(0.12 + fray * 0.2, 0.5 + fray * 0.25, dirtK));
         c = mix(c, mu, m.g);
         c *= 1.0 - m.b * 0.75;
         // steep banks (terrain): bare rock, mapped from all three sides so it never stretches down a slope
@@ -725,7 +727,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   }
   let maskData = null;
   function paint(x, z, rad, kind, a = 1) {
-    const [u, v] = toMask(x, z), R = rad / (MASK_R * 2) * MASK_N;
+    const [u, v] = toMask(x, z), R0 = rad / (MASK_R * 2) * MASK_N, R = kind === 'dirt' ? Math.max(R0, 1.6) : R0;   /* [wave3] a sub-texel dirt dab came out a hard square: spread it to ~1.6 texels, */
+    if (R > R0) a *= Math.max(0.45, (R0 / R) * (R0 / R) * 1.8);   /* thinner, so it adds up to about the same */
     const col = kind === 'dirt' ? '255,0,0' : kind === 'mud' ? '0,255,0' : '0,0,255';
     maskG.globalCompositeOperation = 'lighter';
     const gr = maskG.createRadialGradient(u, v, 0, u, v, R); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(0.6, `rgba(${col},${a * 0.6})`); gr.addColorStop(1, `rgba(${col},0)`);
@@ -2237,6 +2240,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
           hm(GEO.ubox, K.acTop, ax, 0.795, az, 0, 0.78, 0.03, 0.78);
           hm(GEO.ucyl, MAT.darkMetal, ax, 0.815, az, 0, 0.56, 0.02, 0.56, 0, 0, false);
           hm(GEO.ucyl, MAT.darkMetal, ax, 0.83, az, 0, 0.12, 0.04, 0.12, 0, 0, false);
+          for (let k = 0; k < 3; k++) hm(GEO.ubox, MAT.alu || MAT.steel, ax, 0.833, az, k * 2.094 + 0.3, 0.42, 0.006, 0.1, 0.22, 0, false);   /* [wave3] the fan blades under the guard (pitched), */
+          for (let k = 0; k < 4; k++) hm(GEO.ubox, MAT.black, ax, 0.851, az, k * Math.PI / 4, 0.54, 0.006, 0.006, 0, 0, false);   /* and the wire guard's spokes over them: not a flat black disc ([wave3] check: 0.54, they end at the shroud's rim instead of poking past it in a star) */
           if (!gar) for (const [dz, rad, m] of [[0.12, 0.022, K.copper], [0.2, 0.035, MAT.black]]) { hm(GEO.ucyl, m, (ax - 0.37 + 6.1) / 2, 0.5, az + dz, 0, rad, ax - 0.37 - 6.1, rad, 0, Math.PI / 2, false); }
           lsolid(ax - 0.4, az - 0.4, ax + 0.4, az + 0.4, 0, 0.84, 'metal', { vault: true }); }
         // the power meter and its conduit on the same wall, by the front corner
@@ -3048,13 +3053,14 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     if (Math.abs(z) < 9 && Math.abs(x) > 7) W.curbCuts.push({ main: true, sd: Math.sign(z), a0: x - half, a1: x + half });
     else if (Math.abs(x) < 9 && Math.abs(z) > 7) W.curbCuts.push({ main: false, sd: Math.sign(x), a0: z - half, a1: z + half });
   }
+  const WALK_T = { ...TILE, walk: 2.0 };   /* [wave3] Maple's sidewalks: 2 m square slabs across the whole 2 m walk */
   const cutAt = (main, sd, a) => { for (const c of W.curbCuts) if (c.main === main && c.sd === sd && a > c.a0 && a < c.a1) return c; return null; };
   // Main St (along x at z = 0) or Maple Ave (along z at x = 0): an 8 m road with a concrete gutter pan each side,
   // a 11 cm curb, 2 m sidewalks that stop at the crossing (the corners get their own squares)
   function street(main) {
     const yaw = main ? 0 : Math.PI / 2, at = (a, c) => main ? [a, c] : [c, a];
     const E2 = 112, J = 4.0;
-    const run = (a0, a1, c, hc, y1, faces) => { const [cx, cz] = at((a0 + a1) / 2, c); B.box(cx, 0, cz, (a1 - a0) / 2, y1, hc, yaw, faces, TILE); };
+    const run = (a0, a1, c, hc, y1, faces, uvo) => { const [cx, cz] = at((a0 + a1) / 2, c); B.box(cx, 0, cz, (a1 - a0) / 2, y1, hc, yaw, faces, uvo ? WALK_T : TILE, uvo); };
     // Maple Ave stops at the edge of Main St, so the two road surfaces never overlap (no flicker in the crossing)
     if (main) run(-E2, E2, 0, 4, 0.015, f => f === 'top' ? 'road' : null);
     else { run(-E2, -J, 0, 4, 0.015, f => f === 'top' ? 'road' : null); run(J, E2, 0, 4, 0.015, f => f === 'top' ? 'road' : null); }
@@ -3066,12 +3072,13 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         // split the run at every curb cut on this side
         const cuts = W.curbCuts.filter(c => c.main === main && c.sd === sd && c.a1 > s0 && c.a0 < s1).sort((p, q) => p.a0 - q.a0);
         let a = s0;
-        const walk = (a0, a1) => { if (a1 - a0 > 0.01) run(a0, a1, sd * 5.05, 1.0, 0.11, f => f === 'top' ? 'walk' : f === 'bot' ? null : 'curb'); };
+        const so = at(Math.sign(s0 + s1) * 0.05, sd * 0.05);   /* [wave3] the slab grid starts at the crossing's corner squares and at the kerb, so joints never leave a sliver */
+        const walk = (a0, a1) => { if (a1 - a0 > 0.01) run(a0, a1, sd * 5.05, 1.0, 0.11, f => f === 'top' ? 'walk' : f === 'bot' ? null : 'curb', so); };
         for (const c of cuts) {
           const c0 = Math.max(s0, c.a0), c1 = Math.min(s1, c.a1);
           walk(a, c0);
           // the cut: the back of the walk stays level, the front ramps down to the gutter
-          run(c0, c1, sd * 5.525, 0.525, 0.11, f => f === 'top' ? 'walk' : f === lawn ? 'curb' : null);
+          run(c0, c1, sd * 5.525, 0.525, 0.11, f => f === 'top' ? 'walk' : f === lawn ? 'curb' : null, so);
           const P0 = at(c0, sd * 4.05), P1 = at(c1, sd * 4.05), P2 = at(c1, sd * 5.0), P3 = at(c0, sd * 5.0), cm = at((c0 + c1) / 2, sd * 4.5);
           B.quad('drive', [P0[0], 0.018, P0[1]], [P1[0], 0.018, P1[1]], [P2[0], 0.11, P2[1]], [P3[0], 0.11, P3[1]], [0, 1, 0], [P0, P1, P2, P3].map(p => [p[0] / 3, p[1] / 3]), cm[0], cm[1]);
           a = c1;
@@ -3512,6 +3519,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         const seg = (a0, a1) => { if (a1 - a0 < 0.3) return; const c0 = sd * 4.1, c1 = sd * 6.0; quad([at(a0, c0), at(a1, c0), at(a1, c1), at(a0, c1)], [[0.004, a0 / REP], [0.004, a1 / REP], [0.328, a1 / REP], [0.328, a0 / REP]], 0.1125); };
         let a = s0; for (const c of cuts) { seg(a, Math.max(s0, c.a0) - 0.05); a = Math.min(s1, c.a1) + 0.05; } seg(a, s1);
       }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {   /* [wave3] the four corner squares were bare clean concrete next to the worn runs: the walk's middle (stains, gum, a few leaves) */
+        const x0 = sx * 4.1, x1 = sx * 6.05, z0 = sz * 4.1, z1 = sz * 6.05, v0 = (sx * 3 + sz * 7 + 20) * 0.11;
+        quad([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], [[0.1, v0], [0.24, v0], [0.24, v0 + 0.25], [0.1, v0 + 0.25]], 0.1125);
+      }
       for (const H of W.houses) {   // [push] each house's driveway (local x 7..10.2, z -3.2..11.2; stops short of the walk)
         if (!/^house \d/.test(H.name)) continue;
         const c = Math.cos(H.yaw), sn = Math.sin(H.yaw), Pl = (lx, lz) => [H.x + (lx * H.flip) * c + lz * sn, H.z - (lx * H.flip) * sn + lz * c];
@@ -3799,7 +3810,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     // streets: Main St (z = 0) and Maple Ave (x = 0)
     // (the streets themselves are laid after the houses, which say where their driveways cross the sidewalk)
     // the four corner squares of sidewalk at the crossing, curbed on both road sides
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.box(sx * 5.05, 0, sz * 5.05, 1, 0.11, 1, 0, f => f === 'top' ? 'walk' : f === (sx > 0 ? 'nx' : 'px') || f === (sz > 0 ? 'nz' : 'pz') ? 'curb' : null, TILE);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.box(sx * 5.05, 0, sz * 5.05, 1, 0.11, 1, 0, f => f === 'top' ? 'walk' : f === (sx > 0 ? 'nx' : 'px') || f === (sz > 0 ? 'nz' : 'pz') ? 'curb' : null, WALK_T, [sx * 0.05, sz * 0.05]);   /* [wave3] one whole 2 m slab, its joints on the runs' joints */
     // stop bars across each approach lane
     for (const [x, z, hx2, hz2] of [[-8.3, 1.9, 0.22, 1.8], [8.3, -1.9, 0.22, 1.8], [1.9, 8.3, 1.8, 0.22], [-1.9, -8.3, 1.8, 0.22]]) B.box(x, 0, z, hx2, 0.023, hz2, 0, f => f === 'top' ? 'roadWhite' : null, TILE);
     roadLines(-112, 0, 112, 0, (x) => Math.abs(x) < 8); roadLines(0, -112, 0, 112, (x, z) => Math.abs(z) < 8);

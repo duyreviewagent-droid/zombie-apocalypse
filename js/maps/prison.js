@@ -241,7 +241,7 @@ export function buildMap(K) {
       if (!(side === sideYard && k === DOORK)) wins.push({ side, at: atOn(side, zc(k)), w: 0.32, sill: 1.5, top: 6.0, frameMat: 'pBars', glassMat: 'frosted', panes: [[1.5, 2.6], [4.9, 6.0]] });   // [hit] a window over the yard door used to put a pier through the doorway
     }
     const H = K.room(cx, cz, 28, 80, 0, {
-      h: 7.6, t: 0.3, mat: 'pCinderOut', inMat: 'pCinder', floor: 'pFloor', roof: 'flat', roofMat: 'concrete', name: letter + ' Block', home: false,
+      h: 7.6, t: 0.3, mat: 'pCinderOut', inMat: 'pCinder', floor: 'pFloor', roof: 'flat', roofMat: 'concrete', ceilMat: 'pCeil', name: letter + ' Block', home: false,   /* [wave3] ceilMat: the cast roof slab overhead */
       doors: [{ side: sideYard, at: atOn(sideYard, zc(DOORK)), w: 1.3, col: 0x4a5560, hp: 600 }, { side: 'n', at: 0, w: 1.2, col: 0x4a5560, hp: 600 }, { side: 's', at: 0, w: 1.2, col: 0x4a5560, hp: 600 }],
       windows: wins, inside: [[0, 0], [0, 20], [0, -20], [yr * 4, zc(DOORK)]],
     });
@@ -276,16 +276,25 @@ export function buildMap(K) {
         bx(cx + r * 13.7 - 0.15, y0 + 1.55, z0 + 1.1, cx + r * 13.7 + 0.15, y0 + 1.58, z0 + 1.85, 'pSteel');   // shelf [hit] on the wall
         const rr = R();
         if (rr < 0.7) for (let b = 0; b < 3 + (rr * 10 | 0) % 4; b++) bx(cx + r * 13.7 - 0.1, y0 + 1.58, z0 + 1.15 + b * 0.07, cx + r * 13.7 + 0.08, y0 + 1.78 + (b % 2) * 0.03, z0 + 1.2 + b * 0.07, 'book' + (b + k) % 6);
-        if (rr > 0.55) bx(cx + r * 12.6 - 0.25, y0 + 0.03, z0 + 2.4, cx + r * 12.6 + 0.25, y0 + 0.09, z0 + 2.75, 'pOrange');   // a jumpsuit on the floor
+        if (rr > 0.55) K.xadd(G.ball, MAT.pOrange, K.mat4(cx + r * 11.7, y0 + 0.02, z0 + 1.45, rr * 6, 0.3, 0.06, 0.2), false);   /* [wave3] a jumpsuit dropped in a soft heap (was a flat orange slab) */
+        /* [wave3] the steel desk bolted to the side wall and its round stool, like every real cell (solid, merged; the stool is a seat) */
+        { const dx0 = cx + r * 11.05, dx1 = cx + r * 12.75, dz0 = z0 + 2.48, dz1 = z0 + 2.88;
+          bx(dx0, y0 + 0.72, dz0, dx1, y0 + 0.76, dz1, 'pSteel'); bx(dx0, y0 + 0.56, dz1 - 0.05, dx1, y0 + 0.72, dz1, 'pSteel');
+          for (const ex of [dx0, dx1]) bx(ex - 0.02, y0, dz0 + 0.04, ex + 0.02, y0 + 0.72, dz1, 'pSteel');
+          so(dx0, dz0, dx1, dz1, y0 + 0.76, 'metal', y0);
+          const sx = cx + r * 11.9, sz = z0 + 2.08;
+          K.xadd(G.pipe, MAT.pSteel, K.mat4(sx, y0, sz, 0, 0.035, 0.44, 0.035), false); K.xadd(G.pipe, MAT.pSteel, K.mat4(sx, y0 + 0.44, sz, 0, 0.17, 0.03, 0.17), false); K.xadd(G.pipe, MAT.pSteel, K.mat4(sx, y0, sz, 0, 0.12, 0.012, 0.12), false);
+          so(sx - 0.17, sz - 0.17, sx + 0.17, sz + 0.17, y0 + 0.47, 'metal', y0, { vault: true });
+          if (rr < 0.45) bx(cx + r * 12.2 - 0.11, y0 + 0.76, z0 + 2.6, cx + r * 12.2 + 0.11, y0 + 0.775, z0 + 2.83, 'white');   /* a letter on the desk */ }
         K.xadd(G.plane, MAT[(k + (up ? 1 : 0)) % 2 ? 'pPhoto1' : 'pPhoto0'], K.mat4(cx + r * 13.835, y0 + 1.9, z0 + 0.51, -r * Math.PI / 2, 0.2, 0.25, 1, 0, ((k * 37) % 11 - 5) * 0.012), false);   // [fix100] a snapshot taped up
         bx(cx + r * 11.2 - 0.25, y0, z0 + 0.25, cx + r * 11.2 + 0.25, y0 + 0.32, z0 + 0.85, 'pCopper');   // footlocker under the bunk
         if ((k + (up ? 1 : 0) + (r > 0 ? 0 : 1)) % 2 === 0) loot(k % 3 ? 'dresser' : 'nightstand', cx + r * 10.7, z0 + 0.55, 0.3, 'Footlocker', r * Math.PI / 2, H, up ? { floorY: y0 } : {});
-        bx(cx + r * 11.925 - 1.925, y0 + 3.1, z0 + 0.1, cx + r * 11.925 + 1.925, y0 + 3.2, z0 + 2.9, f => f === 'bot' ? 'pCinder' : null);   // cell ceiling
+        bx(cx + r * 11.925 - 1.925, y0 + 3.1, z0 + 0.1, cx + r * 11.925 + 1.925, y0 + 3.2, z0 + 2.9, f => f === 'bot' ? 'pCeil' : null);   // cell ceiling [wave3] a painted cast slab (was laid in cinder block)
       }
     }
     // the upper tier: floor + walkway (one slab each side), the landings, the railings, the stairs
     for (const r of [-1, 1]) {
-      K.box(cx + r * 11.0, 3.2, cz, 2.85, 3.4, 36, 0, f => f === 'top' ? 'pFloor' : f === 'bot' ? 'pCinder' : 'pBars');
+      K.box(cx + r * 11.0, 3.2, cz, 2.85, 3.4, 36, 0, f => f === 'top' ? 'pFloor' : f === 'bot' ? 'pCeil' : 'pBars');   /* [wave3] the tier slab's soffit is cast concrete, not block */
       K.deck(cx + r * 11.0, cz, 2.85, 36, 0, 3.4, { draw: false });
       railing(cx + r * 8.15, cz - 33.6, cx + r * 8.15, cz + 33.6, 3.4);
       for (const e of [-1, 1]) {
@@ -313,8 +322,10 @@ export function buildMap(K) {
     for (let k = 0; k <= 10; k++) { const jz = cz - 30 + k * 6; for (const sd of [-1, 1]) bx(cx + 1.8 + sd * 0.47 - 0.012, 6.32, jz - 0.03, cx + 1.8 + sd * 0.47 + 0.012, 6.99, jz + 0.03, 'darkMetal'); bx(cx + 1.3, 6.3, jz - 0.03, cx + 2.3, 6.34, jz + 0.03, 'darkMetal');
       if (k % 2 === 0) { bx(cx + 1.5, 6.32, jz + 2.7, cx + 2.1, 6.34, jz + 3.3, 'darkMetal'); for (let q = 0; q < 4; q++) bx(cx + 1.53, 6.315, jz + 2.75 + q * 0.14, cx + 2.07, 6.32, jz + 2.8 + q * 0.14, 'black'); } }   // diffusers
     // the bubble: an octagonal officers' station in the middle of the dayroom
-    K.xadd(G.oct, MAT.pSteel, K.mat4(cx, 0, cz, 0, 2.2, 1.1, 2.2));
-    K.xadd(G.oct, MAT.glass, K.mat4(cx, 1.1, cz, 0, 2.15, 1.4, 2.15));
+    K.xadd(G.oct, MAT.pConsole, K.mat4(cx, 0, cz, 0, 2.2, 1.1, 2.2));   /* [wave3] painted steel (the brushed map smeared into stripes round the octagon) */
+    K.xadd(G.oct, MAT.pGlassIn, K.mat4(cx, 1.1, cz, 0, 2.15, 1.4, 2.15));   /* [wave3] indoor glass: no mirrored forest from the sky map */
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) * Math.PI / 4; K.xadd(G.ubox, MAT.darkMetal, K.mat4(cx + Math.sin(a) * 2.15, 1.1, cz + Math.cos(a) * 2.15, a, 0.07, 1.4, 0.07), false); }   /* [wave3] the mullions at each corner */
+    K.xadd(G.oct, MAT.darkMetal, K.mat4(cx, 1.08, cz, 0, 2.24, 0.06, 2.24));   /* [wave3] the sill */
     K.xadd(G.oct, MAT.darkMetal, K.mat4(cx, 2.5, cz, 0, 2.4, 0.25, 2.4));
     K.xadd(G.oct, MAT.pScreen, K.mat4(cx, 0.95, cz, 0, 1.4, 0.3, 1.4));
     K.solid(cx, cz, 1.95, 1.95, 0, 2.75, 'metal', 0, { window: true }); K.solid(cx, cz, 1.95, 1.95, Math.PI / 4, 2.75, 'metal', 0, { window: true });
@@ -342,6 +353,7 @@ export function buildMap(K) {
         const z0 = cz + zb(k), o = { floorY: y0, house: H }, tx = cx + r * 13.78, tz = z0 + 2.25, fy = -r;   // the toilet-sink faces into the cell (−r along x)
         W.furnRec('bunk', cx + r * 11.95, z0 + 0.58, 0.53, Math.PI / 2, { ...o, w: 0.78, l: 1.95, name: 'the bunk', edge: [cx + r * 11.95 + 0.25, z0 + 1.02] });
         W.furnRec('chair', cx + r * 11.95 - 0.62, z0 + 0.98, 0.53, 0, { ...o, name: 'the edge of the bunk' });
+        W.furnRec('chair', cx + r * 11.9, z0 + 2.08, 0.47, 0, { ...o, name: 'the stool' });   /* [wave3] sit at the cell desk */
         W.furnRec('toilet', tx + fy * 0.42, tz, 0.41, fy > 0 ? Math.PI / 2 : -Math.PI / 2, { ...o, name: 'the steel toilet', lever: [tx + fy * 0.36, tz - 0.32 * r], leverY: 0.62 });   // [all-i] the flush button on the side of the bowl: clear of the tap above it
         W.furnRec('sink', tx + fy * 0.22, tz, 0.97, fy > 0 ? -Math.PI / 2 : Math.PI / 2, { ...o, tap: [tx + fy * 0.08, tz + 0.12 * r], tapY: 1.0 });
       }

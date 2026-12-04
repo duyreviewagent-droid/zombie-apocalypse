@@ -112,11 +112,18 @@ function mossyBark(src, seed) {
 // light through water (an emissive map on the lake's disc; uv 0.5,0.5 = the middle)
 function lakeGlowTex() {
   const r = rng(97);
+  /* [wave3] a soft caustic network (two noise fields' ridges, like light through rippled water) under a radial
+     falloff — the old texture drew 220 cartoon ellipses that printed as a tiled cell pattern */
+  void r;
   return canvas(256, 256, (g, w, h) => {
-    const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, '#9a9a9a'); gr.addColorStop(0.55, '#5a5a5a'); gr.addColorStop(0.9, '#141414'); gr.addColorStop(1, '#000'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    g.globalCompositeOperation = 'multiply';
-    for (let k = 0; k < 220; k++) { const x = r() * w, y = r() * h, rad = 6 + r() * 20; g.strokeStyle = `rgba(${150 + r() * 90 | 0},${150 + r() * 90 | 0},${150 + r() * 90 | 0},1)`; g.lineWidth = 2 + r() * 3; g.beginPath(); g.ellipse(x, y, rad, rad * (0.5 + r() * 0.5), r() * 3, 0, 7); g.stroke(); }
-    g.globalCompositeOperation = 'source-over';
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w - 0.5, v = y / h - 0.5, d = Math.hypot(u, v) * 2, fall = clamp(1 - Math.pow(d, 2.2), 0, 1);
+      const n1 = fbm(x / 26 + 3.1, y / 26 - 1.7), n2 = fbm(x / 19 - 5.3, y / 19 + 8.2), c1 = 1 - Math.abs(n1 - 0.5) * 7, c2 = 1 - Math.abs(n2 - 0.5) * 7;
+      const ca = Math.max(0, c1) ** 3 * 0.55 + Math.max(0, c2) ** 3 * 0.4, k = clamp(fall * (0.26 + ca * 0.8), 0, 1) * 255, i = (y * w + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = k; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
   });
 }
 // [realism] a rain puddle on a mud path (alpha: an irregular pool with a soft wet rim)
@@ -561,9 +568,26 @@ function dripstone(seed, up = false) {
 }
 // a cluster of mineral crystals (the glowing stuff)
 function crystals(seed) {
+  /* [wave3] real crystal habit: six-sided prisms with pointed terminations, in a cluster from a dark matrix rock;
+     uv.v runs 0 at the root → 1 at the tip, so the emissive map glows from inside up (no flat neon cones) */
   const r = rng(seed), out = [];
-  for (let i = 0; i < 7; i++) { const L = 0.25 + r() * 0.5, c = new THREE.CylinderGeometry(0, 0.06 + r() * 0.05, L, 6).translate(0, L / 2, 0); c.rotateZ((r() - 0.5) * 1.2); c.rotateY(r() * 6); c.translate((r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.3); out.push(c); }
-  return merge(out);
+  for (let i = 0; i < 9; i++) {
+    const L = 0.18 + r() * 0.5, rad = 0.035 + r() * 0.05, tip = rad * 1.8, pr = new THREE.CylinderGeometry(rad, rad * 1.08, L, 6, 1, true).translate(0, L / 2, 0), cap = new THREE.ConeGeometry(rad, tip, 6).translate(0, L + tip / 2, 0);
+    const c = mergeGeometries([keep(pr), keep(cap)]), p = c.attributes.position, uv = c.attributes.uv;
+    for (let k = 0; k < p.count; k++) uv.setXY(k, 0.5, Math.min(1, p.getY(k) / (L + tip)));
+    c.rotateZ((r() - 0.5) * (i ? 1.3 : 0.3)); c.rotateY(r() * 6); c.translate((r() - 0.5) * 0.32, -0.04, (r() - 0.5) * 0.32); out.push(c);
+  }
+  const g = merge(out); g.computeVertexNormals(); return g;
+}
+// [wave3] the crystals' inner glow: dim at the root, bright through the middle, a hot band near the tip, faint streaks
+function crystalGlowTex() {
+  const r = rng(53);
+  const t = canvas(32, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, '#0a0a0a'); gr.addColorStop(0.25, '#3a3a3a'); gr.addColorStop(0.7, '#9a9a9a'); gr.addColorStop(0.9, '#e8e8e8'); gr.addColorStop(1, '#ffffff');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 18; k++) { g.fillStyle = `rgba(0,0,0,${0.08 + r() * 0.12})`; g.fillRect(0, r() * h, w, 1 + r() * 3); }
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
 }
 // a bat: two wings and a body (flapped in the map's animation by scaling)
 function batGeo() {
@@ -670,7 +694,7 @@ export function jungleKit(K) {
     jLake: new THREE.MeshStandardMaterial({ color: 0x040a09, roughness: 0.06, metalness: 0.1, emissive: 0x2fd07a, emissiveMap: lakeGlowTex(), emissiveIntensity: 1.6, envMap: lakeEnv, envMapIntensity: 1, transparent: true, opacity: 0.96, ...(ripN ? { normalMap: ripN.clone(), normalScale: new THREE.Vector2(0.15, 0.15) } : {}) }),
     jCaveFloor: (() => { const rf = K.TX.relief(K.TX.gravelTexture(), 1.2); return std({ ...rf, color: 0x6a6258, roughness: 0.75, envMap: caveEnv, emissive: 0x8a8070, emissiveMap: rf.map, emissiveIntensity: 0.75 }); })(),   // [push] bounce fill: the gravel floor never goes pitch black
     jSand: std({ map: K.TX.sandTexture(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    jCrystal: std({ color: 0x2f8a50, emissive: 0x2bd968, emissiveIntensity: 1.3, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.82, envMap: caveEnv }),   // [realism] glowing green glass, not blown-out white
+    jCrystal: std({ color: 0x2a7a48, emissive: 0x36e070, emissiveMap: crystalGlowTex(), emissiveIntensity: 1.5, roughness: 0.1, metalness: 0.05, flatShading: true, transparent: true, opacity: 0.9, envMap: caveEnv }),   /* [wave3] faceted, glowing from the root up (emissiveMap by height) */   // [realism] glowing green glass, not blown-out white
     jBat: std({ color: 0x1a1612, roughness: 0.9, side: THREE.DoubleSide }),
     jHull: std({ map: hullTex(), roughness: 0.6, side: THREE.DoubleSide }),
     jCanvasGreen: std({ map: tentTex([70, 82, 52], 31), roughness: 1, side: THREE.DoubleSide }),
@@ -1019,4 +1043,95 @@ export function villageKit(K) {
   M.vWire.map.repeat.set(1, 1);
   VK = { K, M, G };
   return VK;
+}
+
+// ================================================================ [wave3] the jungle's wildlife: capuchin monkeys
+// sitting on the big trees' low limbs, scarlet / blue-and-gold macaws perched along them, caimans basking on the
+// river banks. Shaped primitives merged per animal, coloured by vertex colours (linear, from sRGB hexes) over one
+// fur / scale texture; the head, tail and the caiman's jaw are their own meshes for a couple of rotations a frame.
+function wildFurTex() {
+  const r = rng(301);
+  return canvas(128, 128, (g, w, h) => {
+    g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, w, h); g.lineCap = 'round';
+    for (let i = 0; i < 2600; i++) { const x = r() * w, y = r() * h, a = 1.4 + (r() - 0.5) * 0.6, l = 2 + r() * 5; g.strokeStyle = r() < 0.5 ? `rgba(60,60,60,${0.2 + r() * 0.3})` : `rgba(255,255,255,${0.2 + r() * 0.3})`; g.lineWidth = 0.6 + r() * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  });
+}
+function scaleTex() {   // caiman hide: rows of rectangular scutes, dark seams, a wet mottle
+  const r = rng(303);
+  return canvas(128, 128, (g, w, h) => {
+    g.fillStyle = '#b8b8b0'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 10) for (let x = (y / 10) % 2 ? 6 : 0; x < w; x += 12) { const k = 150 + r() * 80 | 0; g.fillStyle = `rgb(${k},${k},${k - 6})`; g.fillRect(x + 1, y + 1, 10, 8); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 3, y + 2, 5, 2); }
+    for (let k = 0; k < 40; k++) { const x = r() * w, y = r() * h, rad = 5 + r() * 14, gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, 'rgba(30,30,20,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+  });
+}
+let WK = null;
+export function wildKit(K) {
+  if (WK && WK.K === K) return WK;
+  const PI = Math.PI, UP = V(0, 1, 0), lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+  const prep = (g, col) => { g = keep(g); g.computeVertexNormals(); const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const v = typeof col === 'function' ? col(p.getX(i), p.getY(i), p.getZ(i)) : col; c[i * 3] = v[0]; c[i * 3 + 1] = v[1]; c[i * 3 + 2] = v[2]; } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g; };
+  const mg = parts => { const m = mergeGeometries(parts); m.computeBoundingSphere(); return m; };
+  const ell = (rx, ry, rz, x, y, z, ws = 10, hs = 8) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz).translate(x, y, z);
+  const seg = (a, b, r0, r1, n = 7) => { const d = V().subVectors(b, a), L = d.length(); const g = new THREE.CylinderGeometry(r1, r0, L, n, 1); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize())); g.translate(a.x, a.y, a.z); return g; };
+  const tube = (pts, r0, r1, n = 6, S = 12) => { const cv = new THREE.CatmullRomCurve3(pts), g = new THREE.TubeGeometry(cv, S, 1, n, false), p = g.attributes.position, c = V();
+    for (let i = 0; i < p.count; i++) { const t = Math.floor(i / (n + 1)) / S; cv.getPointAt(t, c); const rr = r0 + (r1 - r0) * t; p.setXYZ(i, c.x + (p.getX(i) - c.x) * rr, c.y + (p.getY(i) - c.y) * rr, c.z + (p.getZ(i) - c.z) * rr); } return g; };
+  const DARK = lin(0x141210), std = o => new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true, ...o });
+  const M = { wFur: std({ map: wildFurTex(), roughness: 0.95 }), wFeather: std({ roughness: 0.55 }), wHide: std({ map: scaleTex(), roughness: 0.45, metalness: 0.05 }) };
+  const G = {};
+  // ---- the capuchin, sitting (seat on the branch top at y 0, facing +z): dark body, a cream face, throat and
+  // shoulders under a black cap; knees up, one arm on a knee; the long tail hangs down behind the branch
+  {
+    const BR = lin(0x3a2a1e), CR = lin(0xe6d2a8), FACE = lin(0xc8a088);
+    const b = [prep(ell(0.085, 0.13, 0.075, 0, 0.17, 0.005).rotateX(0.15), (x, y, z) => y > 0.2 && z > 0.02 ? CR : BR), prep(ell(0.1, 0.07, 0.09, 0, 0.06, -0.01), BR)];
+    for (const s of [-1, 1]) {
+      const K0 = V(s * 0.07, 0.13, 0.12);
+      b.push(prep(seg(V(s * 0.06, 0.05, 0.0), K0, 0.04, 0.03), BR), prep(seg(K0, V(s * 0.06, 0.0, 0.14), 0.028, 0.022), BR), prep(ell(0.025, 0.014, 0.045, s * 0.06, 0.0, 0.17, 6, 4), DARK));
+      const E = s > 0 ? V(0.11, 0.13, 0.07) : V(-0.1, 0.16, 0.1), Hd = s > 0 ? V(0.08, 0.13, 0.14) : V(-0.04, 0.14, 0.16);
+      b.push(prep(seg(V(s * 0.08, 0.24, 0.01), E, 0.028, 0.022), (x, y) => y > 0.2 ? CR : BR), prep(seg(E, Hd, 0.022, 0.018), BR), prep(ell(0.022, 0.016, 0.028, Hd.x, Hd.y, Hd.z, 6, 4), DARK));
+    }
+    const hd = [prep(ell(0.06, 0.06, 0.055, 0, 0.03, 0), CR), prep(ell(0.063, 0.035, 0.058, 0, 0.065, -0.008), DARK), prep(ell(0.04, 0.045, 0.03, 0, 0.015, 0.04), FACE), prep(ell(0.028, 0.022, 0.025, 0, -0.012, 0.06), FACE)];
+    for (const s of [-1, 1]) { hd.push(prep(ell(0.009, 0.009, 0.006, s * 0.018, 0.028, 0.066, 6, 4), DARK), prep(ell(0.012, 0.016, 0.008, s * 0.058, 0.03, -0.005, 6, 4), FACE)); }
+    G.monkey = { body: mg(b), head: mg(hd), HP: V(0, 0.29, 0.02), tail: mg([prep(tube([V(0, 0, 0), V(0, -0.04, -0.1), V(0, -0.25, -0.13), V(0.01, -0.5, -0.09), V(0.04, -0.6, 0.0), V(0.03, -0.55, 0.05)], 0.022, 0.012), BR)]), TP: V(0, 0.05, -0.07) };
+  }
+  // ---- the macaws, perched (feet on the branch at y 0, facing +z): body, wings folded down the sides (the
+  // scarlet's yellow and blue bands / the blue-and-gold's blue back), the long tail, a bare white face, hooked beak
+  const macaw = (main, belly, band, flight, tailC) => {
+    const b = [prep(ell(0.055, 0.095, 0.06, 0, 0.12, 0.0).rotateX(-0.3), (x, y, z) => z > 0.02 ? belly : main)];
+    for (const s of [-1, 1]) b.push(prep(ell(0.018, 0.1, 0.05, 0, 0, 0).rotateX(-0.35).translate(s * 0.05, 0.1, -0.02), (x, y) => y > 0.15 ? main : y > 0.09 ? band : flight));
+    b.push(prep(new THREE.ConeGeometry(0.03, 0.42, 6).scale(1, 1, 0.4).rotateX(PI - 0.35).translate(0, -0.12, -0.11), (x, y) => y < -0.18 ? flight : tailC));
+    for (const s of [-1, 1]) b.push(prep(ell(0.012, 0.02, 0.016, s * 0.02, 0.012, 0.02, 6, 4), lin(0x3a3a3a)));
+    const hd = [prep(ell(0.04, 0.042, 0.045, 0, 0.0, 0.0), main), prep(new THREE.ConeGeometry(0.022, 0.06, 8).rotateX(PI / 2 + 0.7).translate(0, -0.02, 0.05), lin(0xe8dcc8)), prep(ell(0.016, 0.014, 0.02, 0, -0.035, 0.035, 6, 4), DARK)];
+    for (const s of [-1, 1]) { hd.push(prep(ell(0.012, 0.024, 0.026, s * 0.03, -0.004, 0.02, 6, 4), lin(0xf4f0e8)), prep(ell(0.007, 0.007, 0.006, s * 0.036, 0.008, 0.016, 6, 4), DARK)); }
+    return { body: mg(b), head: mg(hd), HP: V(0, 0.215, 0.025) };
+  };
+  G.macaw = [macaw(lin(0xc8201a), lin(0xc8201a), lin(0xf2c21a), lin(0x2050b8), lin(0xc02018)), macaw(lin(0x1c5cb0), lin(0xf0b020), lin(0x2a78c8), lin(0x1a3a90), lin(0x2058a8))];
+  // ---- the caiman, basking (belly on the ground, facing +z, ~2.1 m): a flat armoured body with rows of raised
+  // scutes, legs splayed out, a long head with eyes and nostrils on top, a lower jaw that gapes, a crested tail
+  {
+    const BK = lin(0x4a4a34), SID = lin(0x6a6a48), BEL = lin(0xc8c09a), TOO = lin(0xece6d0), MOUTH = lin(0xd8c890);
+    const b = [prep(new THREE.SphereGeometry(1, 16, 10).scale(0.24, 0.1, 0.52).translate(0, 0.11, 0.08), (x, y) => y < 0.07 ? BEL : Math.abs(x) > 0.17 ? SID : BK), prep(ell(0.14, 0.08, 0.16, 0, 0.11, 0.56), (x, y) => y < 0.06 ? BEL : BK)];
+    for (let z = -0.35; z <= 0.5; z += 0.09) for (const x of [-0.11, -0.04, 0.04, 0.11]) b.push(prep(ell(0.026, 0.018, 0.034, x, 0.205 - Math.abs(x) * 0.25 - Math.max(0, Math.abs(z - 0.08) - 0.3) * 0.15, z, 5, 3), BK));
+    for (const s of [-1, 1]) {
+      b.push(prep(seg(V(s * 0.17, 0.09, 0.38), V(s * 0.3, 0.05, 0.47), 0.05, 0.035), SID), prep(seg(V(s * 0.3, 0.05, 0.47), V(s * 0.34, 0.015, 0.56), 0.035, 0.03), SID), prep(ell(0.05, 0.014, 0.05, s * 0.36, 0.012, 0.6, 6, 4), SID));
+      b.push(prep(seg(V(s * 0.18, 0.09, -0.2), V(s * 0.33, 0.06, -0.28), 0.07, 0.045), SID), prep(seg(V(s * 0.33, 0.06, -0.28), V(s * 0.38, 0.015, -0.16), 0.045, 0.035), SID), prep(ell(0.06, 0.015, 0.06, s * 0.4, 0.012, -0.12, 6, 4), SID));
+    }
+    const hd = [prep(ell(0.12, 0.065, 0.13, 0, 0.02, 0.04), (x, y) => y < 0 ? BEL : BK), prep(new THREE.SphereGeometry(1, 12, 8).scale(0.085, 0.04, 0.27).translate(0, 0.0, 0.3), (x, y) => y < -0.01 ? MOUTH : BK)];
+    for (const s of [-1, 1]) {
+      hd.push(prep(ell(0.032, 0.026, 0.034, s * 0.055, 0.07, 0.07, 8, 6), BK), prep(ell(0.012, 0.014, 0.01, s * 0.06, 0.08, 0.1, 6, 4), lin(0x8a7a20)), prep(ell(0.012, 0.01, 0.012, s * 0.016, 0.035, 0.55, 6, 4), BK));
+      for (let k = 0; k < 9; k++) { const z = 0.1 + k * 0.05; hd.push(prep(new THREE.ConeGeometry(0.008, 0.026, 4).rotateX(PI).translate(s * (0.08 - k * 0.006), -0.035, z), TOO)); }
+    }
+    const jaw = [prep(new THREE.SphereGeometry(1, 12, 6, 0, PI * 2, PI / 2, PI / 2).scale(0.085, 0.045, 0.3).translate(0, 0, 0.26), (x, y) => y > -0.005 ? MOUTH : BEL)];
+    for (const s of [-1, 1]) for (let k = 0; k < 8; k++) jaw.push(prep(new THREE.ConeGeometry(0.007, 0.022, 4).translate(s * (0.07 - k * 0.006), 0.01, 0.12 + k * 0.05), TOO));
+    const tl = tube([V(0, 0, 0), V(0, -0.02, -0.35), V(0.04, -0.06, -0.7), V(0.12, -0.08, -1.05)], 0.15, 0.02, 7); tl.scale(1, 0.75, 1);
+    const tail = [prep(tl, (x, y, z) => { const t = Math.min(1, Math.max(0, -z / 1.05)); return y < -0.08 * t - (0.15 - 0.13 * t) * 0.4 ? BEL : BK; })];
+    for (let k = 0; k < 12; k++) { const t = k / 12, z = -0.08 - t * 0.95, x = t * t * 0.11; for (const s of (t < 0.4 ? [-1, 1] : [0])) tail.push(prep(new THREE.ConeGeometry(0.018 * (1 - t * 0.6), 0.05 * (1 - t * 0.5), 4).translate(x + s * 0.035, 0.09 * (1 - t) + 0.01 - t * 0.07, z), BK)); }
+    G.caiman = { body: mg(b), head: mg(hd), HP: V(0, 0.1, 0.64), jaw: mg(jaw), JP: V(0, -0.02, 0.06), tail: mg(tail), TP: V(0, 0.11, -0.42) };
+  }
+  // a low limb grown out of a big trunk (along +x from the trunk's middle): the perch
+  { const pts = [V(0, -0.45, 0), V(1.2, -0.12, 0.05), V(2.6, 0.12, -0.05), V(4.2, 0.6, 0.1)], cv = new THREE.CatmullRomCurve3(pts), smp = [];
+    G.limb = taperTube(pts, 0.34, 0.07, 8, 2);
+    for (let i = 0; i <= 60; i++) { const t = i / 60, c = cv.getPointAt(t); smp.push([c.x, c.y, c.z, lerp(0.34, 0.07, t)]); }
+    /* the limb's top surface at x along it: [y, z] (where an animal sits) */
+    G.limbTop = lx => { let b = smp[0]; for (const q of smp) if (Math.abs(q[0] - lx) < Math.abs(b[0] - lx)) b = q; return [b[1] + b[3] * 0.95, b[2]]; }; }
+  WK = { K, M, G };
+  return WK;
 }

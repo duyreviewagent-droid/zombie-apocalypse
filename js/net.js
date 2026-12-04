@@ -18,6 +18,8 @@ import { refreshHitShapes, damage as rawDamage } from './combat.js';
 import { C } from './state.js';
 import { styleFemale } from './hair.js';
 import { P2PSocket, supported } from './p2p.js';
+import { worn as armWorn, state as armState, ARMOR_ORDER, ARMOR_DEF, armorModel } from './armor.js';   // [wave3] your armour, on your body on everyone's screen
+import { Pack } from './backpack.js';   // [wave3] (only its body measure: a friend's vest is cut to their torso)
 export { supported };
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -34,8 +36,9 @@ const DIFF_LIST = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard'], ['e
 const HOLD = new Set(['Death_D', 'Hit_Knockback']), LOOP = new Set(['Fixing_Kneeling']);
 // [mplobby] the host's game rules: picked in the room, synced to everyone (room meta 'opts'), carried in the start
 // settings (settings.opts) — mp.js makes them happen in the game. Defaults = how online play always worked.
-export const OPT_DEF = { spawn: 'group', pvp: 0, ff: 1, revive: 5, lives: 0, zmul: 1, bosses: 1, giant: 1, tod: 'auto', weather: 'random', loot: 'shared', voice: 1, text: 1 };
+export const OPT_DEF = { mode: 'story', /* [content] mpmodes.js */ spawn: 'group', pvp: 0, ff: 1, revive: 5, lives: 0, zmul: 1, bosses: 1, giant: 1, tod: 'auto', weather: 'random', loot: 'shared', voice: 1, text: 1 };
 export const OPT_UI = [
+  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue']]],   // [content] mpmodes.js runs the modes
   ['spawn', 'SPAWN', [['group', 'All together'], ['random', 'Random spread']]],
   ['pvp', 'PLAYERS ARE', [[0, 'One team'], [1, 'Enemies (PvP)']]],
   ['ff', 'FRIENDLY FIRE', [[1, 'On'], [0, 'Off']]],
@@ -86,6 +89,8 @@ export function players() {
 }
 // remote players as game units (what a zombie can chase and claw): { s, team 0, hp, alive, remote, netId, name, sph, head }
 export function proxies() { const a = []; for (const p of PL.values()) if (p.R) a.push(p.R.u); return a; }
+// [content] is this friend's name tag on screen right now (in view, not behind a wall)? (mp.js: the off-screen arrows)
+export function tagShown(id) { const p = PL.get(id); return !!(p && p.R && p.R.tag.style.display !== 'none' && p.R.s.visible); }
 export function remoteOf(u) { return u && u.remote ? u : null; }
 export function zombieByNetId(id) { return ZM.get(id) || Z.list.find(u => u.netId === id) || null; }
 // raw messages: send(obj) to the server (t: 'chat' | 'rtc' | 'event' ...). on(type, fn) to hear server messages.
@@ -97,9 +102,11 @@ export function event(type, data = {}, opt = {}) {
   if (!S.code) return;
   const d = { k: 'ev', type, data };
   if (opt.sticky && isHost()) { sticky.push(d); if (sticky.length > 60) sticky.shift(); }
+  if (type === 'secret' && data && data.id) secretsSeen.add(String(data.id));   // [wave3] (told to anyone who joins later)
   ev(d, opt.to);
 }
 const sticky = [];
+const secretsSeen = new Set();   // [wave3] secret stashes found in this game (by anyone): a late joiner's full sync carries them
 function ev(d, to) { send(to != null ? { t: 'event', d, to } : { t: 'event', d }); }
 
 export function init(ctx) {
@@ -261,7 +268,7 @@ function setChar(q, c) {
   q.char = c || null;
   const m = me();
   if (q !== m && c && m.char === c && localId > q.id) { m.char = null; m.ready = false; ev({ k: 'char', c: null }); toast(`${q.name} took that character first — pick another`, 'bad'); }
-  if (q.R && c && X.lookPuppet) try { X.lookPuppet(q.R.s, c, q.R.body); } catch { }
+  if (q.R && c && X.lookPuppet) try { X.lookPuppet(q.R.s, c, q.R.body); q.R.s.root.traverse(o => { if (o.userData) o.userData.armOff = null; }); q.R.armBits = -1; } catch { }   /* [wave3] the new look's hat goes back under the helmet */
 }
 export function myChar() { return me().char || null; }
 function addPlayer(id, name, quiet) {
@@ -301,7 +308,7 @@ function onEvent(from, d) {
     case 'doors': if (from === S.hostId && !isHost() && S.ready) applyDoors(d.l); break;
     case 'search': if (S.ready && optOf('loot') !== 'individual') applySearch(d.keys, from, d.taken); break;   // [mplobby] each their own loot: what the others searched stays full for you
     case 'noise': if (isHost()) C.noises.push({ x: d.x, z: d.z, t: C.t, loud: d.loud }); break;
-    case 'ev': emitEv({ k: d.type, ...(d.data || {}), from }); break;
+    case 'ev': if (d.type === 'secret' && d.data && d.data.id) secretsSeen.add(String(d.data.id)); emitEv({ k: d.type, ...(d.data || {}), from }); break;   // [wave3] remember found secrets
   }
 }
 function emitEv(e) { if (cb.onEvent) try { cb.onEvent(e); } catch (er) { console.error(er); } }
@@ -311,6 +318,7 @@ function startGame(settings, late) {
   S.started = true; S.settings = settings;
   closeLobby();
   if (S.inGame) { S.ready = false; return; }   // (a rejoin: we're already playing; we ask for the world again)
+  secretsSeen.clear();   // [wave3] a new game
   S.inGame = true;
   if (!isHost()) becomeClient();
   if (cb.onStart) cb.onStart({ ...settings, late, host: isHost(), players: players() });
@@ -336,8 +344,9 @@ function myState() {
   const veh = X.getVehicle ? X.getVehicle() : null;
   return [r2(s.pos.x), r2(s.pivot.position.y), r2(s.pos.z), r2(s.yaw), r2(s.vel.x), r2(s.vel.z), r2(s.aimYaw), r2(s.aimPitch), r1(s.combatW), s.crouchW > 0.5 ? 1 : 0,
     a ? [s.act, r2(a.t), a.opt.rate || 1, (a.opt.hold ? 1 : 0) | (a.opt.loop ? 2 : 0)] : 0, up ? [s.up, r2(up.t), up.opt.rate || 1, up.opt.loop ? 2 : 0] : 0,
-    weap || 0, Math.round(P.hp), P.alive ? 1 : 0, s.jump.st === 'prep' || s.jump.st === 'air' ? 1 : 0, P.body || 'human', veh || 0, s.visible ? 1 : 0];
+    weap || 0, Math.round(P.hp), P.alive ? 1 : 0, s.jump.st === 'prep' || s.jump.st === 'air' ? 1 : 0, P.body || 'human', veh || 0, s.visible ? 1 : 0, armBits()];   /* [wave3] [19] the armour you wear (bits of ARMOR_ORDER) */
 }
+function armBits() { try { if (!armState()) return 0; let b = 0; for (const id of armWorn()) { const i = ARMOR_ORDER.indexOf(id); if (i >= 0) b |= 1 << i; } return b; } catch { return 0; } }
 
 // ---------------------------------------------------------------- the host's world, out to everyone
 let nidN = 0;
@@ -358,7 +367,7 @@ function worldSnap() {
     if (!u.active) continue;
     const s = u.s; if (!nearAny(s.pos.x, s.pos.z, 140)) continue;
     const f = (u.alive ? 1 : 0) | (u.big ? 2 : 0) | (u.runner ? 4 : 0) | (u.z && u.z.down > 0 ? 8 : 0) | (u.crawl ? 16 : 0) | (u.limp ? 32 : 0) | (u.z && u.z.state === 'chase' ? 64 : 0) | (u.turned ? 128 : 0);
-    w.z.push([nid(u), r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.vel.x), r2(s.vel.z), f, ...actPack(s), Z.pool.indexOf(u), u.variant || 0, r2(s.root.scale.x), Math.round(u.hp), u.bossT || 0, ...(u.bossT ? [Math.round(u.maxHp)] : [])]);   // [13]: boss type (bosses.js); [14] [mpboss] a boss's full hp (for the client's boss bar)
+    w.z.push([nid(u), r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.vel.x), r2(s.vel.z), f, ...actPack(s), Z.pool.indexOf(u), u.variant || 0, r2(s.root.scale.x), Math.round(u.hp), u.bossT || u.specT || 0, ...(u.bossT ? [Math.round(u.maxHp)] : [])]);   // [13]: boss type (bosses.js) [content] or special type; [14] [mpboss] a boss's full hp (for the client's boss bar)
   }
   const ppl = X.people ? X.people() : [];
   for (let i = 0; i < ppl.length; i++) {
@@ -383,13 +392,19 @@ function watchWorld() {
 }
 function fullSync() {
   const W = X.world;
-  return { k: 'full', doors: W.doors.map((D, i) => [i, D.want ? 1 : 0, D.broken ? 1 : 0, 1]), searched: W.containers.filter(c => c.searched).map(cKey), sticky, shared };
+  /* [wave3] + every secret stash already found (ours, the friends' — and the host's own run state, which survives a map reload) */
+  const sec = new Set(secretsSeen); try { const f = X.G && X.G.armor && X.G.armor.found; if (f && typeof f === 'object') for (const id in f) if (f[id] && /^secret\./.test(id)) sec.add(id); } catch { }
+  return { k: 'full', doors: W.doors.map((D, i) => [i, D.want ? 1 : 0, D.broken ? 1 : 0, 1]), searched: W.containers.filter(c => c.searched).map(cKey), sticky, shared, secrets: [...sec].slice(0, 200) };
 }
 function applyFull(d) {
   applyDoors(d.doors || []);
   if (optOf('loot') !== 'individual') applySearch(d.searched || [], S.hostId);   // [mplobby]
   Object.assign(shared, d.shared || {});
   for (const e of d.sticky || []) emitEv({ k: e.type, ...(e.data || {}), from: S.hostId, replay: true });
+  /* [wave3] the secrets the others already found: gone for us too (shared loot), and mp.js says how many */
+  const sec = Array.isArray(d.secrets) ? d.secrets.filter(id => typeof id === 'string').slice(0, 200) : [];
+  for (const id of sec) { secretsSeen.add(id); emitEv({ k: 'secret', id, from: S.hostId, replay: true }); }
+  emitEv({ k: 'secretsKnown', n: sec.length, ids: sec, from: S.hostId, replay: true });
 }
 function applyDoors(l) {
   const W = X.world;
@@ -478,6 +493,8 @@ function makePuppet(p, body) {
   tag.innerHTML = `<b>${X.speakerIcon || ''}<span></span></b><i><s></s></i><u>DOWN · HELP THEM UP</u>`; netTags.appendChild(tag);
   const R = { p, u, s, body, buf: [], mel, guns: {}, weap: null, tag, tagName: tag.querySelector('b span'), tagHp: tag.querySelector('s'), losT: 0, seen: true, veh: null, lastYaw: null };
   R.tagName.textContent = p.name; tag.classList.toggle('long', p.name.length > 16);
+  try { R.fr = restFrames(s, body); } catch (e) { R.fr = null; }   // [wave3] where armour sits on this body (its rest pose, now)
+  R.armBits = 0; R.arm = [];
   return R;
 }
 function killPuppet(R) {
@@ -522,6 +539,9 @@ function playersStep(dt) {
     const a = o.a, s = R.s, u = R.u;
     // [x, y, z, yaw, vx, vz, aimYaw, aimPitch, combat, crouch, act, up, weap, hp, alive, jump, body, veh, visible]
     u.hp = a[13]; u.alive = !!a[14]; R.veh = a[17] || null;
+    if ((a[19] | 0) !== R.armBits) dressPuppet(R, a[19] | 0);   /* [wave3] their armour changed */
+    if (u.alive) u.out = false;   /* [wave3] gave up: the tag says so (mp.js sets u.out) */
+    { const dl = u.out ? 'GAVE UP' : 'DOWN · HELP THEM UP'; if (R.downLbl !== dl) { R.downLbl = dl; const e = R.tag.querySelector('u'); if (e) e.textContent = dl; } }
     deadPose(s, !u.alive);
     // in a car (driving, or riding with someone): the car on our screen goes where theirs is; they're inside it
     // ['c' car | 'b' bike, index, x, z, yaw] — or ['r', driver id] for a passenger
@@ -551,12 +571,90 @@ function playersStep(dt) {
       const sc = clamp(9 / dist, 0.5, 1.15);
       if (!R.tagW) { R.tagW = R.tag.offsetWidth || 120; R.tagH = R.tag.offsetHeight || 40; }   // (measured once per name)
       const tw = R.tagW * sc / 2 + 6, th = R.tagH * sc + 6;   // [fix100] keep the whole tag on screen
-      R.tag.style.transform = `translate(${clamp((projV.x * 0.5 + 0.5) * innerWidth, tw, Math.max(tw, innerWidth - tw)).toFixed(1)}px, ${clamp((-projV.y * 0.5 + 0.5) * innerHeight, th, innerHeight - 6).toFixed(1)}px) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
-      R.tag.style.opacity = clamp((80 - dist) / 20, 0, 1).toFixed(2);
+      const tx = clamp((projV.x * 0.5 + 0.5) * innerWidth, tw, Math.max(tw, innerWidth - tw)), ty = clamp((-projV.y * 0.5 + 0.5) * innerHeight, th, innerHeight - 6);
+      R.tag.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) translate(-50%, -100%) scale(${sc.toFixed(3)})`;
+      /* [wave3] a friend close up: their tag under the top-centre HUD (clock, zombie counter, ROOM pill) goes faint, not on top of it */
+      let under = false; for (const r of topHud) if (tx + tw - 6 > r.left && tx - tw + 6 < r.right && ty - th + 6 < r.bottom && ty > r.top) { under = true; break; }
+      R.tag.style.opacity = (clamp((80 - dist) / 20, 0, 1) * (under ? 0.18 : 1)).toFixed(2);
       R.tagHp.style.width = clamp(u.hp, 0, 100) + '%';
       R.tag.classList.toggle('down', !u.alive);
       if (R.foe !== !!optOf('pvp')) { R.foe = !!optOf('pvp'); R.tag.classList.toggle('foe', R.foe); }   // [mplobby] PvP: enemies' names in red
       R.tag.classList.toggle('talk', !!(X.speaking && X.speaking(p.id)));
+    }
+  }
+}
+// ---------------------------------------------------------------- [wave3] a friend's armour, on their puppet
+// armor.js fits YOUR pieces to your measured body (its own singleton); a friend's are its stock models (armorModel),
+// stretched to their body: the vest to the torso the backpack's measure finds (cached per body + look), the helmet round
+// the skull (Head → HeadTop_End), pads on the knees and elbows. Frames are taken at the puppet's rest moment (like
+// backpack.js's Pack): a group on the bone that undoes the bone's turn, so its axes are the body's (x left, y up, z fwd)
+const ARM_HAT = /Headwear|hat\b|beanie|cowboy|cap\b|hair|beard/i;
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _w1 = V(), _w2 = V(), _sc = V();
+let measPack = null; const torsoFit = {};
+function restFrames(s, body) {
+  const B = s.B; if (!B || !B.Spine2) return null;
+  s.pivot.updateMatrixWorld(true);
+  const pq = s.pivot.getWorldQuaternion(new THREE.Quaternion()), pqi = pq.clone().invert();
+  const fr = bone => { if (!bone) return null; bone.getWorldQuaternion(_q1); bone.getWorldScale(_sc); return { bone, q: _q1.clone().invert().multiply(pq), k: 1 / (_sc.x || 1) }; };
+  const rel = (a, b) => (a && b ? b.getWorldPosition(_w2).sub(a.getWorldPosition(_w1)).applyQuaternion(pqi).clone() : null);
+  const out = { torso: fr(B.Spine2), head: fr(B.Head), limbs: [] };
+  if (out.head) { const top = rel(B.Head, B.HeadTop_End); out.head.top = top && top.y > 0.08 && top.y < 0.4 ? top : V(0, 0.19, 0.02); }
+  for (const [b, c, knee] of [[B.LeftLeg, B.LeftFoot, 1], [B.RightLeg, B.RightFoot, 1], [B.LeftForeArm, B.LeftHand, 0], [B.RightForeArm, B.RightHand, 0]]) {
+    const f = fr(b), ax = rel(b, c); if (!f || !ax || ax.lengthSq() < 1e-6) continue;
+    f.ax = ax.normalize(); f.knee = !!knee; out.limbs.push(f);
+  }
+  // the torso: neck to hips (and its depth / width) from the skin, measured once per body + look
+  const key = body + '|' + (s.root.userData.lookKey || s.root.uuid);
+  if (!torsoFit[key]) {
+    try { measPack ||= new Pack(X.scene); measPack.sol = null; measPack.fits = {}; measPack.wear(s, body); const F = measPack.F; measPack.detach(); torsoFit[key] = F; } catch (e) { torsoFit[key] = null; }
+  }
+  out.F = torsoFit[key];
+  return out;
+}
+function frameOn(f) { const h = new THREE.Group(); h.quaternion.copy(f.q); h.scale.setScalar(f.k); f.bone.add(h); return h; }
+function dressPuppet(R, bits) {
+  R.armBits = bits;
+  for (const o of R.arm) { o.removeFromParent(); o.traverse(m => { if (m.isMesh && m.geometry) m.geometry.dispose(); }); } R.arm = [];   /* [wave3] (each swap built new pieces: free their buffers; a shared one just re-uploads) */
+  const s = R.s, fr = R.fr; if (!fr) return;
+  const ids = ARMOR_ORDER.filter((id, i) => bits & (1 << i)), by = sl => ids.find(id => ARMOR_DEF[id] && ARMOR_DEF[id].slot === sl);
+  const tId = by('torso'), hId = by('head'), lId = by('limbs');
+  const mesh = g => g.traverse(o => { if (o.isMesh) { o.castShadow = !C.mobile; o.receiveShadow = false; } });
+  if (tId && fr.torso) {   // the stock vest (neck .19 / hips -.33, chest .11 / back -.11 / sides .15) stretched to theirs
+    const h = frameOn(fr.torso), w = armorModel(tId), g = w.children[0], F = fr.F;
+    let sy = 1, sx = 1, sz = 1, zc = 0, hips = -0.33;
+    if (F && F.prof && F.prof.length) {
+      const rows = F.prof.filter(r => r.y >= F.hipsY && r.y <= F.top), n = Math.max(1, rows.length);
+      const mf = rows.reduce((a, r) => a + r.f, 0) / n, mb = rows.reduce((a, r) => a + r.b, 0) / n, ms = rows.reduce((a, r) => a + r.s, 0) / n;
+      const cl = v => Math.max(0.75, Math.min(1.4, v));
+      sy = cl((F.top - F.hipsY) / 0.52); sx = cl(ms / 0.15) * 1.04; sz = cl((mf - mb) / 0.215) * 1.06; zc = (mf + mb) / 2; hips = F.hipsY;
+    }
+    if (g) g.position.set(0, 0, 0);
+    w.scale.set(sx, sy, sz); w.position.set(0, hips + 0.33 * sy, zc);
+    h.add(w); mesh(w); R.arm.push(h);
+  }
+  if (hId && fr.head) {   // the stock helmet is made round a skull centred 10 cm under its top
+    const h = frameOn(fr.head), m = armorModel(hId), t = fr.head.top, k = Math.max(0.9, Math.min(1.12, t.y / 0.21));
+    m.scale.setScalar(k); m.position.set(t.x, t.y - 0.1 * k, t.z);
+    h.add(m); mesh(m); R.arm.push(h);
+  }
+  // their own hat / hair / beard goes under the helmet (an open-face riot helmet leaves the beard)
+  const open = hId && ARMOR_DEF[hId].look === 'riotH';
+  s.root.traverse(o => {
+    if (!o.isMesh) return; const nm = o.name + ' ' + ((o.material && o.material.name) || ''); if (!ARM_HAT.test(nm)) return;
+    const hide = !!hId && !(open && /beard/i.test(nm));
+    if (hide && !o.userData.armOff) { o.userData.armOff = { v: o.visible, lk: !!o.userData.lkOff }; o.visible = false; o.userData.lkOff = true; }
+    else if (!hide && o.userData.armOff) { const a = o.userData.armOff; o.userData.armOff = null; o.visible = a.v; o.userData.lkOff = a.lk; }
+  });
+  if (lId) {
+    for (const f of fr.limbs) {
+      const src = armorModel(lId), pad = src.children[0]; if (!pad) continue;
+      const h = frameOn(f), Y = f.ax.clone().negate(), out = V(0, 0, f.knee ? 1 : -1);
+      const Zv = out.addScaledVector(Y, -out.dot(Y)); if (Zv.lengthSq() < 1e-6) Zv.set(1, 0, 0); Zv.normalize();
+      const Xv = V().crossVectors(Y, Zv);
+      pad.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(Xv, Y, Zv));
+      pad.position.copy(f.ax).multiplyScalar(f.knee ? 0.015 : 0.005);
+      if (!f.knee) pad.scale.setScalar(0.78);
+      h.add(pad); mesh(pad); R.arm.push(h);
     }
   }
 }
@@ -721,9 +819,9 @@ export function hurtPlayer(target, amt, byUnit = null, info = {}) {
 export function targetFor(u, P) {
   if (!isHost() || !PL.size) return P;
   const cur = u.z && u.z.tgt;
-  let best = P && P.alive ? P : null, bd = best ? u.s.pos.distanceTo(P.s.pos) : 1e9;
+  let best = P && P.alive && !P.zIgnore ? P : null, bd = best ? u.s.pos.distanceTo(P.s.pos) : 1e9;   /* [content] zIgnore: an infected player */
   for (const q of PL.values()) {
-    if (!q.R || !q.R.u.alive || q.R.veh) continue;
+    if (!q.R || !q.R.u.alive || q.R.veh || q.R.u.zIgnore) continue;
     const d = q.R.s.pos.distanceTo(u.s.pos) - (q.R.u === cur ? 3 : 0);   // a little stickiness: no flip-flopping
     if (d < bd - (best === P && cur === P ? 3 : 0)) { bd = d; best = q.R.u; }
   }
@@ -947,9 +1045,9 @@ function lobbyChat(m) {
 }
 function micUI() {
   if (!micBtn) return;
-  const v = X.voice, on = v && v.on(), muted = v && v.muted();
-  micBtn.classList.toggle('on', !!on && !muted);
-  micBtn.querySelector('span').textContent = !on ? 'Turn on mic' : muted ? 'Mic off' : 'Mic on';   // [fix100]
+  const v = X.voice, on = v && v.on(), muted = v && v.muted(), off = !optOf('voice');   // [wave3] the host switched voice chat off
+  micBtn.classList.toggle('on', !!on && !muted && !off); micBtn.disabled = off; micBtn.style.opacity = off ? '.45' : '';
+  micBtn.querySelector('span').textContent = off ? 'Voice chat is off' : !on ? 'Turn on mic' : muted ? 'Mic off' : 'Mic on';   // [fix100]
 }
 let talkT = 0;
 function lobbyTick(dt) {   // who's talking (a green dot by their name)
@@ -984,6 +1082,24 @@ function dom() {
   netTags = document.createElement('div'); netTags.id = 'netTags'; document.body.appendChild(netTags);
   toastBox = document.createElement('div'); toastBox.id = 'netToast'; document.body.appendChild(toastBox);
   pillEl = document.createElement('div'); pillEl.id = 'netPill'; document.body.appendChild(pillEl);
+  setInterval(pillPlace, 500);   // [wave3]
+}
+/* [wave3] the ROOM pill goes just under whatever sits top-centre (the clock, compass, zombie counter, boss bar):
+   on an iPad the counter (placed under the compass) sat right on the fixed 92 px pill */
+let topHud = [];   // [wave3] (rects of the top-centre HUD, for the name tags)
+function pillPlace() {
+  if (!document.body.classList.contains('playing')) { topHud = []; return; }
+  if (PL.size > 1) topHud = ['clock', 'compass', 'zCount', 'bossBar', 'netPill'].map(k => { const e = document.getElementById(k); if (!e) return null; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null; const cs = getComputedStyle(e); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05 ? null : r; }).filter(Boolean);
+  if (!pillEl || !pillEl.classList.contains('show')) return;
+  const me = pillEl.getBoundingClientRect(); if (me.width < 2) return;
+  let low = 0;
+  for (const k of ['clock', 'compass', 'zCount', 'bossBar']) {
+    const e = document.getElementById(k); if (!e) continue; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.top > innerHeight * 0.4) continue;
+    const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
+    if (r.right > me.left - 4 && r.left < me.right + 4) low = Math.max(low, r.bottom);
+  }
+  const zm = parseFloat(getComputedStyle(pillEl).zoom) || 1, top = Math.max(92, Math.ceil((low + 6) / zm));
+  if (pillEl._top !== top) { pillEl._top = top; pillEl.style.top = top + 'px'; }
 }
 function pill() {
   if (!pillEl) return;

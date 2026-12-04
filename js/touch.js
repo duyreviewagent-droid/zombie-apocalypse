@@ -95,6 +95,7 @@ body.tcOn #tcZone, body.tcOn #tc { display: block; }
 #tcR { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 18px + 42px); bottom: calc(env(safe-area-inset-bottom, 0px) + 14px + 42px); width: 0; height: 0; }
 #tcT { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 10px); top: calc(env(safe-area-inset-top, 0px) + 8px); display: flex; gap: 8px; }
 #tcT .tb { position: relative; margin: 0; --s: 48px; }
+body.tcTTight #tcT { gap: 5px; } body.tcTTight #tcT .tb { --s: 40px; } body.tcTTight #tcT #mpChatBtn { height: 40px !important; padding: 0 8px !important; }
 #tcStick { position: absolute; width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; border: 2px solid rgba(236,230,218,.28); background: radial-gradient(circle, rgba(10,10,9,.05), rgba(10,10,9,.28)); display: none; pointer-events: none; }
 #tcStick.show { display: block; }
 #tcStick.idle { opacity: .45; }
@@ -164,6 +165,20 @@ body.tcPromptObj #obj { visibility: hidden !important; }
 body.touch #slots .slot, body.touch.mobSlotTight #slots .slot { min-width: 56px !important; min-height: 56px !important; justify-content: center; }
 body.touch.phone #tut button { position: relative; } body.touch.phone #tut button::after { content: ''; position: absolute; left: -2px; right: -2px; top: -6px; bottom: -6px; }   /* [push] the compact card's buttons: 46 pt to a finger */
 body.touch.phone #compass { top: calc((env(safe-area-inset-top, 0px) + 60px) / var(--ui)) !important; }   /* [push] under the top-right row */
+/* [wave3] while the backpack, the shop, pause or any other sheet is up, the USE prompt and the chapter card stay out of it (they sat on top) */
+body.touch.tcBag #prompt { visibility: hidden !important; pointer-events: none !important; }
+body.touch:has(.screen.show) #prompt { visibility: hidden !important; pointer-events: none !important; }   /* [wave3] (own rule: a browser without :has still hides it while the bag is open) */
+/* [wave3] the "which one?" chooser: always fully on screen (on an iPhone SE it ran off the top), two columns on a phone,
+   scrolls if it still doesn't fit; the tutorial card steps aside while it's up */
+body.touch #actPick { top: 50%; bottom: auto; transform: translate(-50%, -50%); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+body.touch.phone #actPick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; width: min(640px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); }
+body.touch.phone #actPick .hd, body.touch.phone #actPick button.x { grid-column: 1 / -1; }
+body.touch.phone #actPick button { font-size: 15px; line-height: 1.2; padding: 6px 8px; min-height: 48px; }
+body.touch.phone #actPick button em { font-size: 11.5px; line-height: 1.25; }
+body.touch:has(#actPick) #tut { visibility: hidden !important; }
+/* [wave3] multiplayer room: the rule buttons (1 / 3 / 5, x1...) are finger-sized; no keyboard hint on Walk around */
+body.touch #mp .mpob { min-height: 44px; min-width: 44px; }
+body.touch #mp .mpwalk small { display: none; }
 #tcMash { --ms: clamp(84px, 26vh, 150px); width: var(--ms); height: var(--ms); font-size: calc(var(--ms) * .27); bottom: calc(env(safe-area-inset-bottom, 0px) + max(10px, min(18vh, 50vh - var(--ms) - 52px))); }
 `;
 
@@ -224,6 +239,7 @@ export function initTouch(A) {
   btn('heal', R, { icon: 'cross', em: 'heal', s: 56, at: [212, 116], tap: () => press('KeyQ'), label: 'Bandage' });
   btn('bottle', R, { icon: 'bottle', em: 'throw', s: 52, at: [286, 177], tap: () => press('KeyG'), label: 'Throw a bottle' });
   btn('molotov', R, { icon: 'flame', em: 'fire', s: 52, at: [286, 163], tap: () => press('KeyH'), label: 'Throw a Molotov' });
+  btn('cracker', R, { icon: 'firecracker', em: 'pop', s: 52, at: [286, 121], tap: () => press('KeyJ'), label: 'Throw firecrackers' });   // [content]
   btn('light', R, { icon: 'torch', em: 'light', s: 52, at: [286, 149], tap: () => press('KeyF'), label: 'Flashlight' });
   btn('lantern', R, { icon: 'lantern', em: 'lamp', s: 52, at: [286, 135], tap: () => press('KeyL'), label: 'Lantern' });
   // at the wheel / on the bike
@@ -294,6 +310,14 @@ export function initTouch(A) {
     const t = e.changedTouches && e.changedTouches[0], AC = window.ZA_ACT;
     if (t && AC && AC.tapHit && AC.tapHit(t.clientX, t.clientY)) { AC.tapSelect(t.clientX, t.clientY); return; }
     press('KeyE'); }, { passive: false });
+
+  /* [wave3] the chooser scrolls when it doesn't fit: a finger that drags to scroll it must not pick the row it lets go on
+     (act/core.js picks on touchend). A drag of 10 px or more swallows that touchend before it reaches the list */
+  { const PK = new Map();
+    document.addEventListener('touchstart', e => { for (const t of e.changedTouches) if (t.target && t.target.closest && t.target.closest('#actPick')) PK.set(t.identifier, { x: t.clientX, y: t.clientY, m: false }); }, { passive: true, capture: true });
+    document.addEventListener('touchmove', e => { for (const t of e.changedTouches) { const q = PK.get(t.identifier); if (q && Math.hypot(t.clientX - q.x, t.clientY - q.y) >= 10) q.m = true; } }, { passive: true, capture: true });
+    const pkEnd = e => { let moved = false; for (const t of e.changedTouches) { const q = PK.get(t.identifier); PK.delete(t.identifier); if (q && q.m) moved = true; } if (moved && e.type === 'touchend') e.stopPropagation(); };
+    document.addEventListener('touchend', pkEnd, { capture: true }); document.addEventListener('touchcancel', pkEnd, { capture: true }); }
 
   // ---- the stick (left) and looking (right) on the open screen
   const ST = { id: null, ox: 0, oy: 0, x: 0, y: 0, m: 0, t0: 0, lastEnd: 0, lastTap: false, lock: false, idleAt: 0 };
@@ -437,7 +461,7 @@ export function initTouch(A) {
     const mode = st === 'phone' ? 'phone' : st === 'dead' || (st === 'play' && !alive) ? 'dead' : st !== 'play' ? 'off' : grabbed ? 'grab' : driving ? 'drive' : 'foot';
     document.body.classList.toggle('tcOn', mode !== 'off');
     if (mode !== lastMode) { if (lastMode) releaseAll(); lastMode = mode; uiT = 0; document.body.classList.toggle('tcDrive', mode === 'drive'); }
-    if (mode === 'off') { mash.classList.remove('show'); return; }
+    if (mode === 'off') { mash.classList.remove('show'); if ($('prompt').classList.contains('tap')) $('prompt').classList.remove('tap'); /* [wave3] no empty tappable prompt pill left over the backpack / shop / pause */ return; }
     // [mob] the stick pushed right out for a second counts as running (the tutorial's RUN step is ticked off on it)
     { const m = ST.id != null ? ST.m : G.stick ? G.stick.m : 0, Z = window.ZA, ps = Z && Z.P && Z.P.s, sp = ps ? ps.speed : 0;
       ST.runT = mode === 'foot' && (m >= 0.95 || (ST.lock && m > 0.2)) && sp > 1 ? (ST.runT || 0) + dt : 0;   // held right out (or the double-tap run lock) for 1 s
@@ -457,20 +481,20 @@ export function initTouch(A) {
     show('reload', foot && !!gun);
     const band = (inv.bandage || 0) + (inv.medkit || 0);
     show('heal', foot && band > 0 && (G.bleed > 0 || A.hp() < 100));
-    show('bottle', foot && (inv.bottle || 0) > 0); show('molotov', foot && (inv.molotov || 0) > 0);
+    show('bottle', foot && (inv.bottle || 0) > 0); show('molotov', foot && (inv.molotov || 0) > 0); show('cracker', foot && (inv.firecracker || 0) > 0);   /* [content] */
     show('light', foot && (inv.flashlight || 0) > 0); show('lantern', foot && (inv.lantern || 0) > 0);
     for (const id of ['gas', 'brake', 'hbrake', 'exit', 'horn']) show(id, mode === 'drive');
     show('view', foot || mode === 'drive'); show('bag', foot); show('phone', (foot || mode === 'phone') && G.role !== 'inmate'); show('pause', mode !== 'phone');   // [fix100] no phone for an inmate
     { const cb = $('mpChatBtn'), mp = !!cb && cb.style.display !== 'none'; if (cb && cb.parentNode !== T) T.insertBefore(cb, T.firstChild); show('talk', mp && foot); show('radio', mp && foot); }   // [fix100] MP: CHAT in the top row, TALK / RADIO
     if (mode === 'grab' && !tick.grab) buzz([40, 30, 40]); tick.grab = mode === 'grab';   // [fix100] haptics on a grab
     { const hp = A.hp(); if (hp < (tick.hp ?? hp) - 3) buzz(30); if (hp < (tick.hp ?? hp) - 3 || hp > (tick.hp ?? 0)) tick.hp = hp; }   // [fix100] ...and on a hit
-    for (const id of ['attack', 'aim', 'use', 'jump', 'shove', 'crouch', 'reload', 'heal', 'bottle', 'molotov', 'light', 'lantern', 'talk', 'radio']) if (mode === 'grab') show(id, false);
+    for (const id of ['attack', 'aim', 'use', 'jump', 'shove', 'crouch', 'reload', 'heal', 'bottle', 'molotov', 'cracker', 'light', 'lantern', 'talk', 'radio']) if (mode === 'grab') show(id, false);
     // state on the buttons
     B.crouch.el.classList.toggle('on', !!G.crouch);
     B.light.el.classList.toggle('on', !!G.flashlight);
     B.lantern.el.classList.toggle('on', !!(A.lanternOn && A.lanternOn()));
     const badge = (b, n) => { b.badge.style.display = n > 0 ? '' : 'none'; b.badge.textContent = n; };
-    badge(B.bottle, inv.bottle || 0); badge(B.molotov, inv.molotov || 0); badge(B.heal, band);
+    badge(B.bottle, inv.bottle || 0); badge(B.molotov, inv.molotov || 0); badge(B.cracker, inv.firecracker || 0);   /* [content] */ badge(B.heal, band);
     // the attack button wears your weapon (and your ammo)
     const wi = A.weaponIcon(); if (B.attack.wi !== wi) { B.attack.wi = wi; B.attack.el.firstElementChild.outerHTML = icon(wi); }
     const am = A.ammo(); B.attack.emEl.textContent = am || '';
@@ -487,10 +511,28 @@ export function initTouch(A) {
     const vh = $('vitals').getBoundingClientRect().height; if (vh && Math.abs((tick.vh || 0) - vh) > 2) { tick.vh = vh; document.body.style.setProperty('--vitH', Math.round(vh + 8) + 'px'); }
     // ...and the toasts (and the tips while driving) under the objective box
     { const ob = $('obj').getBoundingClientRect(), b = ob.height ? Math.round(ob.bottom) : 0; if (b && Math.abs((tick.ob || 0) - b) > 2) { tick.ob = b; document.body.style.setProperty('--objB', b + 'px'); } }
-    fitRing();
+    fitRing(); fitTop();
     placePrompt();   // [mob] (supersedes the [fix100] "never under the tutorial card" nudge: placePrompt avoids the card too)
     if (grabbed) placeMash(); else if (tick.mashed !== false) { const sg = $('struggle'); if (sg) for (const k of ['top', 'left', 'bottom', 'transform']) sg.style.removeProperty(k); }   // [mob]
     tick.mashed = grabbed;   // [mob]
+  }
+  /* [content] the top-right row vs the clock: on an iPhone SE in multiplayer (CHAT + emotes + the dog's paw) the row ran over the
+     clock. First the row's buttons shrink a step (48 → 40 px); if it still reaches the clock, the clock slides left into the gap
+     beside the vitals */
+  let topKey = '';
+  function fitTop() {
+    const ck = $('clock'); if (!ck) return;
+    const kids = [...T.children].filter(e => e.offsetWidth && !e.classList.contains('off')).length, key = innerWidth + 'x' + innerHeight + ':' + kids;
+    if (key === topKey) return; topKey = key;
+    document.body.classList.remove('tcTTight'); ck.style.removeProperty('left');
+    const clash = () => { const t = T.getBoundingClientRect(), c = ck.getBoundingClientRect(); return t.width && c.width && t.left < c.right + 6 ? [t, c] : null; };
+    if (!clash()) return;
+    document.body.classList.add('tcTTight');
+    const k = clash(); if (!k) return;
+    const v = $('vitals') && $('vitals').getBoundingClientRect(), vr = v && v.width ? v.right : 0, cw = k[1].width;
+    const mid = Math.max(vr + 4 + cw / 2, Math.min(innerWidth / 2, k[0].left - 6 - cw / 2));
+    const z = parseFloat(getComputedStyle(ck).zoom) || 1;   /* (phones zoom the HUD: left is in zoomed px) */
+    ck.style.setProperty('left', Math.round(mid / z) + 'px', 'important');
   }
   // [mob] short phones (SE, mini, 13 in landscape) get a slightly smaller ring; set on every layout change (rotation)
   let curK = K;
@@ -507,10 +549,11 @@ export function initTouch(A) {
   let ringKey = '';
   function fitRing() {
     const sr = $('slots').getBoundingClientRect(), vis = Object.keys(B).filter(id => B[id].at && !B[id].el.classList.contains('off'));
-    const key = innerWidth + 'x' + innerHeight + ':' + Math.round(sr.bottom) + ':' + Math.round(sr.left) + ':' + vis.join(',');
+    const zvE = document.querySelector('#zvHud:not(.hidden) .mic'), zr = zvE && zvE.getBoundingClientRect();   /* [content] the multiplayer mic pill (voice.js) is in the way too */
+    const key = innerWidth + 'x' + innerHeight + ':' + Math.round(sr.bottom) + ':' + Math.round(sr.left) + ':' + vis.join(',') + ':' + (zr && zr.width ? Math.round(zr.left) + ',' + Math.round(zr.top) : '');
     if (key === ringKey) return; ringKey = key;
     applyK(DEV.phone ? (innerHeight < 360 ? 0.84 : 1) : 1.18);   // [mob]
-    const W = innerWidth, H = innerHeight, GAP = 6, placed = [], EXTRA = ['light', 'lantern', 'bottle', 'molotov', 'talk', 'radio', 'heal'];
+    const W = innerWidth, H = innerHeight, GAP = 6, placed = zr && zr.width ? [{ left: zr.left, right: zr.right, top: zr.top, bottom: zr.bottom }] : [], EXTRA = ['light', 'lantern', 'bottle', 'molotov', 'cracker', 'talk', 'radio', 'heal'];   /* [content] cracker */
     const cx = W / 2, cy = H / 2, CR = DEV.phone ? 50 : 64;   // the crosshair keeps a clear circle
     const LX = W * 0.42 + 4, TOP = sr.width && sr.bottom > 0 ? sr.bottom + 8 : 64;   // the stick side; under the slots (8 px gap) / the top row
     const hit = (r, q) => r.left < q.right + GAP && r.right > q.left - GAP && r.top < q.bottom + GAP && r.bottom > q.top - GAP;
@@ -531,19 +574,24 @@ export function initTouch(A) {
     const TOPHUD = ['clock', 'compass', 'vitals', 'obj'].map(i => { const e = $(i), q = e && e.getBoundingClientRect(); return q && q.width && getComputedStyle(e).display !== 'none' ? q : null; }).filter(Boolean);   // [push]
     for (let x = W - 4; x > LX; x -= 8) for (let y = TOP; y < H - 4; y += 8) pts.push([x, y]);
     pts.sort((p, q) => (Math.hypot((p[0] - rr.left) * 0.7, p[1] - rr.top)) - (Math.hypot((q[0] - rr.left) * 0.7, q[1] - rr.top)));
-    for (const id of vis.filter(i => EXTRA.includes(i))) {
-      const el = B[id].el, sz = (B[id].s || 52) * curK; el.style.marginTop = ''; el.style.marginLeft = '';
+    /* [content] with every extra showing on an iPhone SE there's no room for all of them: shrink the extras a step and try again; one that still won't fit hides rather than sit on the weapon slots */
+    const exIds = vis.filter(i => EXTRA.includes(i)), base = placed.slice(), lpts = []; for (let x = Math.round(W * 0.31) + 40; x <= LX + 60; x += 6) for (let y = 62; y < H * 0.5; y += 6) lpts.push([x, y]);
+    for (const sc of [1, 0.86, 0.74]) { placed.length = 0; placed.push(...base); let all = true;
+    for (const id of exIds) {
+      const el = B[id].el, sz = Math.round((B[id].s || 52) * curK * sc); el.style.marginTop = ''; el.style.marginLeft = ''; el.style.setProperty('--s', sz + 'px'); el.style.visibility = '';
       // no room (iPhone SE with everything): then beside the slots under the top row, then a smaller ring round the crosshair
-      const okL = (r, l) => l === 0 ? ok(r) : r.left >= LX && r.right <= W - 4 && r.bottom <= H - 4 && r.top >= 62 && !(sr.width && hit(r, { left: sr.left - 2, right: sr.right + 2, top: sr.top - 2, bottom: sr.bottom + 2 })) && !placed.some(p => hit(r, p))
+      const okL = (r, l) => l === 0 ? ok(r) : r.left >= (l === 3 ? W * 0.31 : LX) && r.right <= W - 4 && r.bottom <= (l === 3 ? H * 0.5 : H - 4) && r.top >= 62   /* [content] l 3: the gap left of the slots, above the stick */ && !(sr.width && hit(r, { left: sr.left - 2, right: sr.right + 2, top: sr.top - 2, bottom: sr.bottom + 2 })) && !placed.some(p => hit(r, p))
         && Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom)) >= (l === 1 ? CR : 30)   // [mob]
         && !TOPHUD.some(q => hit(r, q));   // [push] never over the clock / compass / vitals / objective
       let done = false;
-      for (let l = 0; l < 3 && !done; l++) for (const [px, py] of l ? pts.concat(pts.map(([x, y]) => [x, y - (TOP - 62)])) : pts) {
+      for (let l = 0; l < (sc < 0.8 ? 4 : 3) && !done; l++) for (const [px, py] of l === 3 ? lpts : l ? pts.concat(pts.map(([x, y]) => [x, y - (TOP - 62)])) : pts) {
         const r = { left: px - sz, right: px, top: py, bottom: py + sz };
         if (!okL(r, l)) continue;
         const [mx, my] = mid(r); el.style.left = Math.round(mx - rr.left) + 'px'; el.style.top = Math.round(my - rr.top) + 'px'; placed.push(r); done = true; break;
       }
+      if (!done) { all = false; if (sc < 0.8) el.style.visibility = 'hidden'; }
     }
+    if (all) break; }
   }
   // [mob] phones: the "Use" prompt goes where it covers nothing you need — centred just above the crosshair, else beside it,
   // above the stick, or under the crosshair — never over the stick; max 40vw, its sub-line one line. It may cover the
@@ -558,7 +606,7 @@ export function initTouch(A) {
     const pr = pe.getBoundingClientRect(), w = pr.width, h = pr.height; if (!w) return;
     const vis = e => { if (!e) return null; const r = e.getBoundingClientRect(); if (!r.width) return null; const cs = getComputedStyle(e); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0 ? null : r; };
     const sr = vis($('slots')), st = vis(stickEl), tu = vis($('tut')), short = H < 500, ob = (() => { const e = $('obj'), r = e && e.getBoundingClientRect(); return r && r.width && getComputedStyle(e).display !== 'none' ? r : null; })();   // (measured even while hidden for the prompt)
-    const obst = [[sr, 4], [st, 20], [tu, 4], [vis($('vitals')), 3], [vis(T), 3], [vis($('zCount')), 1], [short ? null : ob, 2]];
+    const obst = [[sr, 4], [st, 20], [tu, 4], [vis($('vitals')), 3], [vis(T), 3], [vis($('zCount')), 1], [short ? null : ob, 2], [$('caption') && $('caption').classList.contains('show') ? vis($('caption')) : null, 3]];   /* [wave3] + the story caption (the prompt sat on its last line on an iPhone 13) */
     for (const b of Object.values(B)) if (!b.el.classList.contains('off') && b.el.parentNode !== T) obst.push([vis(b.el), 3]);
     const cx = W / 2, cy = H / 2;
     const cands = [[cx - w / 2, cy - 22 - h], [Math.min(cx - w / 2, (sr ? sr.left : W) - 8 - w), cy - 22 - h], [cx - w / 2, cy + 22]];
