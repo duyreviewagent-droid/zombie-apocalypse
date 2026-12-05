@@ -253,7 +253,9 @@ function onEvent(e) {
   switch (e.k) {
     case 'stage': if (isClient() && e.stage > (e.prev ?? 0)) { G.stage = e.prev ?? 0; X.setStage(e.stage, 0.3); } break;
     case 'shot': { const W = WEAPONS[e.w]; if (W && X.SND.gun && e.x != null) X.SND.gun(W.snd, V(e.x, 1.4, e.z)); break; }
+    case 'kb': if (hooks.kb) hooks.kb(e); break;   /* [content] [life-kb] a friend's running water, steam, a lit burner, a fire (act/kitchen.js) */
     case 'secret': if (hooks.secret) hooks.secret(e); break;   /* [rand] a friend found a hidden sword / armour (act/secrets.js) */
+    case 'home': if (hooks.home) hooks.home(e); break;   /* [content] a friend's light, curtains, lock, fan, bed (act/homelife.js) */
     case 'secretsKnown': { const n = (e.ids || []).length; if (n > 0 && opt('loot') !== 'individual') { const t = `Your friends already found ${n} secret stash${n === 1 ? '' : 'es'} — ${n === 1 ? 'it\'s' : 'they\'re'} empty now`; CHAT.system(t); X.toast(t, 'grey'); } break; }   /* [wave3] joined late: told what's already been found (net.js full sync) */
     case 'saved': CHAT.system(`${e.name || 'A friend'} made it out!`); X.toast(`${e.name || 'A friend'} made it out!`, 'good'); break;
     case 'down': CHAT.system(`${e.name || 'A friend'} is down!`); break;

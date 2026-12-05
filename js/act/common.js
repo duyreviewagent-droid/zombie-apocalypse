@@ -528,7 +528,7 @@ export default function setup(A) {
           { const S = c.S, k = hh.w, e = k * k * (3 - 2 * k); S.pivot.position.set(S.pos.x + (spot.x - S.pos.x) * e, fy + spot.up * e, S.pos.z + (spot.z - S.pos.z) * e); }   // (standing in the tub, over its rim)
           // scrub: hands over the head and face, then the arms
           if (hh.phase === 'on' && t > 1 && Math.floor(t * 2) % 3 === 0) { const B = c.S.B.Head; if (B) c.hands(Math.floor(t) % 2 ? 1 : -1, out => (B.getWorldPosition(out), out.y += 0.06, true), { inT: 0.2, hold: 0.15, out: 0.25, curl: 0.4 }); }
-          if (t > 5 && !st.clean) { st.clean = true; wash(c.G); c.buff('fresh', 150, { label: 'Fresh', icon: '🚿', stamina: 4, noWinded: true }); c.toast(bloody(c.G) ? 'Clean' : 'Hot water. You feel like a person again.', 'good', 'water'); }
+          if (t > 5 && !st.clean) { st.clean = true; wash(c.G); try { window.BODY && window.BODY.clean(true); } catch { }   /* [integ] body.js: the dirt (and the clothes' mud) is gone */ c.buff('fresh', 150, { label: 'Fresh', icon: '🚿', stamina: 4, noWinded: true }); c.toast(bloody(c.G) ? 'Clean' : 'Hot water. You feel like a person again.', 'good', 'water'); }
         },
       });
       void h;

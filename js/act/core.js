@@ -26,6 +26,11 @@ import more from './more.js';
 const BUILDERS = [['common', common], ['maple', maple], ['desert', desert], ['prison', prison], ['jungle', jungle], ['stadium', stadium], ['games', games], ['more', more]];
 import items from './items.js'; BUILDERS.push(['items', items]);   // [all] every single thing on a shelf / in a drawer (js/act/items.js)
 import secrets from './secrets.js'; BUILDERS.push(['secrets', secrets]);   // [armor] the hidden swords and armour stashes (js/act/secrets.js)
+import carry from './carry.js'; BUILDERS.push(['carry', carry]);   // [content] pick up, carry, put down, throw things (js/act/carry.js + js/carry.js)
+import wardrobe from './wardrobe.js'; BUILDERS.push(['wardrobe', wardrobe]);   // [content] shoes off at the door, clothes (js/act/wardrobe.js)
+import homelife from './homelife.js'; BUILDERS.push(['homelife', homelife]);   // [content] locks, fans, the bed, the armchair, games, the phone charger... (js/act/homelife.js)
+import kitchen from './kitchen.js'; BUILDERS.push(['kitchen', kitchen]);   // [content] [life-kb] the burner, eggs, the table, the sink, toaster, trash (js/act/kitchen.js)
+import bathroom from './bathroom.js'; BUILDERS.push(['bathroom', bathroom]);   // [content] [life-kb] wash your face, the toilet, steam, towel, hair dryer (js/act/bathroom.js)
 let E = null;            // the game: { scene, world, camera, G, C, Z, P(), SND, MP, toast, think, noise, later, ... }
 const SPOTS = [];        // registered definitions
 const BUILDS = [];       // [{ map, fn }] — run while the map is built (before it's merged and gridded)
@@ -226,9 +231,9 @@ function makeMarker() {
   E.scene.add(m); return m;
 }
 function glowOn(obj) {
-  if (glowObj === obj) return; glowOff(); if (!obj) return;
+  if (glowObj === obj) return; glowOff(); if (!obj || (obj.userData && obj.userData.noGlow)) return;   /* [integ] noGlow: the wardrobe's shoes (a cloned material there crashed WebKit) */
   const mats = []; let n = 0;
-  obj.traverse(o => { if (!o.isMesh || n > 40 || !o.material || Array.isArray(o.material) || !('emissive' in o.material)) return; n++;
+  obj.traverse(o => { if (!o.isMesh || n > 40 || !o.material || Array.isArray(o.material) || !('emissive' in o.material) || o.userData.noGlow || o.isSkinnedMesh || (o.parent && o.parent.isBone)) return; n++;
     const m = o.material.clone(); m.emissive = (m.emissive ? m.emissive.clone() : new THREE.Color()).lerp(new THREE.Color(0xfff2d8), 0.22); m.emissiveIntensity = Math.max(0.18, m.emissiveIntensity || 0);
     mats.push([o, o.material]); o.material = m; });
   glowObj = obj; glowMats = mats;

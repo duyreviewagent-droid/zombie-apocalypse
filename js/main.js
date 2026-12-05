@@ -53,8 +53,11 @@ import * as EV from './events.js';   // [content] world events (supply drops, su
 import * as ACC from './access.js';   // [acc] accessibility: damage numbers, zombie counter, health bars, danger arrows, bigger text   // [who] the file on the person you pick
 import * as DOG from './dog.js';   // [content] your dog: a kennel or a stray on every map; follows, guards, sniffs out loot (dog.js)
 import * as CRAFT from './craft.js';   // [content] crafting (the CRAFT tab in the bag) + barricades (boards on doors and windows)
+import * as WARD from './wardrobe.js';   // [content] shoes and clothes as real things (wardrobe.js)
 import * as SAFE from './safehouse.js';   // [content] the safehouse: claim a building, stash / bed / generator / rain barrel / workbench, night raids (safehouse.js)
+import * as CARRY from './carry.js';   // [content] carrying things: pick up, put down, throw (carry.js)
 import './squad.js';   // [content] your squad: recruitable survivors, orders (squad.js)
+import BODY from './body.js';   // [life:body] bladder, tiredness, dirt, temperature + the little human idles (body.js; window.BODY)
 // line icons into the static markup
 for (const e of document.querySelectorAll('[data-ic]')) e.outerHTML = icon(e.dataset.ic);
 
@@ -595,8 +598,8 @@ function onStep(s, e) {
   if (!mine && s.pos.distanceTo(P.s.pos) > 30) return;
   // a crowd: at most 6 other people's footsteps every 0.1 s — the near ones always, the far ones only while there's room
   if (!mine) { const now = performance.now(); if (now - STEPB.t > 100) { STEPB.t = now; STEPB.n = 0; } if (STEPB.n >= 6 && s.pos.distanceTo(P.s.pos) > 7) return; STEPB.n++; }
-  SND.step({ ...e, pan: mine ? e.side * 0.12 : 0, pos: mine ? null : V().set(s.pos.x, 0.1, s.pos.z), surface, mine, zombie: !!s.isZombie, heavy: mine ? 1 : (s.isZombie && s.big ? 1.0 : 0.75) });
-  if (mine) noise(s.pos, (e.crouch > 0.5 ? 1.5 : e.run > 0.5 ? 13 : 5) * PROG.m('quiet'));   /* [content] Light Feet perk */
+  SND.step({ ...e, pan: mine ? e.side * 0.12 : 0, pos: mine ? null : V().set(s.pos.x, 0.1, s.pos.z), surface, mine, zombie: !!s.isZombie, heavy: mine ? 1 : (s.isZombie && s.big ? 1.0 : 0.75), ...WARD.stepOpt(s, surface) });   /* [content] socks: soft steps */
+  if (mine) noise(s.pos, (e.crouch > 0.5 ? 1.5 : e.run > 0.5 ? 13 : 5) * PROG.m('quiet') * WARD.noiseK());   /* [content] socks: quieter */   /* [content] Light Feet perk */
 }
 function noise(p, loud) { C.noises.push({ x: p.x, z: p.z, t: G.t, loud: loud * (1 - (world.rain || 0) * 0.35) }); MP.noise(p, loud); }   // rain covers you a little (MP: a client's loud ones go to the host's dead)
 
@@ -653,6 +656,7 @@ function useItem(id) {
   }
   if (id === 'lantern') { if (!LANTERN.carrying()) LANTERN.carry(true); const S = P.s, a = S.yaw; LANTERN.place(S.pos.x + Math.sin(a) * 0.6, S.pos.z + Math.cos(a) * 0.6, a); G.inv.lantern--; toast('Lantern set down', 'grey'); return true; }
   if (id === 'battery') { G.inv[id]--; const lanternLow = G.inv.lantern > 0 && LANTERN.charge() < 100, torchLow = G.inv.flashlight > 0 && G.battery < 100; if ((lanternLow && (!torchLow || LANTERN.carrying() || LANTERN.charge() < G.battery)) || (!(G.inv.flashlight > 0) && G.inv.lantern > 0)) { LANTERN.recharge(); toast('Fresh batteries in the lantern', 'grey'); return true; } G.battery = 100; batteryAnim(); toast('Fresh batteries in the flashlight', 'grey'); return true; }
+  if (WARD.useItem(id)) return true;   // [content] shoes and clothes (wardrobe.js)
   if (arsenalUse(id)) return true;   // [content] bolts, arrows, flares, firecrackers
   return SHOP.useMore(id);   // [zLux] everything else in the pack does something too
 }
@@ -1065,6 +1069,7 @@ function playerStep(dt) {
   if (G.search) move = null;
   if (ACT.holding()) { if (move != null || G.clickReq || G.jumpReq || G.shoveReq || G.mouse.left) ACT.leave('move'); move = null; G.clickReq = G.jumpReq = G.shoveReq = false; G.mouse.left = false; }   // [act] sat / lying / on a machine: moving or attacking gets you up
   if (MP.carrying && MP.carrying()) { G.clickReq = G.shoveReq = G.jumpReq = false; G.mouse.left = G.mouse.right = false; G.crouch = false; }   // [content] MP: a friend over your shoulder: no shooting, swinging, jumping or crouching
+  if (CARRY.busy()) { G.clickReq = G.shoveReq = false; G.mouse.left = false; if (CARRY.heavy()) G.jumpReq = false; }   // [content] your hands are full (carry.js): no swinging, no shoving; nothing heavy over a fence
   const gun = !!A.cur;
   const aim = gun && G.mouse.right && rdrag.d < 12 && G.state === 'play' && !grabbed;   // hold right still to aim; drag with it to look around
   const trigger = gun && G.mouse.left && G.state === 'play' && !grabbed && !busy;
@@ -2103,6 +2108,10 @@ function runData() {
     dog: DOG.snap(),   // [content] your dog (dog.js)
     brc: CRAFT.snap(),   // [content] the boards you nailed up (craft.js)
     safe: SAFE.snap(),   // [content] your safehouse and its stash (safehouse.js)
+    carry: CARRY.snap(),   // [content] the things you carried somewhere / broke (carry.js)
+    home: (() => { try { return window.ZA_HOME ? window.ZA_HOME.snap() : null; } catch { return null; } })(),   // [content] the deadbolt, the phone's battery, your bed, the thermostat (act/homelife.js)
+    wear: WARD.snap(),   // [content] your shoes (and where they are) and clothes (wardrobe.js)
+    body: BODY.snap(),   // [life:body] bladder / tired / dirt / wet (body.js)
   };
   return JSON.parse(JSON.stringify(d));
 }
@@ -2116,6 +2125,10 @@ function applyRun(d) {
   DOG.restore(d.dog);   // [content] your dog comes back with you (dog.js)
   CRAFT.restore(d.brc);   // [content] your barricades come back (craft.js)
   SAFE.restore(d.safe);   // [content] your safehouse comes back (safehouse.js)
+  CARRY.restore(d.carry);   // [content] the chairs, boxes, plates where you left them (carry.js)
+  try { window.ZA_HOME && window.ZA_HOME.restore(d.home); } catch { }   // [content] (act/homelife.js)
+  WARD.restore(d.wear);   // [content] your shoes and clothes (wardrobe.js)
+  BODY.restore(d.body);   // [life:body] (body.js)
   // the story so far
   if (d.G.phase === 'outbreak') { if (MAPLE()) { startNews(); endNews(true, true); } else { G.phase = 'calm'; startMapNews(); endMapNews(true, true); } G.obT = G.t - (d.obElapsed || 0); }
   Object.assign(G, JSON.parse(JSON.stringify(d.G))); G.radioDone = !!d.radioDone; G.phase = d.G.phase === 'news' ? 'calm' : d.G.phase; if (G.phase === 'calm') G.hour = Math.min(G.hour, obHour() - 0.05);
@@ -2201,7 +2214,7 @@ function theySay(who, step) {
 function reply(who, text, next) { STATS.event('text'); tut('phone'); addMsg(who, 'me', text); SND.phoneTap && SND.phoneTap(); PH.step[who] = '_wait'; later(() => theySay(who, next), 1.5); }
 function renderPhone() {
   const el = $('phoneScreen'); if (!el) return;
-  const hrs = Math.max(0, (G.day - 1) * 24 + G.hour - G.startHour), bat = Math.max(3, Math.round(100 - hrs * 5.5)), bar = `<div class="pbar"><span>${phTime()}</span><span>${G.phase === 'outbreak' ? '▂▄_ ' : '▂▄▆ '}${bat < 20 ? '<b style="color:#ff453a">' : ''}${bat}%${bat < 20 ? '</b>' : ''}</span></div>`;
+  const hrs = Math.max(0, (G.day - 1) * 24 + G.hour - G.startHour), bat = G.phoneBat != null ? Math.max(1, Math.round(G.phoneBat)) : Math.max(3, Math.round(100 - hrs * 5.5)) /* [content] act/homelife.js: it charges */, bar = `<div class="pbar"><span>${phTime()}</span><span>${G.phase === 'outbreak' ? '▂▄_ ' : '▂▄▆ '}${G.phoneChg ? '⚡' : ''}${bat < 20 ? '<b style="color:#ff453a">' : ''}${bat}%${bat < 20 ? '</b>' : ''}</span></div>`;
   const app = (id, ic, nm, badge = 0) => `<button class="papp" data-app="${id}"><i>${ic}</i><span>${nm}</span>${badge ? `<b>${badge}</b>` : ''}</button>`;
   let h = bar;
   if (PH.app === 'home') h += `<div class="phome"><div class="pclock">${phTime()}</div><div class="pdate">${phDate().replace(/</g, '&lt;')}</div><div class="pgrid">${app('msgs', '💬', 'Messages', phKeys().reduce((a, k) => a + (PH.unread[k] || 0), 0))}${app('call', '📞', 'Phone')}${app('weather', '⛅', 'Weather')}${app('settings', '⚙️', 'Settings')}${app('store', '🛍️', 'Store')}${app('camera', '📷', 'Camera')}</div><div class="phint">T or Esc to put it away</div></div>`;
@@ -3307,6 +3320,7 @@ function renderBag() {
   $('bagBody').innerHTML = pocket('main', 'MAIN COMPARTMENT', 'weapons · ammo · gear', weapons + items(['ammo9', 'shells', 'rifleAmmo', 'bolts', 'arrows', 'flares', 'battery', 'flashlight', 'lantern', 'bottle', 'molotov', 'firecracker', 'gascan']), '')
     + ARM.bagHtml(tile, pocket)   // [armor] the ARMOUR pocket
     + CRAFT.bagHtml()   // [content] the CRAFT tab
+    + WARD.bagHtml(tile, pocket)   // [content] the CLOTHES pocket (wardrobe.js)
     + pocket('food', 'FOOD POCKET', 'eat and drink', items(['beans', 'soup', 'chips', 'bar', 'apple', 'cereal', 'dates', 'bread', 'water', 'soda', 'juice']), 'Nothing to eat. Kitchens, pantries and fridges.')
     + pocket('med', 'MEDICINE POCKET', 'patch yourself up', items(['bandage', 'medkit', 'pills', 'antibiotics']), 'No medicine. Bathroom cabinets, the pharmacy, the ambulance.')
     + pocket('front', 'FRONT POCKET', 'phone · keys · notes', front, '');
@@ -3953,7 +3967,7 @@ function step(dt) {
     if (G.state === 'play' && G.phase === 'calm' && G.hour >= obHour() && G.hour < obHour() + 6) { if (MAPLE()) startNews(); else startMapNews(); }
     if (G.state === 'play' && G.phase === 'news' && MAPLE()) newsStep(dt);   // it's happening right in front of you
     if (G.state === 'play' || G.state === 'bag') mapBeats();
-    if (MP.isClient()) MP.NETMOD.peopleStep(dt); else PEOPLE.peopleStep(dt, focusPos());   // MP: a client shows the host's townspeople
+    if (MP.isClient()) { MP.NETMOD.peopleStep(dt); if (PEOPLE.clientLife) PEOPLE.clientLife(dt); /* [content] [life] the host's routines on our puppets */ } else PEOPLE.peopleStep(dt, focusPos());   // MP: a client shows the host's townspeople
     if (!MP.on()) TRAFFIC.update(dt);   // [traffic] (single player only)
     if (G.state !== 'title' && G.state !== 'escaping' && G.state !== 'dead' && P.alive && G.t % 0.5 < dt + 1e-4) world.navFrom(P.s.pos.x, P.s.pos.z, 55);
     if (G.state === 'title' && world.NAV.gen === 0) { const T0 = MAPLE() ? { x: -46, z: 9 } : startSpot(); world.navFrom(T0.x, T0.z, 40); }

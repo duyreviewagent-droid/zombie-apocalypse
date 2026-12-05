@@ -14,6 +14,7 @@ import { refreshHitShapes } from './combat.js';
 import * as HELI from './heli.js';
 import * as DRIVE from './drive.js';
 import * as LOOKS from './looks.js';
+import * as RT from './routines.js';   // [life] the morning's routines, shoes at the door, survivors being human
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -111,8 +112,8 @@ function dress(u, key, text = '', acc = null) {
 // who's who: Dale, Gary, Raj, Linda, Deb, Tom, Jesse, Morgan, the couple on the lawn, the gardener, then the walkers
 const BODIES = ['coach', 'butler', 'human', 'michelle', 'michelle', 'coach', 'butler', 'michelle', 'michelle', 'butler', 'michelle', 'michelle', 'coach', 'michelle', 'human', 'michelle', 'butler', 'michelle', 'coach'];
 export async function makePeople(ctx, n = 19, tick = null) {
-  X = ctx;
-  if (tier() === 0) n += 8;   // a desktop can take a busier town: eight more out walking (they all become walkers in castCalm)
+  X = ctx; RT.init(RTAPI);   // [life]
+  if (tier() === 0) n += 10;   // a desktop can take a busier town: ten more out walking (they all become walkers in castCalm; [life] routines.js gives most of them a Saturday of their own)
   for (let i = 0; i < n; i++) {
     makeOne(i);
     if (tick && i % 4 === 3) await tick();
@@ -181,6 +182,7 @@ export const SURVIVOR_LINES = {
   other: ['Found a crowbar. Better than nothing.', 'Don\'t let them grab you. Once they grab you...', 'I keep hearing gunshots out past the fence.', 'You got any water? Never mind. Keep it.', 'They can\'t see well in the dark. Neither can we.'],
 };
 function reset(u, role, name, x, z, yaw, st, extra = {}) {
+  RT.release(u);   // [life] whatever routine they had: props put away, a child back to full size
   restore(u);
   if (u.inHouse) { if (u.inHouse.occupied === u) u.inHouse.occupied = null; u.inHouse = null; }
   Object.assign(u, { role, name, st, alive: true, active: true, hidden: false, gone: false, hp: 100, maxHp: 100, hpSeen: 100, lastHitT: null, hitSeenT: null, downAt: 0, turnAt: 0, doomed: false, bubble: null, greetT: 0, talkI: 0, t: rnd(0.5, 4), path: null, pi: 0, goal: null, home: null, threat: null, safe: null, swingT: 0, weapon: null, found: 0, stuckT: 0, lastP: V(x, 0, z), side: null, lineT: 0, enter: null, exit: null, inHouse: null, doorsOpen: [], visitT: 0, errand: null, group: null, partner: null, trip: null, holdT: 0, held: null, plan: null, prey: false, chased: false, infectAt: 0, sickSaid: false, amb: null, rode: false, called: false, med: null, target: null, hostile: false, revenge: false, distrust: false, hitByMe: 0, angry: 0, left: false, limp: 0, bleed: 0, stag: null, stagT: 0, koUp: false, heli: null, boarded: false, fistsOnly: false, cornered: 0, massK: 1, kneelAt: null, lines: null, short: null, sub: null }, extra);   /* [details] sub */   // [fix100] cornered/massK/kneelAt/lines/short
@@ -288,6 +290,7 @@ export function castCalm() {
     { const r = Math.random(); u.carryK = r < 0.16 ? 'coffee' : r < 0.32 ? 'groceries' : r < 0.42 ? 'paper' : null; }   // [npcs] a coffee from the Quick Stop, the shopping, the morning paper
   }
   for (const u of L) if (u.active && u.st === 'kneel') { u.s.play('Fixing_Kneeling', { loop: true, fade: 0.01, snap: true, rate: rnd(0.8, 1.05) }); u.kneelAt = { x: u.s.pos.x, z: u.s.pos.z }; }   // [fix100] kneelAt: soft for the player (see kneelSoft)
+  RT.calm();   // [life] some of the walkers get a Saturday of their own (mowing, the dog, kids at play, the grill...)
   syncList();
 }
 // [fix100] the other maps' people: the story's cast (STORY.cast: { id, name, role, at: spot key, look, lines }), each
@@ -295,7 +298,7 @@ export function castCalm() {
 // kids are left to the story. spots: { key: { x, z, y?, yaw? } }. When the map's outbreak comes they run like anyone.
 const FEM_NAMES = /^(amira|ines|lucía|lucia|ruth|miriam|dot|anne|jo|elena|priya|marta|sofia|rosa|maria|ana)$/i;
 export function castMap(cast, spots) {
-  const W = X.world, L = PPL.list;
+  const W = X.world, L = PPL.list; RT.clear();   // [life]
   for (const u of L) { restore(u); u.active = false; u.alive = false; u.hidden = true; u.gone = true; u.s.setVisible(false); }
   clearProps(); pend.length = 0;
   PPL.cast = {}; PPL.phase = 'calm'; PPL.talker = null; PPL.talkT = 0; PPL.flockAt = 0; PPL.marketOn = false; PPL.mapCast = true;
@@ -421,6 +424,7 @@ function syncList() {
 // way: each does whatever their own fear tells them (see panic() below). Some of them, more the harder it is, are the
 // ones that won't make it: slower, clumsier, running the wrong way.
 export function outbreakBegins() {
+  RT.outbreak();   // [life] everybody drops what they're doing (the kids run home)
   PPL.phase = 'outbreak'; PPL.sent = 0; PPL.bitten = PPL.bitten || 0;
   const share = clamp(0.35 + 0.1 * Math.log2(Math.max(0.1, (ZD.cur && ZD.cur.count) || 1)), 0.2, 0.6);
   const W = X.world;
@@ -433,6 +437,7 @@ export function outbreakBegins() {
     // "their" house: the one they were nearest this morning
     let bd = 1e9; for (const h of W.houses || []) { if (h.store || h === X.G.home || !h.front) continue; const d = Math.hypot(h.x - u.s.pos.x, h.z - u.s.pos.z); if (d < bd) { bd = d; u.own = h; } }
     u.prey = Math.random() < share; u.plans = 0; u.plan = null; u.chased = false; u.pursueT = 0; u.trip = null; u.windT = 0;
+    if (u.kidHome) { u.prey = false; if (u.kidH && u.kidH.front && !u.kidH.front.broken) u.own = u.kidH; u.home = u.own; u.st = 'home'; u.t = rnd(0.2, 0.8); u.enter = null; u.path = null; if (!u.bubble) u.say(['MOM!', 'Mommy!', 'DAD! DAAAD!'], 1.6); continue; }   // [life] a child: straight home
     if (u.enter) { u.st = 'home'; u.t = 0; continue; }
     u.st = 'panic'; u.t = rnd(0, 1.2);   // a beat of "what?" first
   }
@@ -480,7 +485,7 @@ function stationTex() {
 export function newsCrew() {
   if (!X || PPL.cast.danny) return;
   const P = X.P(), far = u => P ? -u.s.pos.distanceTo(P.s.pos) : 0;
-  const pool = PPL.list.filter(u => u.active && u.alive && !u.gone && u.role === 'walker' && !u.enter && !u.exit && !(u.h && u.h.ovr)).sort((a, b) => far(a) - far(b));
+  const pool = PPL.list.filter(u => u.active && u.alive && !u.gone && u.role === 'walker' && !u.rt && !u.kid && !u.enter && !u.exit && !(u.h && u.h.ovr)).sort((a, b) => far(a) - far(b));
   const rep = pool.find(u => u.body === 'michelle') || pool[0], dan = pool.find(u => u !== rep && u.body !== 'michelle') || pool.find(u => u !== rep);
   if (!rep || !dan) return;
   const look = (u) => { u.s.yaw = u.s.aimYaw = u.s.moveA = Math.atan2(21.2 - u.s.pos.x, -8.6 - u.s.pos.z); u.s.pivot.rotation.y = u.s.yaw; };
@@ -549,7 +554,7 @@ export function becomeSurvivor(u, x, z) {
 // somebody who hid comes back out with a plan: out of the house they locked themselves in (front door opens, they step
 // out, it shuts behind them), not out of thin air. Only if nobody's hiding anywhere do they turn up from somewhere unseen.
 export function emerge(x, z) {
-  const ok = v => v && v.gone && !v.zu && !v.downAt && !v.daleBody && !v.rode && v.role !== 'bro' && v.role !== 'medic' && !v.amb && !['GARY', 'RAJ', 'LINDA', 'DEB', 'TOM'].includes(v.name);
+  const ok = v => v && v.gone && !v.zu && !v.kid && !v.kidHome && !v.downAt && !v.daleBody && !v.rode && v.role !== 'bro' && v.role !== 'medic' && !v.amb && !['GARY', 'RAJ', 'LINDA', 'DEB', 'TOM'].includes(v.name);
   const W = X.world, P = X.P(), cam = X.camera.position;
   let best = null, bd = 1e9;
   for (const h of W.houses) {
@@ -600,6 +605,7 @@ function entering(u, dt, cmd, pd, speed) {
     const at = follow(u, speed, cmd, dt) || Math.hypot(E.out[0] - S.pos.x, E.out[1] - S.pos.z) < 0.55 || Math.hypot(D.x - S.pos.x, D.z - S.pos.z) < 1.3;
     if (!at) return false;
     if (!S.visible && pd > 25) { inside(u, E.h, pd); return true; }   // nobody saw them go in, but they did
+    if (RT.shoesOff(u, E, dt, cmd)) return false;   // [life] a calm day: shoes off on the porch first, left by the door
     E.ph = 1; E.t = 0;
     if (D.want < 0.5) { X.world.setDoor(D, true); X.SND.door('open', V(D.x, 1, D.z)); handOn(u, D); }
   }
@@ -633,6 +639,7 @@ function exiting(u, dt, cmd) {
   const E = u.exit, S = u.s, D = E.D; E.t += dt;
   if (E.t < 0.6) { cmd.face = E.yawOut; return false; }
   const dn = steer(u, E.out[0], E.out[1], S.vw, cmd, dt);
+  if ((dn || E.t > 6) && PPL.phase === 'calm' && RT.shoesOn(u, E, dt, cmd)) return false;   // [life] out on the porch: shoes back on
   if (dn || E.t > 6) {
     if (!D.broken && D.want > 0.5 && nobodyIn(D)) { X.world.setDoor(D, false); X.SND.door('close', V(D.x, 1, D.z)); }
     u.exit = null; u.path = null; return true;
@@ -641,7 +648,7 @@ function exiting(u, dt, cmd) {
 }
 // one of the neighbours stops running and starts surviving
 export function recruitSurvivor() {
-  const u = PPL.list.find(v => v.active && v.alive && !v.gone && !v.amb && (v.role === 'walker' || v.role === 'chat' || v.role === 'garden') && v.st !== 'down');
+  const u = PPL.list.find(v => v.active && v.alive && !v.gone && !v.amb && !v.kid && !v.kidHome && (v.role === 'walker' || v.role === 'chat' || v.role === 'garden') && v.st !== 'down');
   if (!u) return null;
   u.name = pick(u.body === 'michelle' ? ['SARAH', 'MARIA', 'JENNA', 'KAYLA'] : ['DEV', 'CASEY', 'SAM K.', 'RILEY', 'NICO', 'AVERY']);
   becomeSurvivor(u);
@@ -1221,7 +1228,7 @@ function newH(u) { return { fear: 0, stam: 1, bph: Math.random() * 6, pz: null, 
 function setPose(u, k, dur, data = null) { const H = u.h; if (!H) return; if (H.pz && H.pz.k === k) { H.pz.dur = Math.max(H.pz.dur, H.pz.t + dur); if (data) H.pz.data = data; return; } H.pz = { k, t: 0, dur, w: H.pz ? H.pz.w * 0.5 : 0, data }; }
 function gazeAt(u, x, y, z, dur, pri = 1) { const H = u.h; if (!H) return; if (H.gaze && H.gaze.pri > pri && H.gaze.until > C.t) return; H.gaze = { p: (H.gaze && H.gaze.p) || V(), until: C.t + dur, pri, unit: null }; H.gaze.p.set(x, y, z); }
 function gazeUnit(u, v, dur, pri = 1, y = 1.6) { if (!v || !v.s) return; gazeAt(u, v.s.pos.x, (v.s.pos.y || 0) + y * (v.sizeK || 1), v.s.pos.z, dur, pri); u.h.gaze.unit = v; u.h.gaze.uy = y; }
-const armsFree = u => { const S = u.s; return !S.act && !S.up && !(u.handT > 0) && !u.bag && !(u.weapon && u.weapon !== 'fists') && u.st !== 'eat' && u.st !== 'grill'; };
+const armsFree = u => { const S = u.s; return !u.rtHands && !S.act && !S.up && !(u.handT > 0) && !u.bag && !(u.weapon && u.weapon !== 'fists') && u.st !== 'eat' && u.st !== 'grill'; };
 // things people hear: gunshots, glass, alarms, screams, doors kicked in — and each other
 const heardSet = new WeakSet();
 PPL.voices = [];
@@ -1684,11 +1691,11 @@ function benchSeat(u, cx, cz) {
   return null;
 }
 PPL.benchSeat = (u, x, z) => benchSeat(u, x, z);   // (tests)
-function unseat(u, T) { if (T && T.c.sit && T.c.sit[T.slot] === u) T.c.sit[T.slot] = null; if (u.sitting === T) u.sitting = null; }
+function unseat(u, T) { if (T && T.c && T.c.sit && T.c.sit[T.slot] === u) T.c.sit[T.slot] = null; if (u.sitting === T) u.sitting = null; }
 // on the bench: settle down once they've turned round, stay put, get up before walking off
 function seatStep(u, dt, cmd) {
   const T = u.sitting, S = u.s;
-  if (T && (u.st !== 'walk' || PPL.phase !== 'calm' || !u.errand || u.errand.seat !== T || !u.alive || u.gone)) unseat(u, T);
+  if (T && (T.rt ? !(u.rt || u.rtv) || !u.alive || u.gone : (u.st !== 'walk' || PPL.phase !== 'calm' || !u.errand || u.errand.seat !== T || !u.alive || u.gone))) unseat(u, T);   // [life] T.rt: a routine's seat
   const want = u.sitting && Math.abs(wrapPi(T.face - S.yaw)) < 0.45 && S.speed < 0.3;
   const moving = cmd.move != null && (cmd.speed || 0) > 0.1;
   u.sitW = clamp((u.sitW || 0) + (want ? dt / 1.1 : -dt / (moving ? 0.3 : 0.9)), 0, 1);
@@ -1934,7 +1941,7 @@ export function peopleStep(dt, focus) {
     if (!u.active) continue;
     if (u.boarded && u.seat != null && HELI.group()) { seated(u, dt); continue; }   // in the helicopter: sat in the cabin, riding out with it
     if (u.gone) {   // inside a house. On a calm morning a visit ends and they come back out the front door
-      if (u.inHouse && u.visitT && PPL.phase === 'calm' && C.t > u.visitT && u.alive && !u.zu) { u.visitT = 0; u.st = 'walk'; u.errand = null; u.path = null; leaveHouse(u, u.inHouse); changed = true; }
+      if (u.inHouse && u.visitT && PPL.phase === 'calm' && C.t > u.visitT && u.alive && !u.zu) { u.visitT = 0; u.st = u.rt ? 'stand' : 'walk';   /* [life] */ u.errand = null; u.path = null; leaveHouse(u, u.inHouse); changed = true; }
       continue;
     }
     const S = u.s, d = S.pos.distanceTo(focus);
@@ -2005,6 +2012,7 @@ export function peopleStep(dt, focus) {
     if (PPL.ambs && PPL.ambs.length) offAmbs(S.pos);
     W.keepSide(u.safe ||= { x: S.pos.x, z: S.pos.z, set: true }, S.pos);
     if (S.visible && d < 40) body(u, ddt); else { if (u.phone && u.phone.visible) u.phone.visible = false; if (u.carry && u.carry.visible) u.carry.visible = false; }
+    if (u.rv) RT.post(u, ddt, d);   // [life] the routine's things and hands (the mower, the leash, the bike...)
     if (u.handT > 0 && S.visible && d < 30) {   // their hand on the knob as it opens
       u.handT += ddt; const k = u.handT < 0.3 ? u.handT / 0.3 : u.handT < 1.1 ? 1 : Math.max(0, 1 - (u.handT - 1.1) / 0.4);
       if (k <= 0) u.handT = 0; else { u.handK.getWorldPosition(tmp); const f = V(tmp.x - S.pos.x, 0, tmp.z - S.pos.z).normalize(), sd = V().crossVectors(f, V(0, 1, 0)).normalize(); S.reach(1, { p: tmp.clone(), f, s: sd, curl: 0.8, blend: true }, k * 0.9); }
@@ -2016,9 +2024,18 @@ export function peopleStep(dt, focus) {
     // frame with one of the dead in reach (shots and the player's swings refresh it themselves when they test it)
     if (S.visible && u.alive && (C.t - (u.sphT ?? -9) > 0.25 || zNear(u, 3))) refreshHitShapes(u);
   }
+  RT.tick(dt);   // [life] the grill smoke, the ice cream van, people waving from windows, the clients' copy
   if (changed) syncList();
 }
+// [life] a multiplayer client: the host's routines drawn on our puppets (main.js, after NET.peopleStep)
+export function clientLife(dt) { if (X) RT.client(dt); }
 
+// [life] what routines.js may use of ours
+const RTAPI = {
+  get X() { return X; }, PPL, LINES, linePos, go, goWalk, follow, steer: (...a) => steer(...a), setPose: (u, k, dur, data) => { u.h ||= newH(u); setPose(u, k, dur, data); }, gazeUnit: (u, v, dur, pri) => { u.h ||= newH(u); gazeUnit(u, v, dur, pri); },
+  vox, doorway, enterHouse, entering, taken, zNear, nearestZombie, carryMesh, spatulaMesh, benHouse: () => benHouse(), later: later2, idx: u => PPL.list.indexOf(u),
+  outfit: (u, top, bot) => uniformOn(u, top, bot), restoreOutfit: u => { if (u.uniform) { for (const [o, m, v] of u.look) { o.material = m; o.visible = v; } u.uniform = false; } LOOKS.outfit(u.s, ...(u.femOut || [])); },
+};
 // ---------------------------------------------------------------- one person's mind
 function nearestZombie(u, r) {
   let best = null, bd = r;
@@ -2420,12 +2437,14 @@ function think(u, dt, P, W) {
   if (u.mmEsc) { const c = u.mmEsc(u, dt, P, cmd); if (c) return c; }   /* [content] mpmodes.js ESCORT: the medic walks where the mode says */
   if (u.heli) return heliStep(u, dt, P, W, cmd);
   if (u.hostile) return hostileStep(u, dt, P, W, cmd, pd);
+  if (u.rtv) { const c = RT.vthink(u, dt, P, W, cmd, pd); if (c) return c; }   // [life] helping someone, praying, a hug, an argument...
   if (u.holdT > 0 && !u.exit && !u.trip && !u.enter?.ph && holding(u, dt, P, cmd)) return cmd;
   if (u.exit) { if (exiting(u, dt, cmd)) { u.t = rnd(1, 3); if (u.role === 'surv') u.st = 'idle'; else if (u.role === 'bro') { u.st = u.called ? 'come' : 'stand'; u.t = 0; } else if (PPL.phase !== 'calm') { u.st = 'home'; u.t = 0; } } return cmd; }
   if (u.amb) return boarding(u, dt, cmd);
   if (u.role === 'medic') return medic(u, dt, P, W, cmd, pd);
   if (u.role === 'bro' && (u.called || u.left || PPL.phase !== 'calm')) return brother(u, dt, P, W, cmd, pd);
   if (u.kneelAt) kneelSoft(u, dt);   // [fix100]
+  if (u.rt && !(u.holdT > 0)) { const c = RT.think(u, dt, P, W, cmd, pd); if (c) return c; }   // [life] their Saturday routine
   // ---------------- a normal Saturday ----------------
   if (PPL.phase === 'calm' && ['walk', 'chat', 'eat', 'stand', 'kneel', 'grill', 'queue'].includes(u.st) && !u.doomed && u.role !== 'bro' && !scripted(u) && zNear(u, 8)) {   // [extra] one of the dead, right there on a calm day: they run
     const zq = nearestZombie(u, 8);
@@ -2829,6 +2848,7 @@ function survivor(u, dt, P, W, cmd, pd) {
       if ((!u.weapon || u.weapon === 'fists') && Math.random() < 0.3) { u.weapon = pick(['bat', 'crowbar', 'machete', 'knife']); u.mel.set(u.weapon); if (pd < 14) u.say((['Ha. This\'ll do.', 'Finally, something to swing.', 'Better than my fists.']), 2.5); }
       else if (pd < 12 && Math.random() < 0.4) u.say((['Canned peaches!', 'Empty. Figures.', 'Bandages. Good.', 'Some water.', 'Nothing.']), 2);
       u.st = 'idle'; u.t = rnd(7, 16);
+      if (u.found > 1) RT.looted(u);   // [life] off with an armful
       if (u.found >= (u.quota ||= Math.floor(rnd(6, 10)))) { u.st = 'holeup'; u.home = null; if (pd < 14) u.say((['That\'s enough. I\'m finding somewhere to hole up.', 'I\'m going to ground. Good luck out here.']), 3); }
     }
     return cmd;
@@ -2856,6 +2876,7 @@ function survivor(u, dt, P, W, cmd, pd) {
   }
   // idle: pick the next place to search — the nearest one nobody has been through, not where you are
   if (u.t > 0) { if (pd < 5) cmd.face = Math.atan2(P.s.pos.x - S.pos.x, P.s.pos.z - S.pos.z); return cmd; }
+  if (u.st === 'idle' && RT.survStart(u, pd)) return cmd;   // [life] or something only a person would do: pray, cry, a hug, board up a window
   let best = null, bd = 1e9;
   for (const c of W.containers) {
     if (c.searched || c.hidden || c.kind === 'corpse' || c.kind === 'escape' || c.kind === 'radio' || c.kind === 'tv' || c.fixed || c.note || c.skipBy === u.name) continue;
@@ -2916,7 +2937,7 @@ function bagMesh() {
 function freeNPC() {
   const P = X.P(), far = v => Math.hypot(v.s.pos.x - P.s.pos.x, v.s.pos.z - P.s.pos.z) > 45;
   const named = v => v.daleBody || v.role === 'bro' || v.role === 'medic' || v.amb || ['GARY', 'RAJ', 'LINDA', 'DEB', 'TOM', 'JESSE', 'MORGAN'].includes(v.name);
-  const L = PPL.list.filter(v => !v.zu && !v.downAt && !(v.s.zTurn) && !named(v) && !v.rode);
+  const L = PPL.list.filter(v => !v.zu && !v.downAt && !(v.s.zTurn) && !named(v) && !v.rode && !v.kid && !v.kidHome);
   let u = L.find(v => !v.active || (v.gone && !v.inHouse && !v.enter && v.st !== 'runto'))
     || L.find(v => v.gone && v.inHouse && far(v))
     || L.find(v => v.active && !v.gone && v.alive && v.role !== 'surv' && !v.s.visible && far(v))

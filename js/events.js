@@ -828,7 +828,7 @@ function wxLocal(dt) {
   const outside = !(G.inside || (G.insideK || 0) > 0.5);
   if (snowing) {
     const warm = warmHere(P);
-    WXS.cold = clamp(WXS.cold + (warm ? -dt / 18 : dt / (G.phase === 'outbreak' ? 80 : 160)), 0, 1);
+    WXS.cold = clamp(WXS.cold + (warm ? -dt / 18 : dt * (C.coldK ?? 1) / (G.phase === 'outbreak' ? 80 : 160)), 0, 1);   /* [content] C.coldK: your clothes (wardrobe.js) */
     if (WXS.cold > 0.6 && G.state === 'play' && P.hp > 20) { P.hp = Math.max(20, P.hp - dt * (WXS.cold - 0.4)); G.hurtFlash = Math.max(G.hurtFlash || 0, 0.06); }
     if (WXS.cold > 0.62 && G.t > WXS.coldSaid) { WXS.coldSaid = G.t + 75; WXS.warmSaid = false; X.think(pick(['I can\'t feel my fingers. I need to get inside, or find a fire.', 'Freezing... I have to warm up somewhere.', 'This cold is going to kill me before they do.']), 4); X.toast('You\'re freezing — get indoors, in a car, or by a fire or lantern', 'warn', 'flame'); }
     if (warm && WXS.cold < 0.15 && !WXS.warmSaid) { WXS.warmSaid = true; X.toast('Warmed up', 'good', 'flame'); }

@@ -488,6 +488,7 @@ export class Soldier {
       }
     }
     if (!this.frozen && this.hair && this.hair.userData.sim && Soldier.updateHair) Soldier.updateHair(this, dt);
+    if (!this.frozen && Soldier.bodyHook) Soldier.bodyHook(this, dt);   // [life:body] breathing hard, shivering, a limp, the tight loo walk (js/body.js)
 
     // stand on the real ground (sidewalks and porches are a step up, the tower stairs and platforms higher); walk off
     // an edge higher than half a metre and you drop (gravity, then the landing); a body on the floor rests on it, never in it

@@ -748,7 +748,7 @@ function canSee(u, P, G) {
   const S = u.s, d = S.pos.distanceTo(P.s.pos);
   const W = C.world;
   const night = W.night;
-  let range = lerp(30, 9, night) * (1 - (W.rain || 0) * 0.25) * (C.zSight || 1);   // rain hides you a little   /* [content] C.zSight: the blood moon / fog (events.js) */
+  let range = lerp(30, 9, night) * (1 - (W.rain || 0) * 0.25) * (C.zSight || 1) * (C.pSight || 1);   /* [content] C.pSight: a dark hoodie at night (wardrobe.js) */   // rain hides you a little   /* [content] C.zSight: the blood moon / fog (events.js) */
   if (G.flashlight && night > 0.2) range = Math.max(range, 26);   // your light gives you away
   if (P.s.crouchW > 0.5) range *= 0.55;
   if (G.inside && G.inside !== W.houseAt(S.pos.x, S.pos.z)) range *= 0.7;
@@ -758,6 +758,7 @@ function canSee(u, P, G) {
   const off = Math.abs(wrapPi(a - S.yaw));
   if (off > 1.15 && d > 2.2) return false;
   eye.set(S.pos.x, S.pos.y + (u.crawl ? 0.35 : 1.6 * (u.sizeK || 1)), S.pos.z); tgt.set(P.s.pos.x, P.s.pos.y + 1.3 - P.s.crouchW * 0.4, P.s.pos.z);   // [extra] real heights (stairs, roofs, crawlers)
+  if (C.homeSee && !C.homeSee(eye, tgt)) return false;   /* [content] drawn curtains: nothing to see through that window (act/homelife.js) */
   return W.los(eye, tgt);
 }
 // can it see somebody else (a neighbour, a survivor)?
@@ -1028,7 +1029,7 @@ export function zombieThink(u, dt, P, G) {
     if (H.t >= H.at) {
       Zb.doorHit = null;
       if (!D.broken && !D.box.off && S.up === 'Zombie_Scratch' && Math.hypot(D.x - S.pos.x, D.z - S.pos.z) < 1.3) {
-        emit('doorBang', D, u); D.hp -= rnd(8, 14) * (u.runner ? 1.5 : 1) * (u.big ? 2.5 * u.bigK : 1) * (u.dmgK || 1); D.bangT = 0.3;
+        emit('doorBang', D, u); D.hp -= rnd(8, 14) * (u.runner ? 1.5 : 1) * (u.big ? 2.5 * u.bigK : 1) * (u.dmgK || 1) * (D.hlock ? 0.4 : 1);   /* [content] D.hlock: the deadbolt's on (act/homelife.js) */ D.bangT = 0.3;
         if (D.hp <= 0) emit('doorBreak', D, u);
       }
     }
