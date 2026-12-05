@@ -685,7 +685,7 @@ function canSee(u, P, G) {
   const S = u.s, d = S.pos.distanceTo(P.s.pos);
   const W = C.world;
   const night = W.night;
-  let range = lerp(30, 9, night) * (1 - (W.rain || 0) * 0.25);   // rain hides you a little
+  let range = lerp(30, 9, night) * (1 - (W.rain || 0) * 0.25) * (C.zSight || 1);   // rain hides you a little   /* [content] C.zSight: the blood moon / fog (events.js) */
   if (G.flashlight && night > 0.2) range = Math.max(range, 26);   // your light gives you away
   if (P.s.crouchW > 0.5) range *= 0.55;
   if (G.inside && G.inside !== W.houseAt(S.pos.x, S.pos.z)) range *= 0.7;
@@ -700,7 +700,7 @@ function canSee(u, P, G) {
 // can it see somebody else (a neighbour, a survivor)?
 function canSeeH(u, h) {
   const S = u.s, d = S.pos.distanceTo(h.s.pos), W = C.world;
-  const range = lerp(26, 8, W.night) * (1 - (W.rain || 0) * 0.25);
+  const range = lerp(26, 8, W.night) * (1 - (W.rain || 0) * 0.25) * (C.zSight || 1);   /* [content] */
   if (d > range) return false;
   const off = Math.abs(wrapPi(Math.atan2(h.s.pos.x - S.pos.x, h.s.pos.z - S.pos.z) - S.yaw));
   if (off > 1.3 && d > 3) return false;

@@ -38,7 +38,7 @@ const HOLD = new Set(['Death_D', 'Hit_Knockback']), LOOP = new Set(['Fixing_Knee
 // settings (settings.opts) — mp.js makes them happen in the game. Defaults = how online play always worked.
 export const OPT_DEF = { mode: 'story', /* [content] mpmodes.js */ spawn: 'group', pvp: 0, ff: 1, revive: 5, lives: 0, zmul: 1, bosses: 1, giant: 1, tod: 'auto', weather: 'random', loot: 'shared', voice: 1, text: 1 };
 export const OPT_UI = [
-  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue'], ['radio', 'Hold the radio'], ['escort', 'Escort the medic'], ['hunt', 'Scavenger hunt']]],   // [content] mpmodes.js runs the modes (+ radio / escort / hunt)
+  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue'], ['radio', 'Hold the radio'], ['escort', 'Escort the medic'], ['hunt', 'Scavenger hunt'], ['nightmare', 'Nightmare']]],   // [content] mpmodes.js runs the modes (+ radio / escort / hunt, + nightmare: play as the zombie)
   ['spawn', 'SPAWN', [['group', 'All together'], ['random', 'Random spread']]],
   ['pvp', 'PLAYERS ARE', [[0, 'One team'], [1, 'Enemies (PvP)']]],
   ['ff', 'FRIENDLY FIRE', [[1, 'On'], [0, 'Off']]],
@@ -48,7 +48,7 @@ export const OPT_UI = [
   ['bosses', 'BOSSES', [[1, 'On'], [0, 'Off']]],
   ['giant', 'THE ZOMBIE', [[1, 'On'], [0, 'Off']]],
   ['tod', 'START AT', [['auto', 'Map normal'], ['morning', 'Morning'], ['noon', 'Noon'], ['evening', 'Evening'], ['night', 'Night']]],
-  ['weather', 'WEATHER', [['random', 'Random'], ['clear', 'Clear'], ['rain', 'Rain']]],
+  ['weather', 'WEATHER', [['random', 'Random'], ['clear', 'Clear'], ['rain', 'Rain'], ['snow', 'Snow (Maple)']]],   /* [content] snow: events.js */
   ['loot', 'LOOT & zLux', [['shared', 'Shared'], ['individual', 'Each their own']]],
   ['voice', 'VOICE CHAT', [[1, 'On'], [0, 'Off']]],
   ['text', 'TEXT CHAT', [[1, 'On'], [0, 'Off']]],
@@ -211,7 +211,7 @@ function handle(m) {
     case 'rooms': S.rooms = m.rooms || []; render(); break;
     case 'joined': {
       const rejoin = S.inGame, wasHost = S.wasHost;
-      S.code = m.code; S.wasHost = m.host === localId; S.roomName = m.name; S.pub = false; S.hostId = m.host; S.meta = m.meta || {}; S.err = '';
+      S.code = m.code; S.wasHost = m.host === localId; S.roomName = m.name; S.pub = false; S.hostId = m.host; S.meta = m.meta || {}; S.pub = !!S.meta.open; S.err = '';
       if (S.meta.diff) S.diff = S.meta.diff;
       if (S.meta.map) S.map = S.meta.map;
       if (S.meta.max) S.max = S.meta.max;
@@ -227,6 +227,7 @@ function handle(m) {
         else if (m.host === localId && !wasHost) becomeHost();
       }
       if (cb.onJoined) try { cb.onJoined(m); } catch (e) { console.error(e); }
+      if (S.inviteFor) { const n = S.inviteFor; S.inviteFor = ''; setTimeout(() => shareInvite(n), 300); }   // [content] INVITE on a recent teammate opened this room
       break;
     }
     case 'peer+': {
@@ -234,7 +235,7 @@ function handle(m) {
       addPlayer(m.id, m.name);
       if (fresh && !m.rename) {
         sendHi(m.id);
-        if (S.inGame) toast(`${m.name} joined`, 'good');
+        if (S.inGame) { toast(`${m.name} joined`, 'good'); try { frRemember([m.name]); } catch { } }
         if (cb.onPlayerJoin) cb.onPlayerJoin({ id: m.id, name: m.name });
         // the game's already going: the host brings them in (they ask for the whole world once their game is set up)
         if (isHost() && S.started) ev({ k: 'start', settings: S.settings, late: true }, m.id);
@@ -320,6 +321,7 @@ function startGame(settings, late) {
   if (S.inGame) { S.ready = false; return; }   // (a rejoin: we're already playing; we ask for the world again)
   secretsSeen.clear();   // [wave3] a new game
   S.inGame = true;
+  try { frRemember([...PL.values()].filter(q => q.id !== localId).map(q => q.name)); } catch { }   // [content] recent teammates
   if (!isHost()) becomeClient();
   if (cb.onStart) cb.onStart({ ...settings, late, host: isHost(), players: players() });
 }
@@ -533,6 +535,8 @@ function deadPose(s, dead, laid = false) {
 // [content] mp.js: carried(id) → who has that friend over their shoulder (null: nobody) (their body is posed by post); post(p, R, a, dt) → gestures,
 // carrying, leaning out of a car window, on a friend's puppet (after the body's own animation, before its gun and name tag)
 export const pupHooks = { carried: null, post: null };
+// [content] mpmodes.js: foe(id) → is that player on the other side (red name)? null: everybody in PvP
+export const tagHook = { foe: null };
 const isGunId = id => !!(id && WEAPONS[id] && !WEAPONS[id].throwable);
 // [content] a restart (the room voted for it): forget what the old world already sent, so the new one goes out in full
 export function restartSync() { doorKey = []; searchedSet.clear(); sticky.length = 0; secretsSeen.clear(); for (const k in shared) delete shared[k]; }
@@ -588,7 +592,7 @@ function playersStep(dt) {
       R.tag.style.opacity = (clamp((80 - dist) / 20, 0, 1) * (under ? 0.18 : 1)).toFixed(2);
       R.tagHp.style.width = clamp(u.hp, 0, 100) + '%';
       R.tag.classList.toggle('down', !u.alive);
-      if (R.foe !== !!optOf('pvp')) { R.foe = !!optOf('pvp'); R.tag.classList.toggle('foe', R.foe); }   // [mplobby] PvP: enemies' names in red
+      { const fo = tagHook.foe ? !!tagHook.foe(p.id) : !!optOf('pvp'); if (R.foe !== fo) { R.foe = fo; R.tag.classList.toggle('foe', fo); } }   // [mplobby] PvP: enemies' names in red ([content] a mode with sides says who's an enemy)
       R.tag.classList.toggle('talk', !!(X.speaking && X.speaking(p.id)));
     }
   }
@@ -864,6 +868,7 @@ function releasePuppets() {
 let footT = 0;
 export function update(dt) {
   if (!X) return;
+  try { dirStep(dt); } catch (e) { console.warn(e); }   // [content] the public room list
   const t = now();
   // the game is set up on our side (newGame done): from now on we send ourselves and take the host's world
   if (S.inGame && !S.ready && X.G.state === 'play' && X.getP()) { S.ready = true; if (isClient()) ev({ k: 'sync?' }, S.hostId); }
@@ -956,10 +961,128 @@ function act(a, el) {
       S.opts = cleanOpts({ ...S.opts, [k]: v }); send({ t: 'meta', opts: S.opts }); render(); break;
     }
     case 'walk': showPanel(false); break;   // [mplobby] back to walking round the 3D lobby
-    case 'copy': try { navigator.clipboard.writeText(S.code); toast('Room code copied', 'grey'); } catch { } break;
+    case 'copy': copyText(S.code).then(ok => { toast(ok ? 'Room code copied' : `Room code: ${S.code}`, 'grey'); if (ok) { S.copied = Date.now(); render(); } }); break;
+    case 'invite': shareInvite(); break;   // [content] the invite link (share sheet / clipboard)
+    case 'frinv': {   // [content] invite a recent teammate again: a room first if you're not in one
+      const n = el && el.dataset.n; if (!n) break;
+      if (S.code) shareInvite(n); else { S.inviteFor = n; act('create'); }
+      break;
+    }
+    case 'frdel': if (el && el.dataset.n) frForget(el.dataset.n); break;
+    case 'pubjoin': { const c = el && el.dataset.c; if (!c || !nameOk()) break; S.joinCode = c; S.joinTry = 0; S.err = ''; S.view = 'wait'; S.waitText = `Joining room ${c}…`; if (S.connected) send({ t: 'join', code: c }); else { S.intent = { join: c }; connect(); } render(); break; }
+    case 'pub': if (isHost()) { S.pub = !S.pub; send({ t: 'meta', open: S.pub ? 1 : 0 }); DIR.sayT = 0; dirT = 0; if (!S.pub && DIR.send) try { DIR.send({ c: S.code, x: 1 }); } catch { } render(); toast(S.pub ? 'Your room is PUBLIC — anyone can find it in the list' : 'Your room is PRIVATE — only people with the code or link', 'grey'); } break;
     case 'mic': if (!optOf('voice')) break; if (X.voice) X.voice.toggle(); setTimeout(micUI, 50); break;   // [mplobby] voice can be off
     case 'say': { if (!optOf('text')) break; const t = (chatIn.value || '').trim(); if (t) { send({ t: 'chat', text: t.slice(0, 200) }); chatIn.value = ''; } break; }   // [mplobby] text chat can be off
   }
+}
+// ---------------------------------------------------------------- [content] invite links, public rooms, recent teammates
+// INVITE LINK: the game's web page with ?join=CODE — opening it goes straight to the room (mp.js calls linkJoin()
+// once the title is up). The Mac app's own pages aren't on the web: its links point at the public site.
+const SITE = 'https://duyreviewagent-droid.github.io/zombie-apocalypse/';
+const LINK_CODE = (() => { try { const q = new URLSearchParams(location.search).get('join') || (location.hash.match(/join=([A-Za-z]{5})/) || [])[1] || ''; const c = q.toUpperCase().replace(/[^A-Z]/g, ''); return c.length === 5 ? c : ''; } catch { return ''; } })();
+let linkUsed = false;
+export function inviteLink(code = S.code) {
+  let base = SITE;
+  try { if (/^https?:$/.test(location.protocol) && !/^(localhost|127\.|\[::1\])/.test(location.hostname)) base = location.origin + location.pathname; } catch { }
+  return `${base}?join=${encodeURIComponent(code || '')}`;
+}
+export const pendingLink = () => (!linkUsed && LINK_CODE ? LINK_CODE : '');
+// mp.js, on the title screen: open the room panel and join the room in the link (once)
+export function linkJoin() {
+  if (linkUsed || !LINK_CODE || S.code || !root || !supported()) return false;
+  linkUsed = true;
+  try { const q = new URLSearchParams(location.search); q.delete('join'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash.replace(/#?join=[A-Za-z]{5}/, '')); } catch { }
+  openLobby(); nameOk();
+  S.joinCode = LINK_CODE; S.joinTry = 0; S.err = ''; S.view = 'wait'; S.waitText = `Joining your friend's room ${LINK_CODE}…`;
+  if (S.connected) send({ t: 'join', code: LINK_CODE }); else { S.intent = { join: LINK_CODE }; connect(); }
+  render(); return true;
+}
+async function copyText(t) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); return true; } } catch { }
+  try { const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(a); a.select(); a.setSelectionRange(0, t.length); const ok = document.execCommand('copy'); a.remove(); return ok; } catch { return false; }
+}
+// share sheet on phones / iPads (it has Messages, WhatsApp...), the clipboard everywhere else
+async function shareInvite(name = '') {
+  if (!S.code) return;
+  const url = inviteLink(), text = `${name ? name + ', c' : 'C'}ome play Zombie_Apocalypse with me! Room ${S.code}`;
+  const coarse = matchMedia('(pointer:coarse)').matches;
+  if (coarse && navigator.share) { try { await navigator.share({ title: 'Zombie_Apocalypse', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  const ok = await copyText(`${text}: ${url}`);
+  toast(ok ? (name ? `Invite for ${name} copied — paste it to them` : 'Invite link copied — paste it to your friends') : `Room code: ${S.code}`, ok ? 'good' : 'grey');
+  S.copied = Date.now(); render();
+}
+// RECENT TEAMMATES: names of the people you played with (this device only; never with ?nosave=1)
+const FR_KEY = 'za_friends', FR_MAX = 8;
+const frLoad = () => { try { const a = JSON.parse(store.get(FR_KEY) || '[]'); return Array.isArray(a) ? a.filter(f => f && typeof f.n === 'string' && f.n.trim()).slice(0, FR_MAX) : []; } catch { return []; } };
+let FR = frLoad();
+export const friends = () => FR.slice();
+function frSave() { store.set(FR_KEY, JSON.stringify(FR.slice(0, FR_MAX))); }
+function frRemember(list) {
+  const mine = myName().toLowerCase(), t = Date.now();
+  for (const n of list) {
+    const nm = String(n || '').trim().slice(0, NAME_MAX); if (!nm || nm.toLowerCase() === mine) continue;
+    const i = FR.findIndex(f => f.n.toLowerCase() === nm.toLowerCase()), f = i >= 0 ? FR.splice(i, 1)[0] : { n: nm, k: 0 };
+    f.n = nm; f.t = t; f.k = (f.k || 0) + 1; FR.unshift(f);
+  }
+  FR = FR.slice(0, FR_MAX); frSave();
+}
+function frForget(n) { FR = FR.filter(f => f.n !== n); frSave(); render(); }
+const ago = t => { const m = Math.max(0, (Date.now() - (t || 0)) / 60000); return m < 2 ? 'just now' : m < 60 ? `${Math.round(m)} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+function friendsHTML(inRoom) {
+  const here = new Set([...PL.values()].map(q => q.name.toLowerCase()));
+  const list = FR.filter(f => !inRoom || !here.has(f.n.toLowerCase())).slice(0, inRoom ? 4 : 6); if (!list.length) return '';
+  return `<div class="lbl">RECENT TEAMMATES <small>${inRoom ? 'send them the room again' : 'played together on this device'}</small></div><div class="mpfr">${list.map(f => `<div class="mpfri"><span class="mpfav">${esc(f.n.slice(0, 1).toUpperCase())}</span><span class="mpfn"><b>${esc(f.n)}</b><small>${f.k > 1 ? `${f.k} games · ` : ''}${ago(f.t)}</small></span><button class="mpfb" data-a="frinv" data-n="${esc(f.n)}">${inRoom ? 'INVITE AGAIN' : 'INVITE'}</button><button class="mpfx" data-a="frdel" data-n="${esc(f.n)}" aria-label="Forget ${esc(f.n)}" title="Forget">✕</button></div>`).join('')}</div>`;
+}
+// PUBLIC ROOMS: no server keeps a list, so rooms find each other in one shared meeting room on the same free relays
+// (Trystero / Nostr): a host whose room is PUBLIC says "room ABCDE, 2/4, Maple Hollow, waves" every few seconds; anyone
+// looking at the MULTIPLAYER screen hears it. Only that line is shared. Rooms are private unless the host opens them.
+const DIR = { room: null, send: null, opening: null, list: new Map(), sayT: 0, want: false, err: '' };
+function dirWanted() {
+  if (!supported() || /[?&]nodir=1/.test(location.search)) return false;
+  const looking = lobbyOpen() && !S.code && (S.view === 'home' || S.view === 'join');
+  const hosting = !!S.code && isHost() && S.pub && PL.size < S.max;
+  return looking || hosting;
+}
+async function dirOpen() {
+  if (DIR.room || DIR.opening) return DIR.opening;
+  DIR.opening = (async () => {
+    try {
+      const T = await import('./vendor/trystero/nostr.js');
+      const R = T.joinRoom({ appId: 'zombie-apocalypse-game-v1', relayUrls: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.nostr.net', 'wss://relay.damus.io'] }, 'za-public-rooms-v1');
+      const [say, hear] = R.makeAction('rm');
+      hear(d => {
+        if (!d || typeof d !== 'object' || !/^[A-Z]{5}$/.test(d.c || '')) return;
+        if (d.x) { DIR.list.delete(d.c); render(); return; }
+        DIR.list.set(d.c, { c: d.c, n: Math.max(1, Math.min(MAXP, +d.n || 1)), m: Math.max(2, Math.min(MAXP, +d.m || MAXP)), h: String(d.h || 'Room').slice(0, 40), map: String(d.map || '').slice(0, 20), mode: String(d.mode || '').slice(0, 20), g: !!d.g, t: Date.now() });
+        if (lobbyOpen() && !S.code) renderSoon();
+      });
+      R.onPeerJoin(id => { if (DIR.room && S.code && isHost() && S.pub) try { say(dirLine(), id); } catch { } });
+      DIR.room = R; DIR.send = say;
+    } catch (e) { DIR.err = 'no list'; console.warn('room list', e); }
+    DIR.opening = null;
+  })();
+  return DIR.opening;
+}
+function dirClose() { if (DIR.room) { try { if (S.code && isHost()) DIR.send({ c: S.code, x: 1 }); } catch { } const R = DIR.room; DIR.room = null; DIR.send = null; setTimeout(() => { try { R.leave(); } catch { } }, 300); } }
+const dirLine = () => ({ c: S.code, n: PL.size, m: S.max, h: S.roomName || `${myName()}'s game`, map: S.map, mode: (S.opts && S.opts.mode) || 'story', g: S.inGame ? 1 : 0 });
+let dirT = 0, rsT = 0;
+function renderSoon() { if (rsT) return; rsT = setTimeout(() => { rsT = 0; if (lobbyOpen() && !S.code && S.view === 'home' && !(document.activeElement && document.activeElement.id === 'mpName')) render(); }, 400); }
+function dirStep(dt) {
+  if ((dirT -= dt) > 0) return; dirT = 1;
+  const want = dirWanted();
+  if (want && !DIR.room) dirOpen(); else if (!want && DIR.room) dirClose();
+  if (!DIR.room) return;
+  const now = Date.now(); let gone = false;
+  for (const [c, r] of DIR.list) if (now - r.t > 14000 || c === S.code) { DIR.list.delete(c); gone = true; }
+  if (gone && lobbyOpen() && !S.code) renderSoon();
+  if (S.code && isHost() && S.pub && (DIR.sayT -= 1) <= 0) { DIR.sayT = 4; try { DIR.send(dirLine()); } catch { } }
+}
+const MODE_NAMES = { story: 'Story co-op', waves: 'Survival waves', lastone: 'Last one standing', infect: 'Infection', race: 'Race to rescue', radio: 'Hold the radio', escort: 'Escort the medic', hunt: 'Scavenger hunt', nightmare: 'Nightmare' };
+function publicHTML() {
+  const rows = [...DIR.list.values()].filter(r => r.n < r.m).sort((a, b) => b.n - a.n || b.t - a.t).slice(0, 5);
+  const body = rows.length ? rows.map(r => `<button class="mppub" data-a="pubjoin" data-c="${r.c}"><span class="mppn"><b>${esc(r.h)}</b><small>${esc(mapName(r.map) || '')}${r.mode ? ' · ' + esc(MODE_NAMES[r.mode] || r.mode) : ''}${r.g ? ' · in game' : ''}</small></span><span class="mppc"><i>${'<s class="on"></s>'.repeat(r.n)}${'<s></s>'.repeat(Math.max(0, r.m - r.n))}</i>${r.n}/${r.m}</span><em>JOIN</em></button>`).join('')
+    : `<div class="mppubE">${DIR.room ? '<i></i>Looking for open rooms… none right now. Make one and set it to PUBLIC!' : DIR.err ? 'The room list can\'t be reached right now — use a room code.' : '<i></i>Looking for open rooms…'}</div>`;
+  return `<div class="lbl">PUBLIC ROOMS <small>open to anyone</small></div><div class="mppubs">${body}</div>`;
 }
 function nameOk() {
   const i = root.querySelector('#mpName'); if (i) { S.name = i.value.trim().slice(0, NAME_MAX); store.set('za_name', S.name); }
@@ -989,7 +1112,8 @@ function render() {
         <button class="dbtn mpbig" data-a="create"><div class="top"><b>CREATE ROOM</b></div><small>You're the host: you pick the map, how bad it is and how many can play.</small></button>
         <button class="dbtn mpbig" data-a="joinview"><div class="top"><b>JOIN ROOM</b></div><small>Type the 5-letter code a friend gives you.</small></button>
       </div>
-      <div class="mpnote">Players connect straight to each other over the internet. Only your name, where you are, chat and (if you turn it on) your voice are shared.</div>${err}`;
+      ${err}${publicHTML()}${friendsHTML(false)}
+      <div class="mpnote">Players connect straight to each other over the internet. Only your name, where you are, chat and (if you turn it on) your voice are shared.</div>`;
     b = `<button class="m" data-a="close">Back</button>`;
   } else if (S.view === 'join') {
     h = `<div class="eyebrow">multiplayer</div><h2>JOIN A ROOM</h2><div class="sub mptext">Type the 5-letter room code.</div>
@@ -1010,8 +1134,11 @@ function render() {
     const diffs = diffList().map(d => `<button class="dbtn ${esc(d.id)} ${S.diff === d.id ? 'on' : ''}" data-a="diff" data-d="${esc(d.id)}"><div class="top"><b>${esc(d.name)}</b></div></button>`).join('');
     const maxes = [2, 3, 4].map(n => `<button class="dbtn ${S.max === n ? 'on' : ''}" data-a="max" data-n="${n}"><div class="top"><b>${n} PLAYERS</b></div></button>`).join('');
     h = `<div class="mphead"><div><div class="eyebrow">multiplayer · ${PL.size}/${S.max} survivors</div><h2>ROOM</h2></div>
-        <div class="mpcodebox" data-a="copy" title="Copy the code"><span>ROOM CODE<small>send it to your friends</small></span><b>${esc(S.code)}</b></div></div>
+        <div class="mpcodewrap"><div class="mpcodebox" data-a="copy" title="Copy the code"><span>ROOM CODE<small>${S.copied && Date.now() - S.copied < 2500 ? '✓ copied' : 'tap to copy'}</small></span><b>${esc(S.code)}</b></div>
+        <div class="mpinv"><button class="m mpinvb" data-a="invite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg>${matchMedia('(pointer:coarse)').matches && navigator.share ? 'SHARE INVITE LINK' : 'COPY INVITE LINK'}</button>
+        ${host ? `<button class="m mppubt ${S.pub ? 'on' : ''}" data-a="pub" title="Public rooms show in everyone's room list">${S.pub ? '● PUBLIC' : '○ PRIVATE'}</button>` : `<span class="mppubt ro">${S.meta && S.meta.open ? 'PUBLIC' : 'PRIVATE'}</span>`}</div></div></div>
       <div class="mpplayers">${rows}</div>
+      ${!S.inGame && PL.size < S.max ? friendsHTML(true) : ''}
       ${S.started && !S.inGame ? '<div class="sub mptext">This game has already started — you\'ll join it in progress.</div>' : ''}
       <div class="lbl">WHO ARE YOU? <small>one each</small></div><div class="mpchars">${charBtns}</div>
       ${peek && X.whoInfo ? `<div id="whoInfo" class="mpinfo">${X.whoInfo(peek)}</div>` : ''}
@@ -1158,6 +1285,32 @@ function css() {
   #mp .mpcodebox span { font: 11px 'Oswald', sans-serif; letter-spacing: .3em; color: var(--muted, #9b9486); }
   #mp .mpcodebox small { display: block; letter-spacing: .06em; font-size: 12px; color: var(--dim, #8a8478); margin-top: 2px; }
   #mp .mpcodebox b { font: 400 46px 'Bebas Neue', sans-serif; letter-spacing: .25em; color: var(--bone, #ece6d8); line-height: 1; }
+  /* [content] invite link, public / private, the public room list, recent teammates */
+  #mp .mpcodewrap { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  #mp .mpinv { display: flex; gap: 6px; }
+  #mp .mpinv .m { flex: 1; min-height: 40px; padding: 6px 12px; font-size: 13px; letter-spacing: .14em; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
+  #mp .mpinv .m svg { width: 17px; height: 17px; flex: none; }
+  #mp .mpinvb { border-color: rgba(232,176,74,.7) !important; color: #e8b04a !important; }
+  #mp .mppubt { flex: 0 0 auto !important; }
+  #mp .mppubt.on { border-color: #6f9a5c !important; color: #bfe8b0 !important; background: rgba(111,154,92,.22) !important; }
+  #mp .mppubt.ro { display: inline-flex; align-items: center; padding: 0 10px; font: 11px 'Oswald', sans-serif; letter-spacing: .25em; color: var(--muted, #9b9486); border: 1px solid rgba(255,255,255,.14); }
+  #mp .mppubs { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  #mp .mppub { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 9px 12px; min-height: 50px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.14); border-left: 3px solid #6f9a5c; color: var(--bone, #ece6d8); cursor: pointer; font-family: 'Oswald', sans-serif; touch-action: manipulation; }
+  #mp .mppub:hover { background: rgba(111,154,92,.14); border-color: rgba(111,154,92,.6); }
+  #mp .mppn { flex: 1; min-width: 0; } #mp .mppn b { display: block; font-size: 16px; font-weight: 500; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #mp .mppn small { display: block; font-size: 12px; color: var(--dim, #8a8478); letter-spacing: .05em; }
+  #mp .mppc { display: flex; align-items: center; gap: 7px; font: 600 14px 'Oswald', sans-serif; color: #bfe8b0; }
+  #mp .mppc i { display: flex; gap: 3px; } #mp .mppc s { width: 7px; height: 14px; border-radius: 2px; background: rgba(255,255,255,.16); } #mp .mppc s.on { background: #9be07a; }
+  #mp .mppub em { font: normal 13px 'Oswald', sans-serif; letter-spacing: .2em; color: #e8b04a; }
+  #mp .mppubE { font: 300 13px/1.4 'Oswald', sans-serif; color: var(--dim, #8a8478); padding: 8px 2px; display: flex; align-items: center; gap: 9px; }
+  #mp .mppubE i { width: 12px; height: 12px; border: 2px solid rgba(232,176,74,.3); border-top-color: #e8b04a; border-radius: 50%; animation: mpSpin 1s linear infinite; flex: none; }
+  @keyframes mpSpin { to { transform: rotate(360deg); } }
+  #mp .mpfr { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin-bottom: 8px; }
+  #mp .mpfri { display: flex; align-items: center; gap: 9px; padding: 6px 6px 6px 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); min-height: 48px; }
+  #mp .mpfav { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; font: 400 20px 'Bebas Neue', sans-serif; color: #1a1712; background: radial-gradient(circle at 35% 30%, #f3d08a, #c08a2e); box-shadow: inset 0 -2px 4px rgba(0,0,0,.3); }
+  #mp .mpfn { flex: 1; min-width: 0; } #mp .mpfn b { display: block; font: 500 14px 'Oswald', sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #mp .mpfn small { display: block; font: 300 11px 'Oswald', sans-serif; color: var(--dim, #8a8478); }
+  #mp .mpfb { flex: none; min-height: 36px; padding: 0 10px; background: rgba(232,176,74,.14); border: 1px solid rgba(232,176,74,.6); color: #e8b04a; font: 12px 'Oswald', sans-serif; letter-spacing: .14em; cursor: pointer; touch-action: manipulation; }
+  #mp .mpfx { flex: none; width: 30px; min-height: 36px; background: none; border: 0; color: var(--dim, #8a8478); cursor: pointer; font-size: 13px; }
+  @media (max-width: 520px), (max-height: 520px) { #mp .mpinv .m { min-height: 36px; font-size: 12px; letter-spacing: .08em; padding: 4px 8px; } #mp .mpfr { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
   #mp .mpplayers { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin-bottom: 6px; }
   #mp .mpplayer { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: rgba(255,255,255,.035); border-left: 2px solid rgba(255,255,255,.1); min-width: 0; }
   #mp .mpplayer.me { border-left-color: var(--red, #c62a1e); }

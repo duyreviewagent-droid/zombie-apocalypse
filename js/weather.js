@@ -7,6 +7,7 @@ import { tier } from './tex.js';
 import { PSCALE } from './fx.js';   // [wave3] dust motes: point size in pixels per metre at 1 m
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';   // [extra-i]
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';   // [content] snow on the cars
 
 // how soaked people out in the rain are, 0..1 (people.js / zombies.js: lower skin & cloth roughness by 0.3 * wetK.value)
 export const wetK = { value: 0 };
@@ -272,6 +273,7 @@ const CFS = `
 const SKY2_VS = `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY2_FS = `
   uniform vec3 sunDir, zen, hor, sunCol, moonDir, boltDir, fogCol, airCol; uniform float night, cloud, time, rain, sunny, boltK, airK; varying vec3 vDir;   // [gfx2] airCol / airK: the blue air of a fine day
+  uniform float blood, fogK;   /* [content] the blood moon; a fog morning washing the sky out */
   float h2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
@@ -324,6 +326,17 @@ const SKY2_FS = `
     // ---- the moon's halo (a soft aura and the faint 22 degree ring on a hazy night)
     float mc = max(dot(d, moonDir), 0.0), mang = acos(min(mc, 1.0));
     vec3 moonGlow = vec3(0.6, 0.7, 0.95) * (exp(-mang * 30.0) * 0.18 + exp(-pow((mang - 0.384) / 0.022, 2.0)) * 0.035 * (0.3 + cloud)) * night * smoothstep(-0.02, 0.05, d.y);
+    /* [content] the BLOOD MOON: the same disc as the dome's (0.036 across), deep copper-red, in a wide red halo */
+    if (blood > 0.001) {
+      vec3 bu = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0))), bv = cross(bu, moonDir);
+      vec2 bq = vec2(dot(d, bu), dot(d, bv)) / 0.036; float br = length(bq);
+      float bd = smoothstep(1.02, 0.94, br) * step(0.0, dot(d, moonDir)) * smoothstep(-0.02, 0.03, d.y);
+      float bm = 0.75 + 0.25 * vn(bq * 2.3 + 3.7) - 0.12 * smoothstep(0.5, 0.8, vn(bq * 6.0 + 1.3));
+      vec3 bcol = mix(vec3(0.32, 0.03, 0.015), vec3(0.78, 0.14, 0.05), pow(max(1.0 - br * br, 0.0), 0.6)) * bm;
+      over(acc, bcol, bd * blood * night);
+      moonGlow = mix(moonGlow, vec3(0.9, 0.12, 0.06) * (exp(-mang * 14.0) * 0.5 + exp(-mang * 3.0) * 0.12) * night * smoothstep(-0.02, 0.05, d.y), blood);
+      over(acc, vec3(0.16, 0.025, 0.02), blood * night * 0.45 * (1.0 - smoothstep(0.0, 0.7, up)));   /* the low sky glows a sick red */
+    }
     // ---- clouds
     float cd = 0.0; vec3 cc = vec3(0.0);
     if (d.y > -0.01) {
@@ -350,6 +363,7 @@ const SKY2_FS = `
       cc = mix(cc, cc * vec3(0.32, 0.34, 0.4), rain * thick);                              // rain: heavy, dark undersides
       // at night: almost black, the edges near the moon picking up its light
       cc = mix(cc, vec3(0.045, 0.05, 0.07) * (0.6 + 0.4 * (1.0 - thick)) + vec3(0.55, 0.62, 0.8) * (pow(mc, 12.0) * 0.35 + pow(mc, 3.0) * 0.06) * (1.0 - thick * 0.7), night);
+      cc = mix(cc, vec3(0.07, 0.015, 0.012) * (0.6 + 0.4 * (1.0 - thick)) + vec3(0.9, 0.18, 0.08) * (pow(mc, 10.0) * 0.45 + pow(mc, 3.0) * 0.1) * (1.0 - thick * 0.6), blood * night);   /* [content] blood moon: red-lit cloud */
       // lightning: the deck lights up from inside, brightest round the bolt
       cc += vec3(0.75, 0.8, 1.0) * boltK * (0.25 + 2.2 * pow(max(dot(d, boltDir), 0.0), 5.0)) * (0.35 + thick);
       // far off they melt into the horizon haze (the fog colour where the town meets the sky)
@@ -362,6 +376,7 @@ const SKY2_FS = `
     over(acc, cc, cd * mix(0.9, 1.0, rain));
     // lightning without a visible bolt (behind the deck): the whole sky flickers
     acc.rgb += vec3(0.5, 0.55, 0.7) * boltK * 0.12 * (1.0 - cd);
+    over(acc, fogCol, fogK * mix(0.97, 0.75, smoothstep(0.0, 0.8, up)));   /* [content] fog: no sky, only the grey-white murk */
     gl_FragColor = acc;
   }`;
 // [gfx] the atmosphere post pass (desktop / Mac only: it needs the scene depth). One full-screen pass + a quarter-size
@@ -496,6 +511,39 @@ class AtmoPass extends ShaderPass {
   }
   dispose() { super.dispose(); for (const o of [this.priv, this.rrt, this.cmat, this.rmat, this.cq, this.rq, this.black]) o && o.dispose(); }
 }
+// [content] SNOW: soft round flakes drifting down slowly, swaying, carried by the wind (GPU, one draw, like the rain)
+const SNVS = `
+  attribute vec4 drop;
+  uniform float time, box, height, speed, size;
+  uniform vec3 cam; uniform vec2 wind;
+  varying float vA; varying vec2 vUv;
+  ${SHELTER}
+  void main(){
+    float tm = mod(time, 2000.0);
+    float y = mod(drop.y - tm * speed * (0.7 + drop.w * 0.6), height);
+    vec2 xz = cam.xz + mod(drop.xz + wind * tm - cam.xz + box * 0.5, box) - box * 0.5;
+    float ph = drop.w * 40.0 + tm * (0.7 + drop.w * 0.9);
+    xz += vec2(sin(ph), cos(ph * 0.83)) * 0.3;
+    vec3 c = vec3(xz.x, cam.y - height * 0.4 + y, xz.y);
+    vec3 toCam = cam - c; float dist = length(toCam);
+    vec3 f = toCam / max(dist, 1e-3);
+    vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(1e-4, 0.0, 0.0)); vec3 u = cross(f, r);
+    float s = size * (0.55 + drop.w * 0.9) * max(1.0, dist * 0.07);
+    vec3 p = c + (r * position.x + u * position.y) * s;
+    vA = 1.0 - sheltered(c);
+    if (c.y < -0.05) vA = 0.0;
+    vA *= smoothstep(box * 0.5, box * 0.3, dist) * smoothstep(0.35, 1.1, dist);
+    vUv = position.xy;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }`;
+const SNFS = `
+  uniform float alpha; uniform vec3 col; varying float vA; varying vec2 vUv;
+  void main(){
+    if (vA < 0.01) discard;
+    float r = dot(vUv, vUv); if (r > 1.0) discard;
+    float a = 1.0 - r; a *= a;
+    gl_FragColor = vec4(col, alpha * vA * a);
+  }`;
 const quadGeo = (inst, attrName, arr, extraKind = false) => {
   const g = new THREE.InstancedBufferGeometry();
   const P = extraKind
@@ -570,6 +618,84 @@ export function makeRain(scene, N = 9000) {
     curtain.frustumCulled = false; curtain.renderOrder = 4; curtain.visible = false;
     scene.add(curtain);
   }
+  // ---- [content] SNOW (Maple, picked at set-up; events.js drives R.ext.snow): flakes, white roofs / roads / lawns /
+  // car tops (no shader recompiles: the materials' own colour + emissive are moved, one instanced draw for the car caps)
+  const NSN = LOW > 1 ? 2400 : LOW ? 3600 : 6500, snBox = LOW > 1 ? 20 : LOW ? 24 : 30, snH = LOW > 1 ? 10 : 12;
+  const snD = new Float32Array(NSN * 4);
+  for (let i = 0; i < NSN; i++) { snD[i * 4] = Math.random() * snBox; snD[i * 4 + 1] = Math.random() * snH; snD[i * 4 + 2] = Math.random() * snBox; snD[i * 4 + 3] = Math.random(); }
+  const sng = new THREE.InstancedBufferGeometry();
+  sng.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)); sng.setIndex([0, 1, 2, 2, 1, 3]);
+  sng.setAttribute('drop', new THREE.InstancedBufferAttribute(snD, 4)); sng.instanceCount = NSN;
+  const snU = { time: { value: 0 }, box: { value: snBox }, height: { value: snH }, speed: { value: 1.05 }, size: { value: LOW ? 0.03 : 0.025 }, cam: uni.cam, wind: { value: new THREE.Vector2(0.3, 0.1) }, ...shelter, alpha: { value: 0.85 }, col: { value: new THREE.Color(1, 1, 1) } };
+  const snMesh = new THREE.Mesh(sng, new THREE.ShaderMaterial({ uniforms: snU, vertexShader: SNVS, fragmentShader: SNFS, transparent: true, depthWrite: false, fog: false }));
+  snMesh.frustumCulled = false; snMesh.renderOrder = 5; snMesh.visible = false; snMesh.name = 'snow'; scene.add(snMesh);
+  const EXT = { snow: 0, fog: 0, blood: 0, cover: 0 };   // 0..1 each, set every frame by events.js (host-synced online)
+  const SC = { W: null, mats: null, caps: null, capL: null, capT: 0, grass: null };
+  const snowCol = new THREE.Color(), white = new THREE.Color(1, 1, 1), capM4 = new THREE.Matrix4(), capQ = new THREE.Quaternion(), capP = new THREE.Vector3(), capS = new THREE.Vector3();
+  // [key, how much it whitens 0..1]: roofs, roads and walks, the lawns, hedges and pines a little (frosted)
+  const SNOW_MATS = [['road', 0.82], ['walk', 0.92], ['drive', 0.92], ['concrete', 0.7], ['curb', 0.8], ['roadLine', 0.85], ['roadWhite', 0.85], ['shingle0', 0.95], ['shingle1', 0.95], ['shingle2', 0.95], ['plank', 0.5], ['dirt', 0.9], ['mulch', 0.9], ['gravel', 0.85], ['leafLitter', 0.95], ['hedge', 0.45], ['needles', 0.4]];
+  function snowOff() {
+    if (SC.mats) { for (const r of SC.mats) { r.m.color.copy(r.c0); r.m.emissive.copy(r.e0); r.m.emissiveIntensity = r.ei0; } SC.mats = null; if (SC.W) SC.W._wetK = undefined; }   // (setTime re-wets them next frame if it's raining)
+    if (SC.caps) SC.caps.visible = false;
+    if (SC.grass && SC.W && SC.W.grass && SC.W.grass.mesh) SC.W.grass.mesh.visible = SC.grass.v; SC.grass = null;
+  }
+  function snowCover(W, k, dt) {
+    if (SC.W !== W) { snowOff(); if (SC.caps) { SC.caps.removeFromParent(); SC.caps.geometry.dispose(); SC.caps = null; } SC.W = W; }
+    if (!W || k < 0.003) { if (SC.mats || (SC.caps && SC.caps.visible) || SC.grass) snowOff(); return; }
+    if (!SC.mats) {
+      const M = W.MAT || {}, list = SNOW_MATS.map(([key, a]) => [M[key], a]);
+      if (W.ground && W.ground.material) list.push([W.ground.material, 0.97]);
+      SC.mats = []; const seen = new Set();
+      for (const [m, a] of list) if (m && m.isMeshStandardMaterial && !seen.has(m)) { seen.add(m); SC.mats.push({ m, a, c0: m.color.clone(), e0: m.emissive.clone(), ei0: m.emissiveIntensity }); }
+    }
+    // the snow is lit by the sky: bright by day, blue-grey under the moon (red under a blood moon: the hemi colour carries it)
+    const day = Math.min(1, W.daylight ?? 1), Lt = 0.035 + day * 0.62 + (W.moonLight || 0) * 0.05;
+    snowCol.copy(W.hemi ? W.hemi.color : white).lerp(white, 0.55).multiplyScalar(Lt);
+    for (const r of SC.mats) { const a = k * r.a; r.m.color.copy(r.c0).multiplyScalar(1 - a * 0.6); r.m.emissive.copy(r.e0).multiplyScalar(r.ei0).lerp(snowCol, a); r.m.emissiveIntensity = 1; }
+    if (W.grass && W.grass.mesh) { if (!SC.grass) SC.grass = { v: W.grass.mesh.visible }; W.grass.mesh.visible = SC.grass.v && k < 0.35; }   // the lawn blades are under the snow
+    // the cars: a soft pillow of snow on the roof, the hood and the trunk (one instanced draw)
+    if (!SC.caps) {
+      const L = [];
+      for (const c of W.cars || []) {
+        const pf = c.pf; if (!pf || !c.g) continue;
+        L.push([c, pf.H - 0.015, (pf.c0 + pf.c1) / 2, pf.cx * 1.72, 0.1, (pf.c1 - pf.c0) * 0.6]);
+        if (pf.z1 - pf.c1 > 0.55) L.push([c, pf.belt - 0.06, (pf.c1 + pf.z1) / 2 + 0.05, pf.hx * 1.6, 0.07, (pf.z1 - pf.c1) * 0.68]);
+        if (pf.c0 - pf.z0 > 0.55) L.push([c, pf.belt - 0.06, (pf.z0 + pf.c0) / 2 - 0.02, pf.hx * 1.6, 0.07, (pf.c0 - pf.z0) * 0.62]);
+      }
+      const n = Math.max(1, L.length);
+      SC.caps = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 2, 0.45), new THREE.MeshLambertMaterial({ color: 0xf3f6fa }), n);
+      SC.caps.count = L.length; SC.caps.frustumCulled = false; SC.caps.name = 'snowCaps'; SC.capL = L; SC.capT = 0; scene.add(SC.caps);
+    }
+    SC.caps.visible = SC.capL.length > 0;
+    if ((SC.capT -= dt) <= 0 && SC.caps.visible) {
+      SC.capT = 0.25;
+      const sy = 0.25 + 0.75 * Math.min(1, k * 1.4);
+      SC.capL.forEach(([c, y, z, sx, h, sz], i) => {
+        const g = c.g, gone = !g.parent || !g.visible || (c.box && c.box.off && c.cab && c.cab.off);
+        if (gone) capM4.makeScale(0, 0, 0);
+        else { capP.set(0, y + h * sy * 0.35, z); capS.set(sx, h * sy, sz); capM4.compose(capP, capQ, capS); capM4.premultiply(g.matrixWorld); }
+        SC.caps.setMatrixAt(i, capM4);
+      });
+      SC.caps.instanceMatrix.needsUpdate = true;
+    }
+  }
+  // fog mornings, the blood moon and snow: thicker / tinted air and a tinted key light (from the base setTime laid this
+  // frame: fresh = world.setTime has re-based the fog colour since we last touched it)
+  const redSun = new THREE.Color(1.0, 0.2, 0.12), redSky = new THREE.Color(0.55, 0.09, 0.07), airTC = new THREE.Color();
+  function airMods(W, fresh) {
+    const e = EXT; if (!scene.fog || e.snow + e.fog + e.blood < 0.001) return;
+    const lit = W ? 0.22 + 0.78 * Math.min(1, W.daylight ?? 1) : 1, nt = W ? W.night || 0 : 0;
+    scene.fog.density = scene.fog.density * (1 + e.snow * 0.9 + e.fog * 4.5) + e.fog * e.fog * (LOW ? 0.026 : 0.03);
+    fogSet = scene.fog.density;
+    if (!fresh) return;
+    if (e.fog > 0.001) scene.fog.color.lerp(airTC.setRGB(0.66, 0.68, 0.7).multiplyScalar(lit), e.fog * 0.85);
+    if (e.snow > 0.001) scene.fog.color.lerp(airTC.setRGB(0.8, 0.82, 0.86).multiplyScalar(lit), e.snow * 0.55);
+    if (e.blood > 0.001) scene.fog.color.lerp(airTC.setRGB(0.15, 0.02, 0.016), e.blood * nt * 0.8);
+    if (W && W.sun && W.hemi) {
+      if (e.blood > 0.001 && nt > 0.05) { const b = e.blood * nt; W.sun.color.lerp(redSun, b * 0.8); W.sun.intensity *= 1 + b * 0.8; W.hemi.color.lerp(redSky, b * 0.55); W.hemi.intensity *= 1 + b * 0.15; }
+      if (e.fog > 0.001) { W.sun.intensity *= 1 - e.fog * 0.55; W.hemi.intensity *= 1 + e.fog * 0.25; }   // the sun lost in the murk: soft, shadowless light
+    }
+  }
   // ---- [sky] lightning: a real forked bolt in the sky, far off over the rooftops, for the instant of each flash
   // (main.js rolls the strike and the thunder; we only draw it). A jagged main channel with a few dying branches,
   // built as flat ribbons facing the camera at the moment of the strike: a white-hot core in a blue-violet glow.
@@ -628,6 +754,7 @@ export function makeRain(scene, N = 9000) {
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, zen: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, moonDir: { value: new THREE.Vector3(0, 1, 0) },
     night: { value: 0 }, cloud: { value: 0.6 }, time: { value: 0 }, rain: { value: 0 }, sunny: { value: 0 }, boltK: { value: 0 }, boltDir: { value: new THREE.Vector3(0, 1, 0) }, fogCol: { value: new THREE.Color() },
     airCol: { value: new THREE.Color() }, airK: { value: 0 },   // [gfx2]
+    blood: { value: 0 }, fogK: { value: 0 },   // [content]
   };
   const sky2 = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
     uniforms: sky2U, vertexShader: SKY2_VS, fragmentShader: SKY2_FS, side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: true, fog: false,
@@ -645,7 +772,21 @@ export function makeRain(scene, N = 9000) {
   const hv = new THREE.Vector3(), fwd = new THREE.Vector3(), sandCol = new THREE.Color(0xc8a878), tc = new THREE.Color();
   let roofT = 0, fogSet = -1, fogBase = 0;
   const ZA = () => (typeof window !== 'undefined' && window.ZA) || null;
+  function shelterUpd(dt, cam, house, W) {   // [content] (was inline in the rain: the snow shelters the same way)
+    if (house) shelter.house.value.set(house.x, house.z, Math.cos(house.yaw), Math.sin(house.yaw)), shelter.houseHalf.value.set(house.hw, house.hd);
+    else shelter.house.value.w = 2;
+    // the 8 nearest porch roofs / canopies (world.rainRoofs: [{ x, z, hw, hd, y }])
+    if ((roofT -= dt) <= 0) {
+      roofT = 0.5;
+      const list = (W && W.rainRoofs) || [];
+      const near = list.length > 8 ? list.map(q => [q, (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, 8).map(a => a[0]) : list;
+      for (let i = 0; i < 8; i++) { const q = near[i]; if (q) { shelter.roofs.value[i].set(q.x, q.z, q.hw, q.hd); shelter.roofY.value[i] = q.y; } else shelter.roofs.value[i].set(0, 0, 0, 0); }
+    }
+  }
   const R = {
+    ext: EXT, snowMesh: snMesh, get snowCaps() { return SC.caps; },   // [content]
+    // [content] main.js calls this right after a late world.setTime (paused, dead, in the bag...): put the fog / blood moon back
+    after() { try { const za = ZA(), W = za && za.world; if (!scene.fog || EXT.snow + EXT.fog + EXT.blood < 0.001) return; if (scene.fog.density === fogSet) return; const fresh = !(fogMine && scene.fog.color.equals(fogMine)); airMods(W, fresh); if (fogMine) fogMine.copy(scene.fog.color); sky2U.fogCol.value.copy(scene.fog.color); } catch (e) { R.afterErr = String(e); } },
     mesh, splashes, sand, motes, wetK, gust, curtain, bolt, get amb() { return amb; },   // [fix100] amb: ambient life
     strike(close = 0.5, dist = 0) { const za = ZA(); if (za && za.camera) makeBolt(za.camera.position, close, true, dist); },   // test hook (boltHold: keep it on screen)
     gustNow: 0,
@@ -661,6 +802,19 @@ export function makeRain(scene, N = 9000) {
     update(dt, t, cam, k, house, night) {
       const za = ZA(), W = za && za.world, G = za && za.G;
       const gu = R.gustNow = gust(t);
+      const airFresh = !!scene.fog && !(fogMine && scene.fog.color.equals(fogMine));   // [content] world.setTime re-based the fog / lights this frame
+      // ---- [content] snow
+      snMesh.visible = EXT.snow > 0.02 && !!(G && G.state !== 'title');
+      if (snMesh.visible) {
+        sng.instanceCount = Math.floor(NSN * Math.min(1, EXT.snow * 1.15));
+        snU.time.value = t; uni.cam.value.copy(cam);
+        snU.wind.value.set(0.25 + 0.5 * gu, 0.08 + 0.2 * gu);
+        const fc = scene.fog ? scene.fog.color : null, L0 = fc ? fc.r * 0.3 + fc.g * 0.59 + fc.b * 0.11 : 0.6;
+        snU.col.value.setScalar(Math.min(1, Math.max(0.2, L0 * 1.5))); if (fc) snU.col.value.lerp(fc, 0.15);
+        snU.alpha.value = (0.6 + 0.3 * EXT.snow) * (night ? 0.75 : 1);
+        if (!mesh.visible) shelterUpd(dt, cam, house, W);
+      }
+      try { snowCover(W, G && G.state !== 'title' ? (EXT.cover ?? EXT.snow) : 0, dt); } catch (e) { R.snowErr = String(e); }
       // ---- rain
       mesh.visible = k > 0.02;
       if (mesh.visible) {
@@ -675,15 +829,7 @@ export function makeRain(scene, N = 9000) {
         uni.col.value.setHex(0xb8c0c8).multiplyScalar(lum * 0.92); suni.col.value.setHex(0xc8d0d8).multiplyScalar(lum * 0.9);
         if (fc) { tc.setScalar(L0).lerp(fc, 0.3).multiplyScalar(1.25); uni.col.value.lerp(tc, 0.45); }   // [sky] drops pick up the colour of the sky they fall against   /* [wave3] mostly desaturated: the desert's sand-coloured fog made them cream-yellow */
         suni.ringK.value = dry ? 0.3 : 1;   /* [wave3] dry sand drinks the drops: few ripples (only on the town's paving) */
-        if (house) shelter.house.value.set(house.x, house.z, Math.cos(house.yaw), Math.sin(house.yaw)), shelter.houseHalf.value.set(house.hw, house.hd);
-        else shelter.house.value.w = 2;
-        // the 8 nearest porch roofs / canopies (world.rainRoofs: [{ x, z, hw, hd, y }])
-        if ((roofT -= dt) <= 0) {
-          roofT = 0.5;
-          const list = (W && W.rainRoofs) || [];
-          const near = list.length > 8 ? list.map(q => [q, (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, 8).map(a => a[0]) : list;
-          for (let i = 0; i < 8; i++) { const q = near[i]; if (q) { shelter.roofs.value[i].set(q.x, q.z, q.hw, q.hd); shelter.roofY.value[i] = q.y; } else shelter.roofs.value[i].set(0, 0, 0, 0); }
-        }
+        shelterUpd(dt, cam, house, W);   // [content] (shared with the snow)
         // splashes: re-seat each one on the ground when its cycle comes round
         splashes.visible = true; sg.instanceCount = Math.floor(NS * Math.min(1, k * 1.3));
         suni.alpha.value = (0.22 + k * 0.2) * (night ? 0.6 : 1);
@@ -754,7 +900,7 @@ export function makeRain(scene, N = 9000) {
       if (baseDome) {
         const b = baseDome.material.uniforms;
         sky2U.sunDir.value.copy(b.sunDir.value); sky2U.moonDir.value.copy(b.moonDir.value); sky2U.zen.value.copy(b.zen.value); sky2U.hor.value.copy(b.hor.value); sky2U.sunCol.value.copy(b.sunCol.value);
-        sky2U.night.value = b.night.value; sky2U.cloud.value = b.cloud.value; sky2U.time.value = t % 7200; sky2U.rain.value = k; sky2U.sunny.value = Math.min(1, (W && W.sunny) || 0) * (1 - k);
+        sky2U.night.value = b.night.value; sky2U.cloud.value = b.cloud.value; sky2U.time.value = t % 7200; sky2U.rain.value = Math.max(k, EXT.snow * 0.6); sky2U.sunny.value = Math.min(1, (W && W.sunny) || 0) * (1 - k) * (1 - EXT.snow) * (1 - EXT.fog); sky2U.blood.value = EXT.blood; sky2U.fogK.value = Math.min(1, EXT.fog * 0.95 + EXT.snow * 0.3);   // [content]
         sky2U.boltK.value = bolt.visible ? boltMat.opacity : 0;
         sky2.position.copy(camO ? camO.position : cam);
         { const sd0 = b.sunDir.value, up0 = smooth(0.02, 0.3, sd0.y), hl = b.hor.value.r * 0.3 + b.hor.value.g * 0.59 + b.hor.value.b * 0.11;   // [gfx2] the blue air of a fine day:
@@ -788,12 +934,13 @@ export function makeRain(scene, N = 9000) {
           U.projInv.value.copy(camO.projectionMatrixInverse); U.camWorld.value.copy(camO.matrixWorld); U.camPos.value.setFromMatrixPosition(camO.matrixWorld);
           U.sunDir.value.copy(sd); U.sunCol.value.copy(b.sunCol.value); U.horCol.value.copy(airCol);   // [gfx2] airCol
           U.fogCol.value.copy(scene.fog ? scene.fog.color : b.hor.value); U.fogD.value = scene.fog ? scene.fog.density : 0;
-          U.glowK.value = glow; U.lowSun.value = 1 - smooth(0, 0.55, sd.y);
+          U.glowK.value = glow * (1 - EXT.fog * 0.9); U.lowSun.value = 1 - smooth(0, 0.55, sd.y);   // [content] fog: no warm sun haze
+          if (EXT.fog > 0.001) U.horCol.value.lerp(U.fogCol.value, Math.min(1, EXT.fog * 1.1));   // [content] the murk is grey all round
           // ground mist: thick at dawn, some at night, in rain; a wisp by day; none indoors or in the desert's dry air
           const hr = G ? G.hour : 12, dawn = smooth(4.5, 6, hr) * (1 - smooth(7.5, 9.5, hr));
           const desertK = W && W.presetName === 'desert' ? 0.35 : 1;
           U.mistK.value = (0.004 + dawn * 0.022 + nt * 0.012 + k * 0.006) * desertK * (1 - insideK) * (1 - sk);
-          U.mistH.value = 1.8 + k * 1.5 + dawn;
+          U.mistK.value += EXT.fog * 0.05 * (1 - insideK); U.mistH.value = 1.8 + k * 1.5 + dawn + EXT.fog * 5;   // [content] fog morning
           U.mistCol.value.copy(U.fogCol.value).lerp(b.hor.value, 0.3).multiplyScalar((1 + (1 - nt) * 0.08) * (1 - k * 0.4));
           try { U.gY.value = W && W.groundY ? W.groundY(U.camPos.value.x, U.camPos.value.z) || 0 : 0; } catch (e) { U.gY.value = 0; }
           U.wetK2.value = k * (1 - insideK);
@@ -824,7 +971,9 @@ export function makeRain(scene, N = 9000) {
         } else if (!LOW && airK > 0.01) { scene.fog.density = fogBase * (1 - 0.25 * airK); fogSet = scene.fog.density; }   // [gfx2] clearer air on a fine day (Mac / desktop only: on phones the fog sets the draw distance)
         else { scene.fog.density = fogBase; fogSet = -1; }
       }
+      airMods(W, airFresh);   // [content] fog mornings, snow, the blood moon
       if (scene.fog) (fogMine || (fogMine = new THREE.Color())).copy(scene.fog.color);   // [gfx] (what we left it at: see the fog sync above)
+      if (scene.fog && EXT.snow + EXT.fog + EXT.blood > 0.001) sky2U.fogCol.value.copy(scene.fog.color);   // [content]
       sand.visible = sk > 0.01;
       if (sand.visible) {
         uni.time.value = t; uni.cam.value.copy(cam);

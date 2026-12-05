@@ -11,6 +11,7 @@
 // little through traffic; the jungle has no roads. Online games have no traffic (single player only).
 import * as THREE from 'three';
 import * as DRIVE from './drive.js';
+import * as AIR from './aircraft.js';   // [air] a helicopter set down in the road: the town's drivers stop for it
 import { makeDrivable, setDoor, buildBike, carSpec, bikePaint } from './vehicles.js';
 import { Soldier, clamp, lerp, damp, wrapPi, smooth } from './soldier.js';
 import * as LOOKS from './looks.js';
@@ -463,6 +464,7 @@ function gather() {
   for (const A of T.list) if (A.st !== 'hidden' && A.st !== 'abandoned') VEHS.push({ x: A.x, z: A.z, yaw: A.yaw, hx: A.kind === 'car' ? A.hx : 0.3, hz: A.kind === 'car' ? A.hz : 0.85, bo: A.kind === 'car' ? A.bo : 0, v: A.v, A, kind: A.kind });
   for (const V of DRIVE.cars) if (V.moved || V === cur) VEHS.push({ x: V.x, z: V.z, yaw: V.yaw, hx: V.hx, hz: V.hz, bo: V.bo, v: V.v || 0, V, kind: 'car', you: V === cur });
   for (const B of DRIVE.bikes) VEHS.push({ x: B.x, z: B.z, yaw: B.yaw, hx: 0.3, hz: 0.85, bo: 0, v: B.v || 0, V: B, kind: 'bike', you: B === cur });
+  AIR.solids((x, z, yaw, hx, hz, bo) => { VEHS.push({ x, z, yaw, hx, hz, bo, v: 0, kind: 'car', air: true }); });   // [air]
 }
 
 // ---------------------------------------------------------------- one vehicle

@@ -16,6 +16,7 @@ import { Z, sleep, BOSSH } from './zombies.js';
 import { WEAPONS } from './weapons.js';
 import { C } from './state.js';
 import * as MPL from './mplobby.js';   // [mplobby] the 3D pre-game lobby
+import * as MODES from './mpmodes.js';   // [content] NIGHTMARE: the zombie players get straight back up
 import * as REV from './revive.js';    // [revive] down, not dead: friends / townspeople get you up (single player too)
 import { ITEMS } from './loot.js';     // [content] give / trade
 import { icon, ITEM_ICON } from './icons.js';   // [content]
@@ -169,6 +170,26 @@ export function update(dt) {
   if (on()) stepHelp(dt);
   teamStep(dt);   // [content] pings, quick chat, give / trade, spectate, team scores, friends' arrows
   coopStep(dt);   // [content] carrying, gestures, votes
+  if (X.G.state === 'title' && !reloading && !NET.isOnline() && NET.pendingLink() && !NET.lobbyOpen()) NET.linkJoin();   // [content] opened from an invite link: straight into that room
+  if ((micFitT -= dt) <= 0) { micFitT = 0.5; micFit(); }   // [content]
+}
+/* [content] a small desktop window (1000×620): the MIC OFF pill (voice.js, bottom-right) sat on hotbar slots 5–6 — it goes up
+   above the slots (and anything else down there) instead */
+let micFitT = 0, micLift = '';
+function micFit() {
+  const h = document.getElementById('zvHud'); if (!h || X.touch) return;
+  const m = h.querySelector('.mic'); if (h.classList.contains('hidden') || !m) return;
+  if (h.dataset.zvb == null) h.dataset.zvb = h.style.getPropertyValue('--zv-bottom') || '';
+  if (micLift) { if (h.dataset.zvb) h.style.setProperty('--zv-bottom', h.dataset.zvb); else h.style.removeProperty('--zv-bottom'); }
+  const r = m.getBoundingClientRect(); if (!r.width) { micLift = ''; return; }
+  let top = null;
+  for (const id of ['slots', 'ammo', 'hotbar', 'tcR']) {
+    const e = document.getElementById(id); if (!e) continue; const q = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    if (!q.width || !q.height || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
+    if (q.left < r.right + 6 && q.right > r.left - 6 && q.top < r.bottom + 4 && q.bottom > r.top - 4) top = Math.min(top ?? 1e9, q.top);
+  }
+  if (top == null) { micLift = ''; return; }
+  micLift = Math.round(innerHeight - top + 8) + 'px'; h.style.setProperty('--zv-bottom', micLift);
 }
 
 // ---------------------------------------------------------------- the host's dead and the other players
@@ -256,6 +277,7 @@ export function died() {
   TM.st.deaths++; statsSend(true);   // [content]
   if (opt('pvp') && lastHit && performance.now() - lastHit.t < 4000) { NET.event('pvpkill', { killer: lastHit.by, who: NET.localId, whoName: myName() }); onEvent({ k: 'pvpkill', killer: lastHit.by, who: NET.localId, whoName: myName() }); }
   lastHit = null;
+  if (MODES.nmZombie()) { if (!REV.goDown(G)) return false; downT = 0; return true; }   // [content] NIGHTMARE: a zombie player always rises again (no lives)
   const lives = +opt('lives') || 0;
   if (lives && REV.revives() >= lives) { X.toast('No revives left — you\'re out', 'bad'); return false; }
   if (!REV.goDown(G)) return false;
@@ -271,11 +293,12 @@ function stepDown(dt) {   // [revive] PvP only: back up by yourself, somewhere e
   const G = X.G;
   if (G.state !== 'dead' || !REV.isDown()) { downT = -1; return; }
   downT += dt;
-  if (downT >= PVP_BACK) { downT = -1; const sp = randomSpot(((performance.now() * 1000) | 0) ^ NET.localId, 0) || X.getP().s.pos; X.respawn(sp.x, sp.z); REV.revived(null); if (X.teleport) X.teleport(X.getP().s.pos.x, X.getP().s.pos.z, X.getP().s.yaw); }
+  const nmz = MODES.nmZombie();   // [content] NIGHTMARE: a zombie player rises again sooner, in the dark near the survivors
+  if (downT >= (nmz ? MODES.NM_BACK : PVP_BACK)) { downT = -1; const sp = (nmz && MODES.nmSpawn()) || randomSpot(((performance.now() * 1000) | 0) ^ NET.localId, 0) || X.getP().s.pos; X.respawn(sp.x, sp.z); REV.revived(null); if (X.teleport) X.teleport(X.getP().s.pos.x, X.getP().s.pos.z, X.getP().s.yaw); }
 }
 // ---------------------------------------------------------------- helping each other (main.js context(): E)
 let rev = null;   // you're helping someone up: { id, t }
-const revT = () => +opt('revive') || 5;   // [revive] hold E this long (the host's rule; 5 s)
+const revT = () => Math.round((+opt('revive') || 5) * (window.ZA_PROG ? window.ZA_PROG.m('revive') : 1) * 10) / 10;   /* [content] Field Medic perk (progress.js) */   // [revive] hold E this long (the host's rule; 5 s)
 function nearFriend(px, pz, R, f) { let best = null, bd = R; for (const u of NET.proxies()) { if (u.gone || !f(u)) continue; const d = Math.hypot(u.s.pos.x - px, u.s.pos.z - pz); if (d < bd) { bd = d; best = u; } } return best; }
 const atOf = (u, dy) => ({ x: u.s.pos.x, y: (u.s.gy ?? (u.s.pivot ? u.s.pivot.position.y : 0)) + dy, z: u.s.pos.z });   // [content] (the chooser's point: on the friend, so aiming at them picks them)
 export function context(px, pz) {
@@ -680,7 +703,9 @@ function tmKeys() {
   // hold Y, point at a line, let go: it's said
   addEventListener('keyup', e => { if (e.code !== 'KeyY' || !TM.wheel || !TM.wheel.held) return; const held = performance.now() - TM.wheel.t0; if (held > 320 && TM.hover != null) wheelPick(TM.hover); });
   // [content] a vote: F1 yes / F2 no (any time it's open, the wheel or not)
-  addEventListener('keydown', e => { if (!VT.cur || VT.cur.done || VT.my != null || !on() || (e.code !== 'F1' && e.code !== 'F2')) return; if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return; e.preventDefault(); e.stopImmediatePropagation(); voteCast(e.code === 'F1' ? 1 : 0); }, true);
+  // [content] Macs need Fn for F1 / F2: 1 / 2 vote too — but only while the card is waiting for YOUR vote (then they're weapon keys again)
+  const VKEY = { F1: 1, F2: 0, Digit1: 1, Digit2: 0, Numpad1: 1, Numpad2: 0 };
+  addEventListener('keydown', e => { if (!VT.cur || VT.cur.done || VT.my != null || !on() || !(e.code in VKEY) || e.metaKey || e.ctrlKey || e.altKey) return; if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (CHAT.isTyping()) return; e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) voteCast(VKEY[e.code]); }, true);
   // the middle mouse button pings too
   addEventListener('mousedown', e => { if (e.button !== 1 || !canAct() || MPL.active()) return; if (e.target && e.target.closest && e.target.closest('#tmWheel,#tmGive,#tmBoard,#tmSpec')) return; e.preventDefault(); ping(); }, true);
 }
@@ -1335,7 +1360,7 @@ function voteIn(e) {
     if (VT.cur && !VT.cur.done && VT.cur.vid !== e.vid) return;
     VT.cur = { vid: e.vid, kind: e.kind, by: e.from, t: 0, dur: Math.max(8, Math.min(40, e.dur || 20)), votes: new Map(), done: false, res: null, endT: 0 }; VT.my = null;
     voteUI(true);
-    if (e.from !== NET.localId) { CHAT.system(`${nameOf(e.from)} called a vote: ${VK[e.kind].q.toLowerCase()} — ${X.touch ? 'tap YES or NO' : 'F1 yes · F2 no'}`); try { X.SND.phoneTap && X.SND.phoneTap(); setTimeout(() => X.SND.phoneTap && X.SND.phoneTap(), 120); } catch { } }
+    if (e.from !== NET.localId) { CHAT.system(`${nameOf(e.from)} called a vote: ${VK[e.kind].q.toLowerCase()} — ${X.touch ? 'tap YES or NO' : '1 or F1 yes · 2 or F2 no'}`); try { X.SND.phoneTap && X.SND.phoneTap(); setTimeout(() => X.SND.phoneTap && X.SND.phoneTap(), 120); } catch { } }
   } else if (e.a === 'cast') {
     const c = VT.cur; if (!c || c.vid !== e.vid || c.done) return;
     c.votes.set(e.from, e.v ? 1 : 0); voteUI();
@@ -1400,7 +1425,7 @@ function voteUI(fresh) {
   if (!c) { VT.el.classList.remove('show'); return; }
   const K = VK[c.kind], pl = NET.players();
   const pips = pl.map(p => { const v = c.votes.get(p.id); return `<i class="${v === 1 ? 'y' : v === 0 ? 'n' : ''}" style="--c:${tmCol(p.id)}">${esc(p.me ? 'You' : p.name)}</i>`; }).join('');
-  const btns = c.done ? `<div class="res ${c.res && c.res.ok ? 'ok' : ''}">${esc(c.line || '')}</div>` : VT.my != null ? `<div class="res">${VT.my ? K.y : K.n} — waiting for the others…</div>` : `<div class="vb"><button data-v="1" class="y">${K.y}${X.touch ? '' : '<kbd>F1</kbd>'}</button><button data-v="0" class="n">${K.n}${X.touch ? '' : '<kbd>F2</kbd>'}</button></div>`;
+  const btns = c.done ? `<div class="res ${c.res && c.res.ok ? 'ok' : ''}">${esc(c.line || '')}</div>` : VT.my != null ? `<div class="res">${VT.my ? K.y : K.n} — waiting for the others…</div>` : `<div class="vb"><button data-v="1" class="y">${K.y}${X.touch ? '' : '<kbd>1</kbd>'}</button><button data-v="0" class="n">${K.n}${X.touch ? '' : '<kbd>2</kbd>'}</button></div>`;
   VT.el.innerHTML = `<div class="vh">${TSVG(TI[K.icon])}<span><b>${K.q}</b><small>${K.sub} · ${esc(tmName(c.by)).toUpperCase()}</small></span></div><div class="pips">${pips}</div><div class="tb"><i></i></div>${btns}`;
   VT.bar = VT.el.querySelector('.tb i');
   VT.el.classList.add('show');

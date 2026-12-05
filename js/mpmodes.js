@@ -12,13 +12,16 @@
 //             off him. He waits when nobody's near and patches you up when you stand by him
 //   hunt    — SCAVENGER HUNT: 10 rare finds (a gold watch, a teddy bear, a ruby…) hidden round the map; walk over one
 //             to grab it. Most finds when the clock runs out wins. The dead are out as usual
+//   nightmare — NIGHTMARE: one or two players ARE the zombie (BRUTE / STALKER / SCREAMER, two abilities each); the rest
+//             survive till the helicopter (see the NIGHTMARE section)
 // Every mode: a HUD under the clock (wave / players left / timer / distance) and an end screen with the standings.
 // The host's game is in charge (it runs the dead and decides the end); everything goes over net.js events
 // ('mm' events; the host's 1 Hz 'st' packet carries the whole mode state, so a new host after a hand-off carries on).
 // mplobby.js starts this (init) and it runs on its own animation frame: no hooks in main.js.
 import * as THREE from 'three';
 import * as NET from './net.js';
-import { Z, wake } from './zombies.js';
+import { Z, wake, dressZombie, shape, SHAPES } from './zombies.js';
+import { speaking } from './voice.js';   // [content] NIGHTMARE: a survivor talking on the mic glows for the zombie players
 import { C } from './state.js';
 import * as PEOPLE from './people.js';   // [content] ESCORT: the medic is one of the townspeople (its public API + one hook in think())
 import * as LOOKS from './looks.js';
@@ -32,6 +35,7 @@ export const MODES = {
   radio: { name: 'HOLD THE RADIO', line: 'Blue vs red: take the radio mast and hold it — the dead want it too' },
   escort: { name: 'ESCORT THE MEDIC', line: 'Walk the medic to the rescue truck — keep the dead off him' },
   hunt: { name: 'SCAVENGER HUNT', line: '10 rare finds hidden round town — grab the most before time runs out' },
+  nightmare: { name: 'NIGHTMARE', line: 'One or two of you play as the zombie — the rest survive till the helicopter' },
 };
 // rules a mode needs (applied to the game's settings on every device, and shown on the host's buttons in the room)
 const FORCE = {
@@ -42,6 +46,7 @@ const FORCE = {
   radio: { pvp: 1, ff: 1, lives: 0 },
   escort: { pvp: 0, spawn: 'group' },
   hunt: { pvp: 0, spawn: 'group' },
+  nightmare: { pvp: 1, ff: 1, lives: 1, zmul: 0.75 },
 };
 const RADIO_R = 7, RADIO_WIN = 120, RADIO_CAP = 4;   // radio: the ring's radius, the points to win, seconds to take it
 const HUNT_TIME = 300, HUNT_N = 10;                   // hunt: the clock, how many finds
@@ -67,15 +72,17 @@ const M = {
   veh: null, truck: null, arrived: false, lastPvp: null, selfInf: false, selfOut: false, startN: 0, announced: false,
   teams: {}, ts: [0, 0], own: -1, cap: [0, 0], contest: false, mast: null, mastObj: null, inZ: {},
   medI: -1, medHp: 1, medPos: null, medSt: '', medU: null, medObj: null, path: null, items: null, got: {}, itemObj: null, healT: 0,
+  cls: {}, said60: false,
 };
 function reset(id, key) {
   dropTruck(); clearInfMarks(); dropExtras();
   Object.assign(M, { on: true, id, key, t: 0, ready: false, ended: false, endInfo: null, stT: 0, scT: 0, chkT: 0, prevState: '', wave: 0, phase: 'wait', queue: 0, left: 0, next: 0, spawnT: 0, aimT: 0, waitT: 0, allDownT: 0,
     inf: new Set(), out: new Set(), order: [], pz: null, tl: INF_TIME, infBy: {}, td: {}, kills: {}, dist: {}, names: {}, veh: null, arrived: false, lastPvp: null, selfInf: false, selfOut: false, startN: 0, announced: false, bossW: 0, hostT: null, froze: false,
-    teams: {}, ts: [0, 0], own: -1, cap: [0, 0], contest: false, mast: null, inZ: {}, medI: -1, medHp: 1, medPos: null, medSt: '', path: null, items: null, got: {}, healT: 0, zT: 0 });
+    teams: {}, ts: [0, 0], own: -1, cap: [0, 0], contest: false, mast: null, inZ: {}, medI: -1, medHp: 1, medPos: null, medSt: '', path: null, items: null, got: {}, healT: 0, zT: 0, cls: {}, said60: false, nmSeen: new Set() });
   hud(true); endUI(false);
 }
 function stop() {
+  try { nmStop(); } catch (e) { console.warn(e); }   /* [content] NIGHTMARE: everybody back in their own skin */
   M.on = false; dropTruck(); clearInfMarks(); dropExtras(); try { const Z = ZA(); if (Z && Z.P) Z.P.zIgnore = false; for (const u of NET.proxies()) u.zIgnore = false; } catch { }   /* [content] */ hud(false); endUI(false);
   if (vig) vig.style.opacity = '0';
 }
@@ -87,7 +94,13 @@ export function init(ctx) {
   let last = 0, err = 0;
   const loop = t => { requestAnimationFrame(loop); const dt = Math.min(0.1, last ? (t - last) / 1000 : 0.016); last = t; try { tick(dt); } catch (e) { if (err++ < 3) console.error('[mpmodes]', e); } };
   requestAnimationFrame(loop);
-  if (window.ZA) window.ZA.MODES = { M, tick, modeNow, MODES, showEnd, teamOf };   /* (tests) */
+  if (window.ZA) window.ZA.MODES = { M, tick, modeNow, MODES, showEnd, teamOf, NM, NMC, useAbil, pickCls, nmSpawn, hordeAt };   /* (tests) */
+  NET.tagHook.foe = id => {   /* [content] a mode with sides: only the other side's names are red */
+    const m = modeNow(), me = NET.localId;
+    if (M.on && (m === 'nightmare' || m === 'infect')) return M.inf.has(id) !== M.inf.has(me);
+    if (M.on && m === 'radio') return teamOf(id) !== teamOf(me);
+    return !!NET.optOf('pvp');
+  };
 }
 
 // the mode's rules on the game's settings (every device, every frame: idempotent; late joiners and reloads too)
@@ -133,10 +146,12 @@ function tick(dt) {
   if (id === 'radio') radioLocal(dt, P);
   if (id === 'escort') escortLocal(dt, P);
   if (id === 'hunt') huntLocal(dt, P);
+  if (id === 'nightmare') nmLocal(dt, G, P);
+  ringStep(dt);
   hudTick(dt);
 }
 function announce() {
-  const I = info(M.id), sub = { waves: 'The first wave is coming', lastone: 'Last one standing wins · 2 lives each', infect: 'One of you is already infected…', race: 'Find the rescue truck — follow the green smoke', radio: `You're on the ${TEAM[teamOf(NET.localId)].name} team — take the radio mast`, escort: 'Stay with the medic — get him to the rescue truck', hunt: `${HUNT_N} rare finds are hidden round town — go!` }[M.id] || '';
+  const I = info(M.id), sub = { waves: 'The first wave is coming', lastone: 'Last one standing wins · 2 lives each', infect: 'One of you is already infected…', race: 'Find the rescue truck — follow the green smoke', radio: `You're on the ${TEAM[teamOf(NET.localId)].name} team — take the radio mast`, escort: 'Stay with the medic — get him to the rescue truck', hunt: `${HUNT_N} rare finds are hidden round town — go!`, nightmare: NET.players().length > 1 ? 'In a few seconds one of you turns into the hunter…' : `Survive ${clock(NM_TIME)} till the helicopter` }[M.id] || '';
   if (X.bigText) X.bigText(I.name, sub, 4);
   if (X.SND && X.SND.sting) X.SND.sting(M.id === 'infect' ? 'night' : 'spotted');
   if (CHAT && CHAT.system) CHAT.system(`${I.name}: ${I.line}`);
@@ -154,7 +169,7 @@ function mine(dt, G, P) {
   // back up (infection: you come back as one of them, tougher)
   if (st === 'play' && M.prevState === 'dead' && M.id === 'infect' && M.inf.has(me)) { C.hpCapBase = 130; P.maxHp = 130; P.hp = 130; if (X.toast) X.toast('You\'re back — infected. Catch the survivors!', 'bad'); }
   // out for good (last one standing: no lives left -> the game's result screen)
-  if (M.id === 'lastone' && st === 'result' && !M.out.has(me) && !M.ended) { M.selfOut = true; send({ a: 'out' }); gotOut(me); }
+  if ((M.id === 'lastone' || (M.id === 'nightmare' && !M.inf.has(me))) && st === 'result' && !M.out.has(me) && !M.ended) { M.selfOut = true; send({ a: 'out' }); gotOut(me); }
   M.prevState = st;
   // your score, for the end screen
   if ((M.scT -= dt) <= 0) { M.scT = 2; const d = M.veh ? Math.round(Math.hypot(P.s.pos.x - M.veh.x, P.s.pos.z - M.veh.z)) : null; M.kills[me] = (G.stats && G.stats.kills) || 0; M.dist[me] = d; send({ a: 'sc', k: M.kills[me], d }); }
@@ -183,9 +198,10 @@ function onNet(m) {
   const d = m && m.d; if (!d || d.k !== 'ev') return;
   const me = NET.localId, from = m.from;
   if (d.type === 'pvp' && M.on && d.data) {   // a player's hit on you: remember who (takedowns, infections); infection: humans can't hurt humans
-    if (M.id === 'infect') {
+    if (M.id === 'infect' || M.id === 'nightmare') {
       const a = M.inf.has(from), b = M.inf.has(me);
       if (a === b) { d.type = 'mmNoPvp'; return; }   /* same side: the hit never lands (no hurt flash, no knock, no takedown credit) */
+      else if (a && M.id === 'nightmare') { if (d.data.melee) { const c = nmCls(from); d.data.dmg = Math.max(c.min, (d.data.dmg || 0) * c.hit); d.data.knock = Math.max(d.data.knock || 0, M.cls[from] === 'brute' ? 0.8 : 0); } }   /* [content] a zombie player's hands: as hard as its body (abilities already carry their own) */
       else if (a) d.data.dmg = Math.max(18, (d.data.dmg || 0) * 1.6);   /* the infected hit hard */
     }
     if (M.id === 'radio' && teamOf(from) === teamOf(me)) { d.type = 'mmNoPvp'; return; }   /* your own team can't hurt you */
@@ -209,6 +225,12 @@ function onNet(m) {
     case 'got': gotItem(e.i, e.id); break;
     case 'say': if (e.t) medSays(e.t); break;
     case 'own': if (from === NET.hostId()) ownNotice(e.o); break;
+    // [content] NIGHTMARE
+    case 'nmz': if (from === NET.hostId() && Array.isArray(e.ids)) { if (e.cl) Object.assign(M.cls, e.cl); for (const id of e.ids) if (!M.inf.has(id)) { M.inf.add(id); M.order.push(id); } if (e.ids.includes(NET.localId)) M.selfInf = true; nmTurned(e.ids); } break;
+    case 'cls': if (NET.isHost() && M.id === 'nightmare' && M.inf.has(from) && NMC[e.c]) { M.cls[from] = e.c; hostSt(); } break;
+    case 'horde': if (NET.isHost() && M.id === 'nightmare' && M.inf.has(from) && !M.ended) hordeAt(+e.x || 0, +e.z || 0, X.getP()); break;
+    case 'smash': if (NET.isHost() && M.id === 'nightmare' && M.inf.has(from)) smashDoorHost(e.i, +e.x || 0, +e.z || 0); break;
+    case 'nfx': if (M.id === 'nightmare' && e.k) nfx(e.k, +e.x || 0, +e.z || 0, false); break;
   }
 }
 function applySt(e) {
@@ -221,12 +243,14 @@ function applySt(e) {
   if (e.ms && !M.mast) M.mast = e.ms;
   if (e.mi != null) M.medI = e.mi; if (e.mh != null) M.medHp = e.mh; if (e.mp) M.medPos = e.mp; if (e.mst) M.medSt = e.mst;
   if (e.it && !M.items) M.items = e.it; if (e.gt) for (const k in e.gt) if (M.got[k] == null) gotItem(+k, e.gt[k], true);
+  if (e.cl) { const mine = M.cls[NET.localId]; M.cls = { ...e.cl }; if (NM.myPick && performance.now() - NM.myPickT < 4000) M.cls[NET.localId] = NM.myPick; else if (mine && !e.cl[NET.localId]) M.cls[NET.localId] = mine; }   /* [content] NIGHTMARE: who's which body */
 }
 function hostSt() {
   send({ a: 'st', key: M.key, w: M.wave, ph: M.phase, l: M.left, nx: Math.ceil(M.next), tl: Math.ceil(M.tl), pz: M.pz, t: Math.round(M.t), inf: [...M.inf], out: [...M.out], ord: M.order, veh: M.veh,
     ...(M.id === 'radio' ? { tm: M.teams, tsc: M.ts.map(v => Math.floor(v)), ow: M.own, cp: M.cap.map(v => Math.round(v * 10) / 10), ct: M.contest ? 1 : 0, ms: M.mast, iz: roundMap(M.inZ) } : {}),
     ...(M.id === 'escort' ? { mi: M.medI, mh: Math.round(M.medHp * 100) / 100, mp: M.medPos, mst: M.medSt } : {}),
-    ...(M.id === 'hunt' ? { it: M.items, gt: M.got } : {}) });
+    ...(M.id === 'hunt' ? { it: M.items, gt: M.got } : {}),
+    ...(M.id === 'nightmare' ? { cl: M.cls } : {}) });
 }
 
 // ---------------------------------------------------------------- the host runs the mode
@@ -243,6 +267,7 @@ function host(dt, G, P) {
   else if (M.id === 'radio') hostRadio(dt, P, list);
   else if (M.id === 'escort') hostEscort(dt, P, list);
   else if (M.id === 'hunt') hostHunt(dt, P, list);
+  else if (M.id === 'nightmare') hostNightmare(dt, list);
 }
 function finish(inf) { M.ended = true; hostSt(); sendSticky({ a: 'end', info: inf }); showEnd(inf); }
 const nm = id => M.names[id] || 'Somebody';
@@ -464,6 +489,17 @@ function hudTick(dt) {
     big = `${mine} FOUND`; sub = M.items ? `${left} left · ${clock(Math.max(0, HUNT_TIME - (M.hostT ?? M.t)))}` : 'Hiding the finds…';
     const ld = huntLeader(); meT = ld && ld.n > 0 ? (ld.id === me ? `YOU LEAD with ${ld.n}` : `${nm(ld.id)} leads with ${ld.n}`) : 'Walk over a find to grab it'; arrow = !!M.tgt;
   }
+  else if (M.id === 'nightmare') {
+    const L = NET.players(), zs = L.filter(p => M.inf.has(p.id)), hs = L.filter(p => !M.inf.has(p.id) && !M.out.has(p.id)), mi = M.inf.has(me);
+    if (M.pz == null) { big = L.length > 1 ? 'WHO TURNS?' : 'GET READY'; sub = `The nightmare starts in ${Math.ceil(M.next || 0)}…`; }
+    else {
+      big = clock(M.tl); const heli = M.tl <= 60;
+      sub = heli ? `HELICOPTER INBOUND · ${hs.length} survivor${hs.length === 1 ? '' : 's'} left` : `${hs.length} survivor${hs.length === 1 ? '' : 's'} · ${zs.length} zombie${zs.length === 1 ? '' : 's'} hunting`;
+      if (heli) cls = mi ? 'bad' : 'good';
+    }
+    if (mi) { const c = nmCls(me); meT = `YOU: THE ${c.name} · ${M.td[me] || 0} takedown${(M.td[me] || 0) === 1 ? '' : 's'}`; cls += ' nmz'; }
+    else { const R = MPm() && MPm().REVIVE, used = R ? R.revives() : 0, lives = M.out.has(me) ? 0 : Math.max(0, 2 - used - (G.state === 'dead' ? 1 : 0)); meT = M.out.has(me) ? 'YOU WERE TAKEN — watching' : `YOU: SURVIVOR · ${'♥'.repeat(lives)}${'♡'.repeat(Math.max(0, 2 - lives))} · till the helicopter`; }
+  }
   if (M.ended) { sub = 'GAME OVER'; arrow = false; }
   H.querySelector('.mmMode').textContent = I.name;
   H.querySelector('.mmBig').textContent = big; H.querySelector('.mmSub').textContent = sub; H.querySelector('.mmMe').textContent = meT;
@@ -518,6 +554,518 @@ function markTick() {
   const x = clamp((pv.x * 0.5 + 0.5) * innerWidth, 30, innerWidth - 30), y = clamp((-pv.y * 0.5 + 0.5) * innerHeight, 60, innerHeight - 40);
   mark.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
   mark.querySelector('span').textContent = `${Math.round(d)} m`;
+}
+
+// ---------------------------------------------------------------- [content] NIGHTMARE: one or two of you ARE the zombie
+// The host picks the zombie players a few seconds in (1 of 2-3 players, 2 of 4) and sends them off into the dark, away
+// from the others. A zombie player wears the real zombie rig and skin (zombies.js dressZombie + its body shapes), hits
+// with its hands only, gets straight back up when it's put down (NM_BACK s, somewhere near the survivors) and the dead
+// leave it alone. Three bodies, each with two abilities (Q / R, or the round buttons by the attack button on a touch
+// screen; a cooldown ring on each):
+//   BRUTE    — big and slow to drop. CHARGE: a running smash that knocks survivors flat and bursts any door in the way.
+//              SMASH: both fists down — doors in front burst, anyone close is thrown.
+//   STALKER  — fast and light. POUNCE: a long leap that pins whoever it lands on. CLIMB: up onto a roof (or a big leap
+//              up when there's no roof to grab).
+//   SCREAMER — CALL THE HORDE: a shriek every one of the dead hears; the host's dead come running to the nearest
+//              survivor and more crawl out of the dark. SHRIEK: a short blast that knocks down survivors close by.
+// A zombie player sees survivors who make noise (running, shooting, talking on the mic) as glowing heat outlines, through
+// walls. The survivors have 2 lives each (PvP rules: nobody helps an enemy up) and must last NM_TIME until the
+// helicopter; when all of them are out, the nightmare wins.
+const NM_TIME = 360;
+export const NM_BACK = 6;
+const NMC = {
+  brute: { name: 'BRUTE', hp: 300, spd: 0.96, hit: 2.2, min: 28, look: 3, sc: 1.1, line: 'Big, slow to drop. Charge through them — smash the doors down.',
+    shape: { sp: [1.16, 1, 1.2], s1: [1.2, 1.02, 1.16], s2: [1.12, 1.02, 1.1], neck: [1.18, 1, 1.18], arm: [1.24, 1.04, 1.24], upLeg: [1.16, 1, 1.16], leg: [1.08 / 1.16, 1, 1.08 / 1.16] },
+    ab: [{ id: 'charge', name: 'CHARGE', cd: 9 }, { id: 'smash', name: 'SMASH', cd: 6 }] },
+  stalker: { name: 'STALKER', hp: 150, spd: 1.32, hit: 1.5, min: 20, look: 2, sc: 0.98, line: 'Fast and light. Climb onto the roofs — pounce on them from above.',
+    shape: { s1: [0.9, 1.03, 0.88], s2: [0.93, 1.02, 0.9], arm: [0.86, 1.05, 0.86], upLeg: [0.9, 1.03, 0.9], leg: [0.96 / 0.9, 1.02, 0.96 / 0.9] },
+    ab: [{ id: 'pounce', name: 'POUNCE', cd: 7 }, { id: 'climb', name: 'CLIMB', cd: 4 }] },
+  screamer: { name: 'SCREAMER', hp: 170, spd: 1.05, hit: 1.2, min: 14, look: 4, sc: 1.03, line: 'Its scream calls the horde to you. Shriek to knock them flat.',
+    shape: SHAPES.screamer, ab: [{ id: 'horde', name: 'CALL THE HORDE', cd: 30 }, { id: 'shriek', name: 'SHRIEK', cd: 12 }] },
+};
+const NM_KEYS = ['KeyQ', 'KeyR'];
+const NIC = {
+  charge: '<path d="M2 12h12"/><path d="M10 6l6 6-6 6"/><path d="M19 4v16"/><path d="M22 7v10"/>',
+  smash: '<path d="M8 3h8v6a4 4 0 0 1-8 0z"/><path d="M12 13v3"/><path d="M3 21l4-3 3 2 2-3 2 3 3-2 4 3"/>',
+  pounce: '<path d="M5 4c3 5 3 11 0 16"/><path d="M11 3c3 6 3 12 0 18"/><path d="M17 4c3 5 3 11 0 16"/>',
+  climb: '<path d="M3 21V4h6"/><path d="M15 21V9"/><path d="M11 13l4-4 4 4"/><path d="M21 21H9"/>',
+  horde: '<circle cx="12" cy="7" r="3"/><circle cx="5" cy="10" r="2.3"/><circle cx="19" cy="10" r="2.3"/><path d="M7 21c0-4 2-7 5-7s5 3 5 7"/><path d="M1 20c0-3 1.6-5 4-5"/><path d="M23 20c0-3-1.6-5-4-5"/>',
+  shriek: '<ellipse cx="12" cy="12" rx="2.6" ry="3.6"/><path d="M6.5 7a8 8 0 0 0 0 10"/><path d="M17.5 7a8 8 0 0 1 0 10"/><path d="M3 4a13 13 0 0 0 0 16"/><path d="M21 4a13 13 0 0 1 0 16"/>',
+};
+const nsvg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const NMI = { brute: NIC.smash, stalker: NIC.pounce, screamer: NIC.shriek };
+const NM = { cd: [0, 0], act: null, base: null, dressed: null, prevSt: '', pickT: 0, myPick: null, myPickT: -99, regenT: 0, heat: new Map(), shots: new Map(), bar: null, pick: null, ring: null, ringT: 0, keysHeld: [], hit: new Set() };
+const nmCls = id => NMC[M.cls[id]] || NMC.brute;
+export const nmZombie = () => M.on && M.id === 'nightmare' && M.inf.has(NET.localId) && !M.ended;
+const humanIds = () => NET.players().filter(p => !M.inf.has(p.id)).map(p => p.id);
+
+// ---- the host
+function hostNightmare(dt, list) {
+  if (!list.length) return;
+  if (!list.some(p => M.inf.has(p.id))) {
+    if (list.length < 2) { if (M.pz == null) { M.waitT += dt; M.next = Math.max(0, 5 - M.waitT); if (M.waitT >= 5) { M.pz = -1; M.tl = NM_TIME; hostSt(); } } }   /* (alone: just you and the dead till the helicopter) */
+    else {
+      M.waitT += dt; M.next = Math.max(0, 5 - M.waitT);
+      if (M.waitT >= 5) {
+        const first = M.pz == null, pool = list.filter(p => !M.out.has(p.id)), n = Math.min(pool.length - 1, list.length >= 4 ? 2 : 1), ids = [];
+        const bag = pool.slice(), force = window.__nmForce;   /* (tests: window.__nmForce = [id]) */
+        if (Array.isArray(force)) for (const id of force) if (ids.length < n && bag.some(p => p.id === id)) { ids.push(id); bag.splice(bag.findIndex(p => p.id === id), 1); }
+        while (ids.length < n && bag.length) ids.push(bag.splice((Math.random() * bag.length) | 0, 1)[0].id);
+        const kinds = Object.keys(NMC).sort(() => Math.random() - 0.5);
+        ids.forEach((id, i) => { M.inf.add(id); M.order.push(id); if (!M.cls[id]) M.cls[id] = kinds[i % kinds.length]; });
+        M.pz = ids[0]; if (first) M.tl = NM_TIME;
+        hostSt(); send({ a: 'nmz', ids, cl: M.cls }); nmTurned(ids);
+      }
+      return;
+    }
+  }
+  if (M.pz == null) return;
+  M.tl -= dt;
+  const H = list.filter(p => !M.inf.has(p.id)), left = H.filter(p => !M.out.has(p.id));
+  if (H.length && !left.length) endNightmare(false);
+  else if (M.tl <= 0) endNightmare(true);
+  else if (Math.abs(M.tl - 60) < dt * 1.5 && !M.said60) { M.said60 = true; const t = 'THE HELICOPTER IS 60 SECONDS OUT', sub = 'Hold on — stay alive!'; send({ a: 'msg', t, sub }); msg(t, sub); }
+}
+function nmTurned(ids) {
+  const me = NET.localId, seen = M.nmSeen || (M.nmSeen = new Set());
+  ids = ids.filter(id => !seen.has(id)); if (!ids.length) return; for (const id of ids) seen.add(id);
+  if (ids.includes(me)) {
+    if (X.bigText) X.bigText('YOU ARE THE NIGHTMARE', 'Pick your body — then hunt them down', 5);
+    NM.pickT = 14; pickUI(true);
+    const sp = nmSpawn(); if (sp && X.teleport) X.teleport(sp.x, sp.z, Math.atan2(sp.tx - sp.x, sp.tz - sp.z));
+  } else if (X.bigText) X.bigText('SOMETHING IS HUNTING YOU', `${ids.map(nm).join(' and ')} turned — survive ${clock(NM_TIME)} till the helicopter`, 5);
+  if (X.SND && X.SND.sting) X.SND.sting('grab');
+  if (CHAT && CHAT.system) CHAT.system(`${ids.map(nm).join(' and ')} ${ids.length > 1 ? 'are' : 'is'} the nightmare`);
+}
+function endNightmare(survivorsWin) {
+  const list = NET.players(), H = list.filter(p => !M.inf.has(p.id)), Zp = list.filter(p => M.inf.has(p.id)), up = H.filter(p => !M.out.has(p.id));
+  const win = survivorsWin ? up.map(p => p.id) : Zp.map(p => p.id);
+  const rows = [...up, ...H.filter(p => M.out.has(p.id)), ...Zp].map(p => ({ id: p.id, name: p.name,
+    a: M.inf.has(p.id) ? `${nmCls(p.id).name} · ${M.td[p.id] || 0} takedown${(M.td[p.id] || 0) === 1 ? '' : 's'}` : `${M.out.has(p.id) ? 'taken' : 'rescued'} · ${M.kills[p.id] || 0} kills` }));
+  finish({ mode: 'nightmare', win, title: survivorsWin ? (up.length === 1 ? `${up[0].name.toUpperCase()} MADE IT` : 'THE SURVIVORS MADE IT') : 'THE NIGHTMARE WINS',
+    sub: survivorsWin ? `${up.length === 1 ? 'The last survivor' : `${up.length} survivors`} held out ${clock(NM_TIME)} till the helicopter` : `Every survivor was taken after ${clock(M.t)}`, rows });
+}
+// the screamer's call: every one of the dead in earshot comes for the survivor nearest the scream; more crawl out
+function hordeAt(x, z, P) {
+  C.noises.push({ x, z, t: C.t, loud: 80 });
+  const tg = livingUnits(P).filter(u => !(u === P ? M.inf.has(NET.localId) : M.inf.has(u.netId)));
+  const near = (px, pz) => { let b = null, bd = 1e9; for (const u of tg) { const d = Math.hypot(u.s.pos.x - px, u.s.pos.z - pz); if (d < bd) { bd = d; b = u; } } return b; };
+  let n = 0;
+  for (const u of Z.list) {
+    if (!u.alive || !u.active || u.giant || u.dale || !u.z || n > 40) continue;
+    if (Math.hypot(u.s.pos.x - x, u.s.pos.z - z) > 70) continue;
+    const T = near(u.s.pos.x, u.s.pos.z); if (!T) break; n++;
+    const Zb = u.z; if (Zb.state === 'feed') Zb.feedOn = null;
+    if (T.s.pos.distanceTo(u.s.pos) < 22) { Zb.state = 'chase'; Zb.tgt = T; Zb.seen = C.t; if (Zb.lastSeen) Zb.lastSeen.copy(T.s.pos); Zb.path = null; }
+    else { Zb.state = 'investigate'; Zb.goal = T.s.pos.clone().add(V(rnd(-3, 3), 0, rnd(-3, 3))); Zb.t = 30; Zb.path = null; }
+  }
+  const W = X.world; let made = 0;
+  for (let k = 0; k < 30 && made < (C.mobile ? 3 : 5); k++) {
+    let u = Z.pool.find(q => !q.active && !q.dale); if (!u && X.makeZombie && Z.pool.length < (C.mobile ? 60 : 120)) u = X.makeZombie(); if (!u) break;
+    const a = Math.random() * Math.PI * 2, r = rnd(8, 20), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+    if (!W.walkable(px, pz) || (W.houseAt && W.houseAt(px, pz, 0)) || (W.roofY && W.roofY(px, pz) !== null)) continue;
+    if (tg.some(q => Math.hypot(q.s.pos.x - px, q.s.pos.z - pz) < 13)) continue;
+    const T = near(px, pz);
+    wake(u, px, pz, { yaw: T ? Math.atan2(T.s.pos.x - px, T.s.pos.z - pz) : a, state: 'investigate', runner: Math.random() < 0.45, hp: rnd(70, 100) });
+    if (T) { u.z.goal = T.s.pos.clone(); u.z.t = 30; } u.waveK = M.key; made++;
+  }
+  return n + made;
+}
+function smashDoorHost(i, x, z) {
+  const W = X.world, D = W && W.doors && W.doors[i]; if (!D || D.broken) return;
+  if (C.events && C.events.doorBreak) C.events.doorBreak(D, { s: { pos: V(x, 0, z) } }); else if (W.breakDoor) W.breakDoor(D, 1);
+}
+
+// ---- where a zombie player gets up: in the open, out of sight of the survivors, not too far from them
+export function nmSpawn() {
+  const W = X.world, H = NET.players().filter(p => !M.inf.has(p.id) && !M.out.has(p.id) && p.pos && !p.me).map(p => p.pos);
+  const P = X.getP(); if (!H.length && P && !M.inf.has(NET.localId)) H.push(P.s.pos);
+  if (!H.length || !W) return null;
+  for (let k = 0; k < 40; k++) {
+    const T = H[(Math.random() * H.length) | 0], a = Math.random() * Math.PI * 2, r = rnd(26, 42), x = T.x + Math.cos(a) * r, z = T.z + Math.sin(a) * r;
+    if (!W.walkable(x, z) || (W.houseAt && W.houseAt(x, z, 0)) || (W.roofY && W.roofY(x, z) !== null)) continue;
+    if (W.groundY && Math.abs(W.groundY(x, z, 0)) > 1.5) continue;
+    if (H.some(q => Math.hypot(q.x - x, q.z - z) < 22)) continue;
+    return { x, z, tx: T.x, tz: T.z };
+  }
+  return null;
+}
+
+// ---- every device
+const SCRATCH = V(), FWD = V();
+function nmLocal(dt, G, P) {
+  const me = NET.localId, mine = M.inf.has(me) && !M.ended;
+  const PL = NET._dbg && NET._dbg.PL;
+  // everybody's bodies: zombie players in the dead's skin and shape; the dead leave them alone
+  if (PL) for (const [id, p] of PL) {
+    const R = p.R; if (!R) continue;
+    const z = M.inf.has(id) && !M.ended, k = z ? (M.cls[id] || 'brute') : null;
+    if (R.s.nmK !== k) dressBody(R.s, k);
+    R.u.zIgnore = z;
+    if (R.tag) { R.tag.classList.toggle('nmZ', z); const want = z ? `${p.name} · ${NMC[k].name}` : p.name; if (R.tagName && R.tagName.textContent !== want) { R.tagName.textContent = want; R.tagW = 0; } }
+  }
+  // you
+  const k = mine ? (NM.myPick && performance.now() - NM.myPickT < 4000 ? NM.myPick : M.cls[me] || 'brute') : null;
+  if (P.s.nmK !== k) { dressBody(P.s, k); if (k && P.alive) { const c = NMC[k]; C.hpCapBase = c.hp; P.maxHp = c.hp; P.hp = c.hp; } }
+  P.zIgnore = mine;
+  if (vig) { vig.classList.toggle('nm', mine); vig.style.opacity = mine ? '1' : '0'; }
+  document.body.classList.toggle('nmZ', mine);
+  if (!mine) { if (NM.base) { P.s.vr = P.s.kind.vr; P.s.vw = P.s.kind.vw; P.s.vc = P.s.kind.vc; NM.base = null; } abilEnd(); barUI(false); pickUI(false); heatClear(); NM.prevSt = G.state; return; }
+  const c = NMC[k];
+  NM.base = true;
+  // the body: hands only, its own toughness and speed, never hungry, never tired, heals when left alone
+  if (P.alive && P.arms && P.arms.cur && ZA().equipMelee) ZA().equipMelee('fists', true);
+  if (C.hpCapBase !== c.hp) C.hpCapBase = c.hp;
+  if (P.maxHp !== c.hp) { P.hp = Math.min(c.hp, P.hp * c.hp / Math.max(1, P.maxHp)); P.maxHp = c.hp; }
+  const boost = NM.act && NM.act.id === 'charge' ? 2.15 : 1;
+  P.s.vr = P.s.kind.vr * c.spd * boost; P.s.vw = P.s.kind.vw * Math.max(1, c.spd * 0.95); P.s.vc = P.s.kind.vc * c.spd;
+  if (G.state === 'play') {
+    G.stam = 100; G.winded = false; G.food = Math.max(G.food || 0, 70); G.water = Math.max(G.water || 0, 70); G.bleed = 0; G.infection = 0;
+    if (P.hurtT != null && P.hurtT > 5 && P.hp < P.maxHp) P.hp = Math.min(P.maxHp, P.hp + (k === 'brute' ? 4 : 3) * dt);
+  }
+  // back up after being put down: full health, and the body picker while you're down
+  if (G.state === 'play' && NM.prevSt === 'dead') { P.hp = P.maxHp; pickUI(false); if (X.toast) X.toast(`You rise again — the ${c.name}`, 'bad'); }
+  if (G.state === 'dead' && NM.prevSt !== 'dead') { abilEnd(); pickUI(true, true); }
+  NM.prevSt = G.state;
+  if (NM.pickT > 0 && (NM.pickT -= dt) <= 0) pickUI(false);
+  for (let i = 0; i < 2; i++) NM.cd[i] = Math.max(0, NM.cd[i] - dt);
+  if (NM.act) abilStep(dt, G, P, c);
+  heatStep(dt, PL);
+  barUI(G.state === 'play' && P.alive, c);
+}
+// a body in the dead's skin (k: the class) or back to normal (k null)
+function dressBody(s, k) {
+  try {
+    if (s.nmK) {   // undo the last one
+      s.root.traverse(o => { if (o.isMesh && o.userData.nmMat0) { o.material = o.userData.nmMat0; delete o.userData.nmMat0; o.userData.zDressed = null; } });
+      shape(s, null); if (s.nmSc0 != null) s.root.scale.setScalar(s.nmSc0);
+    }
+    s.nmK = k;
+    if (!k) return;
+    const c = NMC[k];
+    s.root.traverse(o => { if (o.isMesh && o.material && !o.userData.lkKeep && !o.userData.heat && !o.userData.nmMat0) o.userData.nmMat0 = o.material; });
+    const kl = s.keepLook; s.keepLook = true; dressZombie(s, c.look); s.keepLook = kl;
+    s.nmSc0 = s.nmSc0 ?? s.root.scale.x; s.root.scale.setScalar(s.nmSc0 * c.sc);
+    shape(s, c.shape || null);
+  } catch (e) { console.warn('[mpmodes] dress', e); }
+}
+
+// ---- abilities
+function canAbil() { const G = X.G, P = X.getP(); return nmZombie() && G && G.state === 'play' && P && P.alive && !(CHAT && CHAT.isTyping && CHAT.isTyping()); }
+function useAbil(i) {
+  if (!canAbil()) return false;
+  const P = X.getP(), c = NMC[P.s.nmK] || NMC.brute, A = c.ab[i]; if (!A) return false;
+  if (NM.cd[i] > 0) { if (X.SND && X.SND.ui) try { X.SND.ui('no'); } catch { } return false; }
+  if (NM.act && NM.act.id !== 'climb') return false;
+  const ok = ABIL[A.id](P, c); if (ok === false) return false;
+  NM.cd[i] = A.cd; NM.cdMax = NM.cdMax || [1, 1]; NM.cdMax[i] = A.cd;
+  return true;
+}
+const camYaw = () => { const G = X.G; if (G && G.camYaw != null) return G.camYaw; const f = V(); X.camera.getWorldDirection(f); return Math.atan2(f.x, f.z); };
+function fx(k, P) { const p = P.s.pos; send({ a: 'nfx', k, x: r1(p.x), z: r1(p.z) }); nfx(k, p.x, p.z, true); }
+function nfx(k, x, z, own) {
+  const S = X.SND; if (!S) return; const p = V(x, 1.6, z);
+  try {
+    if (k === 'charge') { S.zombie && S.zombie('alert', p, 0.78); }
+    else if (k === 'smash') { S.zombie && S.zombie('growl', p, 0.75); S.impact && S.impact(V(x, 0.2, z), 'dirt', 1.4); }
+    else if (k === 'pounce') { S.zombie && S.zombie('scream', p, 1.15); }
+    else if (k === 'climb') { S.land && S.land(1.5, !!own, own ? null : p); }
+    else if (k === 'horde' || k === 'shriek') { S.zombie && S.zombie('scream', p, k === 'horde' ? 1.34 : 1.5); if (X.later) X.later(() => S.zombie && S.zombie('scream', p, 1.6), 0.18); if (S.canVoice && S.canVoice('scream', true) && S.voice) S.voice('scream', p, { female: true, pitch: 0.7, gain: 0.5, max: 90, pri: 1 }); }
+  } catch { }
+  const P = X.getP(); if (P && (k === 'smash' || k === 'shriek' || k === 'horde')) { const d = Math.hypot(P.s.pos.x - x, P.s.pos.z - z); if (d < 16) C.shake = Math.max(C.shake || 0, (k === 'smash' ? 0.5 : 0.3) * (1 - d / 16)); }
+  if (k === 'shriek' || k === 'smash') ringFx(x, z, k === 'shriek' ? 0x9fd0ff : 0xc89a60, k === 'shriek' ? 10 : 3.2);
+}
+// survivors in reach: their units, in front of you (cone) and close
+function victims(P, r, cone = -1) {
+  const out = [], yaw = P.s.yaw, fx0 = Math.sin(yaw), fz0 = Math.cos(yaw);
+  for (const p of NET.players()) {
+    if (p.me || M.inf.has(p.id) || !p.unit || !p.unit.alive || p.unit.gone) continue;
+    const dx = p.unit.s.pos.x - P.s.pos.x, dz = p.unit.s.pos.z - P.s.pos.z, d = Math.hypot(dx, dz);
+    if (d > r || Math.abs((p.unit.s.pivot ? p.unit.s.pivot.position.y : 0) - (P.s.pivot ? P.s.pivot.position.y : 0)) > 2.2) continue;
+    if (cone > -1 && d > 0.5 && (dx * fx0 + dz * fz0) / d < cone) continue;
+    out.push({ u: p.unit, d, dx: dx / (d || 1), dz: dz / (d || 1) });
+  }
+  return out;
+}
+function hurtHuman(v, dmg, knock = 1) { const Z0 = ZA(), P = X.getP(); if (Z0.damage) try { Z0.damage(v.u, dmg, P, { part: 'body', knock, dir: V(v.dx, 0, v.dz) }); } catch (e) { console.warn(e); } }
+function doorsAhead(P, r, cone = 0.2) {
+  const W = X.world, out = []; if (!W || !W.doors) return out;
+  const fx0 = Math.sin(P.s.yaw), fz0 = Math.cos(P.s.yaw);
+  for (const D of W.doors) { if (D.broken) continue; const dx = D.x - P.s.pos.x, dz = D.z - P.s.pos.z, d = Math.hypot(dx, dz); if (d < r && (d < 0.6 || (dx * fx0 + dz * fz0) / d > cone)) out.push(D); }
+  return out;
+}
+function smashDoor(D, P) {
+  const W = X.world, dir = Math.sign(Math.cos(D.yaw) * (P.s.pos.z - D.z) - Math.sin(D.yaw) * (P.s.pos.x - D.x)) || 1;
+  if (NET.isHost()) smashDoorHost(D.id, P.s.pos.x, P.s.pos.z);
+  else { if (W.breakDoor) W.breakDoor(D, dir); try { X.SND && X.SND.door && X.SND.door('break', V(D.x, 1, D.z)); } catch { } send({ a: 'smash', i: D.id, x: r1(P.s.pos.x), z: r1(P.s.pos.z) }, NET.hostId()); }
+}
+const ABIL = {
+  charge(P) {
+    NM.act = { id: 'charge', t: 0, dur: 1.35, yaw: camYaw() }; NM.hit.clear();
+    holdKeys(['KeyW', 'ShiftLeft']); fx('charge', P); return true;
+  },
+  smash(P) {
+    const G = X.G; G.clickReq = true;   /* (the swing) */
+    for (const v of victims(P, 3.1, -0.2)) hurtHuman(v, 26, 1);
+    for (const D of doorsAhead(P, 2.9, 0)) smashDoor(D, P);
+    fx('smash', P); return true;
+  },
+  pounce(P) {
+    const S = P.s, J = S.jump; if (!J || S.climbing || J.st === 'air') return false;
+    const yaw = camYaw(); S.yaw = S.aimYaw = S.moveA = yaw; if (S.pivot) S.pivot.rotation.y = yaw;
+    J.st = 'air'; J.t = 0; J.y = Math.max(0, J.y || 0); J.vy0 = J.vy = 5.4; J.runAt = 0.6; J.fall = false; J.clipL = 0;
+    NM.act = { id: 'pounce', t: 0, dur: 0.95, yaw }; NM.hit.clear(); fx('pounce', P); return true;
+  },
+  climb(P) {
+    const S = P.s, W = X.world, yaw = camYaw(), fx0 = Math.sin(yaw), fz0 = Math.cos(yaw), y0 = S.gy ?? S.gyT ?? 0;
+    if (S.climbing || (S.jump && S.jump.st === 'air')) return false;
+    // a roof edge just ahead: straight up onto the shingles
+    if (W.roofY) for (let d = 0.9; d <= 2.8; d += 0.3) {
+      const x = S.pos.x + fx0 * d, z = S.pos.z + fz0 * d, ry = W.roofY(x, z);
+      if (ry !== null && ry > y0 + 1.2 && ry < y0 + 7.5) { const x2 = S.pos.x + fx0 * (d + 0.5), z2 = S.pos.z + fz0 * (d + 0.5), ry2 = W.roofY(x2, z2); const L = ry2 !== null ? { x: x2, z: z2, y: ry2 } : { x, z, y: ry }; S.mantle(L, 1.05); NM.act = { id: 'climb', t: 0, dur: 1.1, roof: true }; fx('climb', P); return true; }
+    }
+    // a wall, a fence, a crate: up and over (higher than a person can)
+    const L = W.ledgeAhead ? W.ledgeAhead(S.pos.x, S.pos.z, y0, yaw) : null;
+    if (L) { S.mantle(L, 0.7); NM.act = { id: 'climb', t: 0, dur: 0.75 }; fx('climb', P); return true; }
+    // nothing to grab: a huge leap straight up (lands on a porch roof, a shed, a container)
+    const J = S.jump; if (!J) return false;
+    S.yaw = S.aimYaw = S.moveA = yaw;
+    J.st = 'air'; J.t = 0; J.y = Math.max(0, J.y || 0); J.vy0 = J.vy = 8.2; J.runAt = 0.6; J.fall = false; J.clipL = 0;
+    NM.act = { id: 'climb', t: 0, dur: 1.4, leap: true, yaw }; fx('climb', P); return true;
+  },
+  horde(P) {
+    const p = P.s.pos;
+    if (NET.isHost()) { const n = hordeAt(p.x, p.z, P); if (X.toast) X.toast(n ? `The horde heard you — ${n} of the dead are coming` : 'The horde heard you', 'bad'); }
+    else send({ a: 'horde', x: r1(p.x), z: r1(p.z) }, NET.hostId());
+    P.s.talkT = 2.2; fx('horde', P); return true;
+  },
+  shriek(P) {
+    for (const v of victims(P, 10)) hurtHuman(v, Math.round(14 - v.d * 0.6), 1);
+    P.s.talkT = 1.4; fx('shriek', P); return true;
+  },
+};
+function abilStep(dt, G, P, c) {
+  const A = NM.act, S = P.s; A.t += dt;
+  if (A.id === 'charge') {
+    G.stam = 100;
+    for (const v of victims(P, 1.7, 0.2)) if (!NM.hit.has(v.u)) { NM.hit.add(v.u); hurtHuman(v, 34, 1); C.shake = Math.max(C.shake || 0, 0.35); }
+    for (const D of doorsAhead(P, 1.7, 0.35)) smashDoor(D, P);
+    if (A.t >= A.dur || G.state !== 'play') abilEnd();
+  } else if (A.id === 'pounce') {
+    if (A.t < A.dur && S.jump && (S.jump.st === 'air' || A.t < 0.1)) {
+      const sp = 10.5 * (1 - A.t / A.dur * 0.35);
+      S.pos.x += Math.sin(A.yaw) * sp * dt; S.pos.z += Math.cos(A.yaw) * sp * dt; S.yaw = A.yaw; if (S.pivot) S.pivot.rotation.y = A.yaw;
+      if (X.world.collide) X.world.collide(S.pos, 0.33);
+      for (const v of victims(P, 1.5)) if (!NM.hit.has(v.u)) { NM.hit.add(v.u); hurtHuman(v, 42, 1); C.shake = Math.max(C.shake || 0, 0.45); A.t = A.dur; }
+    } else abilEnd();
+  } else if (A.id === 'climb') {
+    if (A.leap && A.t < 0.9 && S.jump && S.jump.st === 'air') { S.pos.x += Math.sin(A.yaw) * 2.6 * dt; S.pos.z += Math.cos(A.yaw) * 2.6 * dt; if (X.world.collide) X.world.collide(S.pos, 0.33); }
+    if (A.t >= A.dur) abilEnd();
+  }
+}
+function holdKeys(list) { const K = X.keys; if (!K) return; for (const k of list) if (!K.has(k)) { K.add(k); NM.keysHeld.push(k); } }
+function abilEnd() { const K = X.keys; if (K) for (const k of NM.keysHeld) K.delete(k); NM.keysHeld = []; NM.act = null; }
+// a quick ring on the ground (a shriek's blast, a smash)
+function ringFx(x, z, col, R) {
+  if (!X.scene) return;
+  if (!NM.ring) { NM.ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); NM.ring.rotation.x = -Math.PI / 2; NM.ring.renderOrder = 5; }
+  const g = X.world && X.world.groundY ? X.world.groundY(x, z, 0) : 0;
+  NM.ring.material.color.setHex(col); NM.ring.position.set(x, g + 0.08, z); NM.ring.userData.R = R; NM.ringT = 0; NM.ring.scale.setScalar(0.3); NM.ring.visible = true;
+  if (!NM.ring.parent) X.scene.add(NM.ring);
+}
+function ringStep(dt) { const r = NM.ring; if (!r || !r.visible) return; NM.ringT += dt; const k = NM.ringT / 0.55; if (k >= 1) { r.visible = false; return; } r.scale.setScalar(0.3 + (r.userData.R - 0.3) * (1 - (1 - k) * (1 - k))); r.material.opacity = 0.65 * (1 - k); }
+addEventListener('keydown', e => {
+  if (!nmZombie() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (NM.pick && NM.pick.classList.contains('show') && /^Digit[123]$/.test(e.code) && !document.querySelector('#tmVote .vb')) { e.preventDefault(); e.stopImmediatePropagation(); pickCls(Object.keys(NMC)[+e.code.slice(5) - 1]); return; }
+  const i = NM_KEYS.indexOf(e.code); if (i < 0) return;
+  if (!canAbil()) return;
+  e.preventDefault(); e.stopImmediatePropagation(); useAbil(i);
+}, true);
+
+// ---- the heat: survivors who make noise glow through the walls (zombie players only)
+let heatMat = null;
+function heatMaterial() {
+  if (heatMat) return heatMat;
+  heatMat = new THREE.ShaderMaterial({
+    uniforms: { k: { value: 1 } }, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `#include <common>
+#include <skinning_pars_vertex>
+varying vec3 vN; varying vec3 vV;
+void main() {
+#include <skinbase_vertex>
+#include <beginnormal_vertex>
+#include <skinnormal_vertex>
+#include <begin_vertex>
+#include <skinning_vertex>
+  vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
+  vN = normalize(normalMatrix * objectNormal); vV = normalize(-mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: `uniform float k; varying vec3 vN; varying vec3 vV;
+void main() {
+  float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+  float a = (0.16 + pow(f, 1.5) * 0.9) * k;
+  vec3 c = mix(vec3(1.0, 0.28, 0.04), vec3(1.0, 0.92, 0.55), pow(f, 3.0));
+  gl_FragColor = vec4(c * a, a);
+}` });
+  return heatMat;
+}
+function heatOf(R) {
+  if (R.heatM) return R.heatM;
+  const src = []; R.s.root.traverse(o => { if (o.isSkinnedMesh && o.visible && !o.userData.heat && o.geometry && o.skeleton) src.push(o); });
+  R.heatM = []; R.heatU = { value: 0 };
+  const mat = heatMaterial().clone(); mat.uniforms.k = R.heatU;
+  for (const o of src.slice(0, 8)) {
+    const m = new THREE.SkinnedMesh(o.geometry, mat); m.bind(o.skeleton, o.bindMatrix); m.bindMode = o.bindMode;
+    m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale);
+    m.frustumCulled = false; m.renderOrder = 998; m.castShadow = false; m.receiveShadow = false; m.userData.heat = true; m.userData.noShadow = true; m.visible = false;
+    o.parent.add(m); R.heatM.push(m);
+  }
+  return R.heatM;
+}
+function heatStep(dt, PL) {
+  if (!PL) return;
+  const t = performance.now();
+  for (const [id, p] of PL) {
+    const R = p.R; if (!R) continue;
+    let h = NM.heat.get(id) || 0;
+    if (M.inf.has(id) || !R.u.alive || R.u.gone) h = 0;
+    else {
+      const sp = R.s.vel ? Math.hypot(R.s.vel.x, R.s.vel.z) : 0;
+      if (sp > 3.4) h = Math.max(h, 2.2);   /* running feet */
+      if (NM.shots.has(id) && t - NM.shots.get(id) < 600) h = Math.max(h, 4.5);   /* a gunshot */
+      try { if (speaking(id)) h = Math.max(h, 1.6); } catch { }   /* talking on the mic */
+      h = Math.max(0, h - dt);
+    }
+    NM.heat.set(id, h);
+    const k = Math.min(1, h / 0.8);
+    if (k <= 0.01 && !R.heatM) continue;
+    const L = heatOf(R); R.heatU.value = k * (0.75 + 0.25 * Math.sin(t / 140));
+    for (const m of L) m.visible = k > 0.01 && R.s.visible !== false;
+  }
+}
+function heatClear() {
+  const PL = NET._dbg && NET._dbg.PL; NM.heat.clear();
+  if (PL) for (const p of PL.values()) if (p.R && p.R.heatM) for (const m of p.R.heatM) m.visible = false;
+}
+NET.on('event', m => { const d = m && m.d; if (d && d.k === 'ev' && d.type === 'shot' && m.from != null) NM.shots.set(m.from, performance.now()); });
+
+// ---- the ability buttons (keys Q / R; on a touch screen two round buttons by the attack button) and the body picker
+function barUI(on, c) {
+  if (!on) { if (NM.bar) NM.bar.style.display = 'none'; return; }
+  css(); nmCss();
+  const touch = !!X.touch;
+  if (!NM.bar) {
+    NM.bar = document.createElement('div'); NM.bar.id = 'nmBar';
+    NM.bar.addEventListener('pointerdown', e => { const b = e.target.closest('[data-ab]'); if (!b) return; e.preventDefault(); e.stopPropagation(); useAbil(+b.dataset.ab); b.classList.add('dn'); setTimeout(() => b.classList.remove('dn'), 140); });
+    for (const t of ['pointerup', 'click', 'touchstart']) NM.bar.addEventListener(t, e => { if (e.target.closest('[data-ab]')) e.stopPropagation(); }, { passive: true });
+    document.body.appendChild(NM.bar);
+  }
+  const key = c.name + touch;
+  if (NM.bar.dataset.k !== key) {
+    NM.bar.dataset.k = key; NM.bar.className = touch ? 'touch' : '';
+    NM.bar.innerHTML = c.ab.map((A, i) => `<button class="nmAb" data-ab="${i}" aria-label="${A.name}"><span class="nmIc">${nsvg(NIC[A.id])}</span><b>${A.name}</b>${touch ? '' : `<kbd>${NM_KEYS[i].slice(3)}</kbd>`}<i class="nmCd"></i><em></em></button>`).join('');
+  }
+  NM.bar.style.display = '';
+  const bs = NM.bar.children;
+  for (let i = 0; i < bs.length; i++) {
+    const cd = NM.cd[i], mx = (NM.cdMax && NM.cdMax[i]) || c.ab[i].cd, b = bs[i], ready = cd <= 0;
+    b.classList.toggle('ready', ready); b.classList.toggle('busy', !!(NM.act && NM.act.id === c.ab[i].id));
+    b.style.setProperty('--cd', ready ? '0' : (cd / mx).toFixed(3));
+    const tx = ready ? '' : String(Math.ceil(cd)); const em = b.querySelector('em'); if (em.textContent !== tx) em.textContent = tx;
+  }
+  placeBar(touch);
+}
+let placeT = 0;
+function placeBar(touch) {
+  const n = performance.now(); if (n - placeT < 400) return; placeT = n;
+  const B = NM.bar;
+  if (touch) {   /* round buttons in the ring round the attack button, where RELOAD / BANDAGE sit (a zombie has neither) */
+    const a = document.querySelector('#tcR .tb[data-b=attack]'); if (!a) return; const r = a.getBoundingClientRect(); if (!r.width) return;
+    /* the first free spots round it (phones squeeze the ring: never on another button, the weapon slots, TEAM / PING) */
+    const K = r.width / 98, cx = r.left + r.width / 2, cy = r.top + r.height / 2, sz = Math.round(60 * K), half = sz / 2 + 3;
+    const vis = e => { const q = e.getBoundingClientRect(); if (q.width < 4 || q.height < 4) return null; const cs = getComputedStyle(e); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.1 ? null : q; };
+    const busy = [...document.querySelectorAll('#tc .tb, #tcT .tb, #slots, #tmBtns button, #mpChatBtn, #zvHud .mic, #mmHud')].filter(e => !B.contains(e)).map(vis).filter(Boolean);
+    const free = (x, y, taken) => x - half > 4 && x + half < innerWidth - 4 && y - half > 4 && y + half < innerHeight - 4 && ![...busy, ...taken].some(q => x + half > q.left && x - half < q.right && y + half > q.top && y - half < q.bottom);
+    const cands = []; for (const rr of [212, 250, 286, 330, 175]) for (const ang of [138, 116, 150, 127, 162, 105, 172, 95]) cands.push([rr, ang]);
+    const taken = [];
+    [...B.children].forEach((b, i) => {
+      let at = null; for (const [rr, ang] of cands) { const rad = ang * Math.PI / 180, x = cx + Math.cos(rad) * rr * K, y = cy - Math.sin(rad) * rr * K; if (free(x, y, taken)) { at = [x, y]; break; } }
+      if (!at) { const rad = (i ? 116 : 138) * Math.PI / 180; at = [cx + Math.cos(rad) * 212 * K, cy - Math.sin(rad) * 212 * K]; }
+      taken.push({ left: at[0] - half, right: at[0] + half, top: at[1] - half, bottom: at[1] + half });
+      b.style.left = Math.round(at[0]) + 'px'; b.style.top = Math.round(at[1]) + 'px'; b.style.setProperty('--s', sz + 'px');
+    });
+    return;
+  }
+  /* a keyboard: a row just above the weapon slots, in the middle */
+  const s = document.getElementById('slots'), q = s && s.getBoundingClientRect();
+  B.style.bottom = (q && q.height ? Math.round(innerHeight - q.top + 10) : 96) + 'px';
+}
+function pickUI(on, dead = false) {
+  if (!on) { if (NM.pick) NM.pick.classList.remove('show'); NM.pickT = 0; return; }
+  css(); nmCss();
+  if (!NM.pick) {
+    NM.pick = document.createElement('div'); NM.pick.id = 'nmPick';
+    NM.pick.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-cl]'); if (b) pickCls(b.dataset.cl); else if (e.target.closest('.nmX')) pickUI(false); });
+    for (const t of ['pointerdown', 'pointerup']) NM.pick.addEventListener(t, e => e.stopPropagation());
+    document.body.appendChild(NM.pick);
+  }
+  const cur = NM.myPick || M.cls[NET.localId];
+  NM.pick.innerHTML = `<div class="nmHd"><small>${dead ? 'YOU WERE PUT DOWN · YOU RISE AGAIN IN A MOMENT' : 'NIGHTMARE · YOU ARE THE ZOMBIE'}</small><b>${dead ? 'PICK YOUR NEXT BODY' : 'PICK YOUR BODY'}</b><button class="nmX" aria-label="Close">✕</button></div><div class="nmCards">${Object.entries(NMC).map(([k, c], i) => `<button class="nmCard ${k === cur ? 'on' : ''}" data-cl="${k}"><span class="nmBig">${nsvg(NMI[k])}</span><b>${c.name}${X.touch ? '' : ` <kbd>${i + 1}</kbd>`}</b><small>${c.line}</small><span class="nmAbs">${c.ab.map((A, j) => `<i>${nsvg(NIC[A.id])}${A.name}${X.touch ? '' : ` · ${NM_KEYS[j].slice(3)}`}</i>`).join('')}</span><em>${c.hp} HP · ${c.spd > 1.2 ? 'very fast' : c.spd > 1 ? 'quick' : 'heavy'}</em></button>`).join('')}</div>`;
+  NM.pick.classList.add('show'); if (!dead) NM.pickT = 14;
+}
+function pickCls(k) {
+  if (!NMC[k] || !nmZombie()) return;
+  NM.myPick = k; NM.myPickT = performance.now(); M.cls[NET.localId] = k;
+  if (NET.isHost()) hostSt(); else send({ a: 'cls', c: k }, NET.hostId());
+  const G = X.G; if (G && G.state === 'play') { pickUI(false); NM.cd = [0, 0]; } else if (NM.pick) for (const b of NM.pick.querySelectorAll('[data-cl]')) b.classList.toggle('on', b.dataset.cl === k);
+  if (X.toast) X.toast(`You are the ${NMC[k].name}`, 'bad');
+}
+function nmStop() {
+  abilEnd(); barUI(false); pickUI(false); heatClear(); NM.cd = [0, 0]; NM.myPick = null;
+  document.body.classList.remove('nmZ'); if (vig) vig.classList.remove('nm');
+  const P = X && X.getP && X.getP(); if (P) { if (P.s.nmK) dressBody(P.s, null); P.s.vr = P.s.kind.vr; P.s.vw = P.s.kind.vw; P.s.vc = P.s.kind.vc; if (C.hpCapBase > 100 && M.id === 'nightmare') { C.hpCapBase = 100; P.maxHp = Math.min(P.maxHp, 100); P.hp = Math.min(P.hp, P.maxHp); } }
+  const PL = NET._dbg && NET._dbg.PL; if (PL) for (const p of PL.values()) if (p.R) { if (p.R.s.nmK) dressBody(p.R.s, null); if (p.R.tag) p.R.tag.classList.remove('nmZ'); if (p.R.tagName && p.R.tagName.textContent !== p.name) { p.R.tagName.textContent = p.name; p.R.tagW = 0; } }
+}
+function nmCss() {
+  if (document.getElementById('nmCss')) return;
+  const st = document.createElement('style'); st.id = 'nmCss';
+  st.textContent = `
+  #mmVig.nm { box-shadow: inset 0 0 180px 40px rgba(150,10,6,.5); background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(40,0,0,.28)); }
+  #mmHud.nmz { border-top-color: #c0281c; } #mmHud.nmz em { color: #ff8a70; }
+  #netTags .ntag.nmZ b { color: #ff6a50 !important; }
+  body.nmZ #tc .tb[data-b=reload], body.nmZ #tc .tb[data-b=heal], body.nmZ #tc .tb[data-b=bottle], body.nmZ #tc .tb[data-b=molotov], body.nmZ #tc .tb[data-b=cracker], body.nmZ #tc .tb[data-b=light], body.nmZ #tc .tb[data-b=lantern] { display: none !important; }
+  #nmBar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 96px; z-index: 9; display: flex; gap: 10px; pointer-events: none; font-family: 'Oswald', sans-serif; }
+  #nmBar .nmAb { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 14px 6px 8px; background: linear-gradient(180deg, rgba(34,10,8,.88), rgba(14,6,5,.88)); border: 1px solid rgba(255,110,80,.35); border-bottom: 2px solid #8a1d14; color: #f3d6cc; cursor: pointer; border-radius: 3px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #nmBar .nmAb .nmIc { width: 30px; height: 30px; display: grid; place-items: center; color: #ff7a5a; position: relative; z-index: 1; } #nmBar .nmAb .nmIc svg { width: 26px; height: 26px; }
+  #nmBar .nmAb b { font-weight: 500; font-size: 14px; letter-spacing: .14em; position: relative; z-index: 1; white-space: nowrap; }
+  #nmBar .nmAb kbd { font: 500 11px 'Oswald', sans-serif; padding: 1px 6px; border: 1px solid rgba(255,200,180,.5); border-radius: 2px; color: #ffd0c0; position: relative; z-index: 1; }
+  #nmBar .nmAb .nmCd { position: absolute; inset: 0; background: conic-gradient(rgba(0,0,0,.72) calc(var(--cd, 0) * 360deg), transparent 0); pointer-events: none; }
+  #nmBar .nmAb em { position: absolute; inset: 0; display: grid; place-items: center; font: 400 24px 'Bebas Neue', sans-serif; color: #fff; text-shadow: 0 1px 3px #000; font-style: normal; pointer-events: none; z-index: 2; }
+  #nmBar .nmAb.ready { border-color: rgba(255,120,90,.8); box-shadow: 0 0 14px rgba(255,60,30,.25); }
+  #nmBar .nmAb.ready .nmIc { color: #ffb08a; filter: drop-shadow(0 0 4px rgba(255,90,40,.8)); }
+  #nmBar .nmAb:not(.ready) b, #nmBar .nmAb:not(.ready) .nmIc { opacity: .5; }
+  #nmBar .nmAb.busy, #nmBar .nmAb.dn { transform: scale(.94); border-color: #ffd0a0; }
+  #nmBar.touch { left: 0; top: 0; bottom: auto !important; transform: none; display: block; width: 0; height: 0; }
+  #nmBar.touch .nmAb { position: fixed; width: var(--s, 66px); height: var(--s, 66px); margin: calc(var(--s, 66px) / -2) 0 0 calc(var(--s, 66px) / -2); border-radius: 50%; padding: 0; flex-direction: column; justify-content: center; gap: 0; min-height: 0; border-width: 2px; }
+  #nmBar.touch .nmAb .nmIc { width: 28px; height: 28px; } #nmBar.touch .nmAb b { font-size: 8.5px; letter-spacing: .06em; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
+  #nmPick { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 40; width: min(760px, calc(100vw - 24px)); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; font-family: 'Oswald', sans-serif; color: #f1e6de; }
+  #nmPick.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #nmPick .nmHd { display: flex; align-items: baseline; gap: 12px; background: rgba(18,6,5,.9); border-top: 3px solid #a8221a; padding: 7px 12px; }
+  #nmPick .nmHd small { font-size: 10px; letter-spacing: .3em; color: #ff8a70; } #nmPick .nmHd b { font: 400 26px 'Bebas Neue', sans-serif; letter-spacing: .1em; flex: 1; }
+  #nmPick .nmX { background: none; border: 0; color: #c9b0a8; font-size: 16px; min-width: 36px; min-height: 32px; cursor: pointer; }
+  #nmPick .nmCards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: rgba(10,4,3,.82); padding: 8px; }
+  #nmPick .nmCard { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 11px; min-height: 44px; background: linear-gradient(180deg, rgba(60,14,10,.6), rgba(22,8,6,.7)); border: 1px solid rgba(255,120,90,.25); color: inherit; cursor: pointer; font-family: inherit; touch-action: manipulation; border-radius: 3px; }
+  #nmPick .nmCard:hover { border-color: rgba(255,140,110,.7); } #nmPick .nmCard.on { border-color: #ffb08a; box-shadow: inset 0 0 0 1px #ffb08a, 0 0 18px rgba(255,80,40,.25); background: linear-gradient(180deg, rgba(110,22,14,.7), rgba(40,10,6,.75)); }
+  #nmPick .nmBig { width: 34px; height: 34px; color: #ff7a5a; } #nmPick .nmBig svg { width: 100%; height: 100%; }
+  #nmPick .nmCard b { font: 400 24px 'Bebas Neue', sans-serif; letter-spacing: .1em; } #nmPick .nmCard b kbd { font: 500 10px 'Oswald', sans-serif; padding: 0 5px; border: 1px solid rgba(255,200,180,.5); border-radius: 2px; vertical-align: middle; }
+  #nmPick .nmCard small { font: 300 12px/1.3 'Oswald', sans-serif; color: #d8c4bc; }
+  #nmPick .nmAbs { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; } #nmPick .nmAbs i { font-style: normal; font-size: 11px; letter-spacing: .1em; color: #ffb59c; display: flex; align-items: center; gap: 5px; } #nmPick .nmAbs svg { width: 14px; height: 14px; }
+  #nmPick .nmCard em { font-style: normal; font-size: 10.5px; letter-spacing: .18em; color: #a8948c; margin-top: 2px; }
+  @media (max-height: 500px) { #nmPick .nmCard small, #nmPick .nmCard em { display: none; } #nmPick .nmCard { padding: 6px 8px; } #nmPick .nmBig { width: 24px; height: 24px; } #nmPick .nmCard b { font-size: 19px; } #nmPick .nmHd b { font-size: 20px; } #nmPick .nmHd { padding: 4px 10px; } #nmPick .nmHd small { display: none; } #nmPick { width: min(560px, calc(100vw - 24px)); } }
+  `;
+  document.head.appendChild(st);
 }
 
 // ---------------------------------------------------------------- the end screen

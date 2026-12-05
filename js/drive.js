@@ -14,6 +14,7 @@ import { buildBike, bikeParked, makeDrivable, carSpec, setDoor, bikePaint, crack
 import * as NET from './net.js';   // [content] a passenger on the back of a friend's motorbike, car alarms everyone hears
 import { aimBone, addTurn, clamp, lerp, damp, wrapPi, smooth, dampAngle } from './soldier.js';
 import { knockDown } from './zombies.js';
+import * as AIR from './aircraft.js';   // [air] the helicopter and the boats
 
 let E = null;                    // { scene, world, SND, fx, camera, damage, noise, Z, C }
 export const bikes = [];         // { kind: 'bike', g, U, x, z, yaw, y, v, steer, lean, crank, spin, home }
@@ -77,6 +78,8 @@ export function initDrive(env) {
   }
   placeMotors();   // [content] motorbikes, dirt bikes, quads (and bicycles on the maps that had none)
   hookAlarms();    // [content] a parked car that's shot or rammed: its alarm goes off
+  try { AIR.initAir(E, { hudToast, audio: () => audio() ? { AC, OUT } : null, loadBuf, fill: T => startSiphon(T, 'fill'),   // [air]
+    seize: (V, P) => { if (cur) return false; cur = V; rider = P; return true; }, release: V => { if (cur === V) { cur = null; rider = null; } hudDirty = true; } }); } catch (e) { console.error('[air]', e); }
 }
 function freeSpot(x, z, r) {
   const W = E.world, p = { x, z, gy: 0 };
@@ -169,6 +172,7 @@ export function exit(P = rider, force = false) {
   if (!cur) return true;
   const V = cur;
   if (V.pillion) { pillionOff(); return true; }   // [content]
+  if (V.air) return AIR.exit(P, force);   // [air]
   if (V.anim && !force) { if (V.anim.dir > 0) V.wantOut = true; return false; }   // [mob] tapped while still climbing in: out as soon as you're sat
   if (!force && Math.abs(V.v) > (V.kind === 'car' ? 2.2 : 3)) { V.wantOut = true; return false; }   // slow down first (it brakes for you)
   const W = E.world;
@@ -311,6 +315,7 @@ export const active = () => !!cur;
 export const current = () => cur;
 export function reset() {
   if (cur && rider) exit(rider, true); cur = null; rider = null; stopLoops();
+  AIR.reset();   // [air] the helicopter back on its pad, the boats at their moorings, full of what fuel they had
   for (const V of cars) { if (V.pass) unseatPassenger(V, { x: V.x, z: V.z }); V.pv = null; V.anim = null; }
   for (const B of bikes) { B.anim = null; if (B.down) { B.down = false; park(B); } if (B.motor) { B.fuel = B.fuel0; B.engineOn = false; B.remoteT = 0; } }   // [content]
   for (const V of cars) { V.siphoned = false; V.radio = 0; }   // [content]
@@ -353,6 +358,7 @@ export function pushBodies(p, r = 0.33) {
     if (O.kind === 'car') { if (gy > O.belt + 0.2) continue; hit = pushRect(p, r, O.x, O.z, O.yaw, O.hx, O.hz, O.bo) || hit; }
     else if (gy <= 0.9) hit = pushRect(p, r * 0.8, O.x, O.z, O.yaw, 0.12, 0.8, -0.02) || hit;
   }
+  AIR.solids((x, z, yaw, hx, hz, bo, y) => { if (gy > y + 1.7 || gy < y - 1.5) return; hit = pushRect(p, r, x, z, yaw, hx, hz, bo) || hit; });   // [air] a parked helicopter, a boat at the dock
   return hit;
 }
 // [traffic] a car somebody left (traffic.js): from now on it's one of the parked cars — keys in it, its boxes where it
@@ -404,6 +410,7 @@ function pushRect(p, r, x, z, yaw, hx, hz, bo) {
 // { pos: the point to look at (follow it), yaw: the heading to sit behind, dist, height, fov, kind }
 export function cameraTarget() {
   if (!cur) return null;
+  if (cur.air) return AIR.camera(cur, camT);   // [air]
   const V = cur.pillion ? cur.B : cur;   // [content] (riding pillion: the camera follows the bike)
   if (V.kind === 'car') { camT.pos.set(V.x, V.y + 1.25, V.z); camT.dist = V.type === 'van' || V.type === 'pickup' ? 7.2 : 6.4; camT.height = 1.1; camT.fov = 58 + Math.min(10, Math.abs(V.v) * 0.5); }
   else if (V.motor) { camT.pos.set(V.x, V.y + 1.3, V.z); camT.dist = V.type === 'quad' ? 4.8 : 4.4; camT.height = 0.7; camT.fov = 56 + Math.min(12, Math.abs(V.v) * 0.45); }   // [content]
@@ -423,6 +430,7 @@ export function update(dt, input = {}) {
   if (!cur || !rider) return;
   const V = cur;
   if (V.pillion) { pillionStep(dt, input); return; }   // [content] on the back of a friend's motorbike
+  if (V.air) { AIR.update(dt, input); return; }   // [air] flying the helicopter / driving a boat (or riding in a friend's)
   idleCars(dt);
   if (V.anim) { if (V.anim.dir > 0) { if (input.exit && !V.exitHeld) { V.exitHeld = true; V.wantOut = true; } if (!input.exit) V.exitHeld = false; } animStep(V, dt); if (cur === V) seatPassengerPose(V, dt); return; }   // [mob] EXIT tapped while still climbing in: out as soon as you're sat
   if (input.exit && !V.exitHeld) { V.exitHeld = true; exit(rider); if (cur !== V || V.anim) return; }
@@ -460,6 +468,7 @@ if (typeof window !== 'undefined') {
 }
 let HORN = null;
 export function horn(on) {
+  if (cur && cur.air) on = false;   // [air]
   if (!E || !cur || cur.pillion) on = false;
   if (on === hornK) return; hornK = on;
   if (!audio()) return;
@@ -589,6 +598,7 @@ function collideCar(V) {
     for (const O of cars) if (O !== V && O.moved && Math.hypot(O.x - V.x, O.z - V.z) < 8 && pushRect(cp, R.r, O.x, O.z, O.yaw, O.hx, O.hz, O.bo)) { b = b || { mat: 'metal' }; hitO = O; }
     for (const O of others) if (Math.hypot(O.x - V.x, O.z - V.z) < 8 && (O.kind === 'car' ? pushRect(cp, R.r, O.x, O.z, O.yaw, O.hx, O.hz, O.bo) : pushRect(cp, R.r, O.x, O.z, O.yaw, 0.15, 0.8, 0))) { b = b || { mat: 'metal' }; hitO = O; }   // [traffic]
     for (const O of bikes) if (O.motor && O !== cur && Math.hypot(O.x - V.x, O.z - V.z) < 7 && pushRect(cp, R.r, O.x, O.z, O.yaw, O.hx, O.hz, 0)) b = b || { mat: 'metal' };   // [content] a parked motorbike / quad is solid
+    AIR.solids((x, z, yaw, hx, hz, bo) => { if (Math.hypot(x - V.x, z - V.z) < 9 && pushRect(cp, R.r, x, z, yaw, hx, hz, bo)) b = b || { mat: 'metal' }; });   // [air] a parked helicopter
     const dx = cp.x - x0, dz = cp.z - z0, d = Math.hypot(dx, dz);
     if (d < 1e-5) continue;
     // move the body out, and turn it a little about the hit (a glancing blow swings the car)
@@ -690,13 +700,14 @@ function carDamageFx(V, dt) {
 }
 // ---- skid marks and tyre smoke while the tyres slide
 let SKID = null;
+const SKM = new THREE.Matrix4(), SKQ = new THREE.Quaternion();
 function skidMark(x, z, yaw, y) {
   if (!SKID) {
     SKID = { m: new THREE.InstancedMesh(new THREE.PlaneGeometry(0.24, 0.42).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0a0a0a, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), 700), i: 0, n: 0 };
     SKID.m.frustumCulled = false; SKID.m.count = 0; SKID.m.renderOrder = 1; E.scene.add(SKID.m);
   }
-  const M = new THREE.Matrix4().compose(tv2.set(x, y + 0.025, z), new THREE.Quaternion().setFromAxisAngle(UPV, yaw), tv.set(1, 1, 1));
-  SKID.m.setMatrixAt(SKID.i, M); SKID.i = (SKID.i + 1) % 700; SKID.n = Math.min(700, SKID.n + 1); SKID.m.count = SKID.n; SKID.m.instanceMatrix.needsUpdate = true;
+  SKM.compose(tv2.set(x, y + 0.025, z), SKQ.setFromAxisAngle(UPV, yaw), tv.set(1, 1, 1));   // [air] (car fix: reused, no new matrix per mark — skids laid every frame were feeding the phone's GC)
+  SKID.m.setMatrixAt(SKID.i, SKM); SKID.i = (SKID.i + 1) % 700; SKID.n = Math.min(700, SKID.n + 1); SKID.m.count = SKID.n; SKID.m.instanceMatrix.needsUpdate = true;
 }
 export function clearSkids() { if (SKID) { SKID.i = SKID.n = 0; SKID.m.count = 0; } }
 function tyres(V, dt, I) {
@@ -1550,6 +1561,7 @@ let SIPH = null;
 export function moreUses(px, pz, P) {
   const out = []; if (!E || cur || SIPH) return out; if (P) lastP = P;
   const G = window.ZA && window.ZA.G, cans = (G && G.inv && G.inv.gascan) || 0;
+  try { out.push(...AIR.uses(px, pz, P)); } catch (e) { console.error('[air]', e); }   // [air] fly the helicopter, drive a boat, fill their tanks, ride with a friend
   bikes.forEach((B, i) => {
     if (!B.motor || B.remoteT > 0 || cans <= 0 || B.fuel > 0.9) return;
     if (Math.hypot(B.x - px, B.z - pz) > 1.9) return;
@@ -1603,7 +1615,8 @@ function siphonTick(dt) {
     hudToast('Siphoned a can of gas — it\'ll run a motorbike or a quad', 'good');
   } else if (G && G.inv && G.inv.gascan > 0) {
     G.inv.gascan--; if (!G.inv.gascan) delete G.inv.gascan;
-    S.T.fuel = 1; hudToast(`The ${MOTOR[S.T.type].name}'s tank is full`, 'good');
+    if (S.T.air) AIR.filled(S.T);   // [air]
+    else { S.T.fuel = 1; hudToast(`The ${MOTOR[S.T.type].name}'s tank is full`, 'good'); }
   }
 }
 // ---- online: on the back of a friend's motorbike (your seat goes where their bike goes; E gets you off)
@@ -1614,7 +1627,7 @@ function pillionOn(id, B) {
   cur = PIL; rider = P; P.s.vel.set(0, 0, 0); P.s.speed = 0; P.s.resetActs && P.s.resetActs();
   sound('bikeOn', B);
 }
-export const pillionVeh = () => (cur && cur.pillion ? ['r', cur.id] : null);
+export const pillionVeh = () => (cur && cur.pillion ? ['r', cur.id] : cur && cur.air ? AIR.netVeh(cur) : null);   // [air] (the helicopter / a boat: its own code for the others)
 function pillionOff(msg) {
   const Q = PIL, P = rider; PIL = null; if (cur && cur.pillion) { cur = null; rider = null; }
   if (!Q || !P) return;
@@ -1644,6 +1657,7 @@ export function tick(dt) {
   siphonTick(dt);
   if (PIL && rider && rider.alive === false) pillionOff();   // (down on the back of the bike: you come off it)
   if (NET.isOnline()) remoteTick(dt);
+  AIR.tick(dt); AIR.uiTick();   // [air] the craft nobody here is in: friends flying them, rotors running down, wakes
   hudTick();
 }
 function remoteTick(dt) {
@@ -1700,17 +1714,17 @@ function hud() {
 #zaVeh button{pointer-events:auto;display:flex;align-items:center;gap:6px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:inherit;font:inherit;border-radius:10px;padding:4px 10px;min-height:36px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #zaVeh button.on{border-color:#e0b23a;color:#ffd77a}#zaVeh .zvSt{font-size:12px;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
 #zaVeh .zvProg{width:110px;height:8px;border-radius:4px;background:rgba(255,255,255,.16);overflow:hidden}#zaVeh .zvProg i{display:block;height:100%;background:#8fd16a}
-#zaVeh [hidden]{display:none!important}
+#zaVeh [hidden]{display:none!important}#zaVeh .zvAlt{font-size:13px;color:#cfe6ff;letter-spacing:.06em}#zaVeh .zvAlt.st{color:#ffd77a}
 #zaVeh .zvSt{background:none;color:inherit;padding:0;margin:0}
 body.tcDrive #zaVeh{bottom:calc(env(safe-area-inset-bottom,0px) + 6px);gap:7px;padding:4px 8px;font-size:12px}body.tcDrive #zaVeh .zvSpd b{font-size:16px}body.tcDrive #zaVeh .zvSt{max-width:18vw}body.tcDrive #zaVeh .zvBar{width:40px}`;
   document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'zaVeh';
-  el.innerHTML = `<span class="zvSpd"><b>0</b><small>KM/H</small></span><span class="zvFuel" hidden>${GAS_SVG}<span class="zvBar"><i></i></span></span><button class="zvRad" hidden type="button" aria-label="Car radio (O)">${RADIO_SVG}<span class="zvSt">Radio off</span></button><span class="zvSip" hidden><span class="zvT">SIPHONING</span> <span class="zvProg"><i></i></span></span>`;
+  el.innerHTML = `<span class="zvSpd"><b>0</b><small>KM/H</small></span><span class="zvFuel" hidden>${GAS_SVG}<span class="zvBar"><i></i></span></span><span class="zvAlt" hidden></span><button class="zvRad" hidden type="button" aria-label="Car radio (O)">${RADIO_SVG}<span class="zvSt">Radio off</span></button><span class="zvSip" hidden><span class="zvT">SIPHONING</span> <span class="zvProg"><i></i></span></span>`;
   document.body.appendChild(el);
   const btn = el.querySelector('.zvRad');
   const go = e => { e.preventDefault(); e.stopPropagation(); radioCycle(); };
   btn.addEventListener('pointerdown', go); btn.addEventListener('touchstart', e => e.stopPropagation(), { passive: true }); btn.addEventListener('mousedown', e => e.stopPropagation());
-  HUD = { el, spd: el.querySelector('.zvSpd b'), fuel: el.querySelector('.zvFuel'), bar: el.querySelector('.zvFuel .zvBar'), barI: el.querySelector('.zvFuel .zvBar i'), rad: btn, st: btn.querySelector('.zvSt'), sip: el.querySelector('.zvSip'), sipT: el.querySelector('.zvSip .zvT'), prog: el.querySelector('.zvSip .zvProg i') };
+  HUD = { el, spd: el.querySelector('.zvSpd b'), fuel: el.querySelector('.zvFuel'), bar: el.querySelector('.zvFuel .zvBar'), barI: el.querySelector('.zvFuel .zvBar i'), rad: btn, st: btn.querySelector('.zvSt'), alt: el.querySelector('.zvAlt'), sip: el.querySelector('.zvSip'), sipT: el.querySelector('.zvSip .zvT'), prog: el.querySelector('.zvSip .zvProg i') };
   return HUD;
 }
 function hudTick() {
@@ -1718,13 +1732,15 @@ function hudTick() {
   const show = playing && ((V && !V.anim) || SIPH);
   if (!show) { if (HUD && HUD.el.classList.contains('on')) HUD.el.classList.remove('on'); return; }
   const H = hud();
-  const sp = V ? Math.round(Math.abs(V.v) * 3.6) : 0, motor = V && V.motor, car = V && V.kind === 'car';
-  const k = [!!V, sp, motor ? Math.round(V.fuel * 50) : -1, car ? (V.radio || 0) : -1, SIPH ? Math.round(SIPH.t / SIPH.dur * 40) : -1].join();
+  const air = V && V.air ? AIR.hudInfo(V) : null;   // [air] speed, fuel and the altitude (or the start-up)
+  const sp = air ? air.spd : V ? Math.round(Math.abs(V.v) * 3.6) : 0, motor = V && V.motor, car = V && V.kind === 'car', gas = motor || (air && !air.pass), fuel = air ? air.fuel : motor ? V.fuel : 0;
+  const k = [!!V, sp, gas ? Math.round(fuel * 50) : -1, car ? (V.radio || 0) : -1, SIPH ? Math.round(SIPH.t / SIPH.dur * 40) : -1, air ? `${air.alt}|${air.spool}` : ''].join();
   if (k === hudLast && !hudDirty && H.el.classList.contains('on')) return;
   hudLast = k; hudDirty = false;
   H.el.classList.add('on');
   H.spd.parentNode.hidden = !V; H.spd.textContent = sp;
-  H.fuel.hidden = !motor; if (motor) { H.barI.style.width = Math.round(V.fuel * 100) + '%'; H.bar.classList.toggle('low', V.fuel < 0.2); }
+  H.fuel.hidden = !gas; if (gas) { H.barI.style.width = Math.round(fuel * 100) + '%'; H.bar.classList.toggle('low', fuel < 0.2); }
+  H.alt.hidden = !air || air.alt == null; if (air && air.alt != null) { H.alt.textContent = air.spool != null ? `START ${air.spool}%` : `ALT ${air.alt} m`; H.alt.classList.toggle('st', air.spool != null); }
   H.rad.hidden = !car; if (car) { const S = V.radio ? STATIONS[V.radio - 1] : null; H.st.textContent = S ? (document.body.classList.contains('tcDrive') ? S.name : `${S.name} · ${S.tag}`) : 'Radio off'; H.rad.classList.toggle('on', !!S); }
   H.sip.hidden = !SIPH; if (SIPH) { H.sipT.textContent = SIPH.mode === 'fill' ? 'FILLING THE TANK' : 'SIPHONING GAS'; H.prog.style.width = Math.round(Math.min(1, SIPH.t / SIPH.dur) * 100) + '%'; }
 }

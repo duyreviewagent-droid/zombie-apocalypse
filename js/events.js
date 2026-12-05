@@ -7,6 +7,17 @@
 //  - RADIO SIDE JOBS: a voice on the radio asks for help — bring the insulin, fix the generator, clear the dead off a
 //    street. Each one pays zLux and gear. One at a time, in order; done ones stay done in your saved run.
 //  - NIGHT HORDE: at 20:30 the radio warns a herd is moving through; at 22:00 it comes.
+//  - [content] WEATHER EVENTS (visuals in weather.js, R.ext):
+//    BLOOD MOON: about one night in four from night 2. Warned at dusk on the radio and the phone (an emergency alert);
+//      from 20:30 the moon comes up red, the sky and fog go red, and the dead are faster, more of them, and see further.
+//      Alive at dawn (06:00): a big zLux reward for everyone still standing.
+//    FOG MORNINGS: about one morning in three from day 2, 04:00-10:30. You can't see 30 m; sound is muffled; the
+//      dead walk out of it at you (and they can't see you far either).
+//    SNOW (Maple, the WEATHER pick on the set-up screen / the lobby): it snows all run, roofs, roads, lawns and cars
+//      go white, your breath shows, you leave footprints, and the cold slowly drains your health unless you're
+//      indoors, in a car, by a fire or a lit lantern.
+//    POWER CUTS: lightning in a thunderstorm can take the grid down: the streetlights flicker and die, the houses go
+//      dark, for a minute or two.
 //
 // Online the host decides everything (it runs the dead): the state rides in NET.shared.ev to everybody, the others ask
 // the host when they pick up / hand over / fix / rescue / open, and whoever did it gets the reward.
@@ -21,6 +32,8 @@ import { C } from './state.js';
 import * as ACT from './act/core.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { SIDE, DROP_ZONES, SURVIVOR_NAMES } from './story.js';
+import { DIFF as ZD } from './zombies.js';   // [content] the blood moon: faster dead
+import * as LANTERN from './lantern.js';   // [content] snow: a lit lantern keeps you warm
 
 let X = null;   // main.js: { scene, world, camera, G, Z, P(), SND, MP, fx, KINDS, TOUCH, MAP_ID(), toast, think, bigText, noise, later, addItem, wake }
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -36,7 +49,7 @@ const snd = (name, pos, opt) => { try { return ACT.default.A.sound(name, pos, op
 // d: the drop { id, x, z, a (heading), ph: fly|fall|down|open, loot, by } · s: the survivor { id, x, z, name, fem, ph:
 // call|saved|lost, by } · q: the side job { i, ph: get|bring|go|fight|done, c (carrier id), n (dead left), by } · h: the
 // horde { day, ph: warn|come|over }
-const fresh = () => ({ v: 0, d: null, s: null, q: null, h: null });
+const fresh = () => ({ v: 0, d: null, s: null, q: null, h: null, wx: null, bm: null, fg: null, po: null });   // [content] wx: the weather pick · bm: the blood moon { day, ph: no|warn|on|over } · fg: fog { day, on } · po: a power cut { id, ph: flick|out|back }
 let ST = fresh(), runId = -1, nextId = 1;
 const T = { drop: 0, surv: 0, quest: 0, tick: 0, dropT: 0, survT: 0, qT: 0, hordeT: 0 };
 let QZ = [];   // host: the dead the CLEAR job woke ([u, its z-state])
@@ -500,6 +513,7 @@ function hostTick(dt) {
   if ((!h || h.day !== G.day) && hr >= 20.5 && hr < 21.9) { ST.h = { day: G.day, ph: 'warn' }; publish(); }
   else if (h && h.day === G.day && h.ph === 'warn' && hr >= 22) { h.ph = 'come'; h.t = 0; publish(); hordeCome(pos); }
   else if (h && h.ph === 'come') { h.t = (h.t || 0) + dt; if (h.t > 150) { h.ph = 'over'; publish(); } }
+  wxHost(dt, pos);   // [content]
 }
 function allPos() {
   const out = []; const P = X.P(); if (P && P.alive) out.push({ x: P.s.pos.x, z: P.s.pos.z });
@@ -566,6 +580,7 @@ function giveReward(rw, why) {
   if (!rw) return;
   const got = [];
   if (rw.zlux > 0) { X.addItem('zlux', rw.zlux); got.push(`Z ${rw.zlux} Lux`); }
+  else if (rw.zshow > 0) got.push(`Z ${rw.zshow} Lux (shared)`);   // [content]
   for (const [id, n] of rw.items || []) { if (!ITEMS[id]) continue; X.addItem(id, n); got.push(`${n > 1 ? n + ' × ' : ''}${ITEMS[id].name}`); }
   X.toast(`${why ? why + ': ' : ''}${got.join(', ')}`, 'good', 'coin');
   try { X.SND.pickup && X.SND.pickup('item'); } catch { }
@@ -617,8 +632,223 @@ ACT.registerSpot({
   use: ctx => { const s = ST.s; if (!s) return; ctx.face(s.x, s.z); ctx.anim('Interact', { up: true }); ask('rescue', { id: s.id }); },
 });
 
+// ---------------------------------------------------------------- [content] WEATHER EVENTS: blood moon, fog, snow, power cuts
+const WX_KEY = 'za_wx_pick', WX_OK = ['random', 'clear', 'rain', 'snow'];
+const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const WXS = { fog: 0, blood: 0, snow: 0, cover: 0, bmFast: false, cold: 0, coldSaid: 0, warmSaid: true, fogSaid: -1, breathT: 0, flkT: 0, out: null, lastBF: 0, poCD: 0, prints: null, pi: 0, last: new Map(), side: new Map() };
+function wxPick() {
+  let w = 'random';
+  if (online()) { try { w = NET().optOf('weather') || 'random'; } catch { } }
+  else { try { const q = new URLSearchParams(location.search).get('wx'); w = q || localStorage.getItem(WX_KEY) || 'random'; } catch { } }
+  if (!WX_OK.includes(w)) w = 'random';
+  if (w === 'snow' && mapId() !== 'maple') w = 'random';   // (snow is Maple's: the other maps' ground isn't made for it)
+  return w;
+}
+const ext = () => { const R = X.scene && X.scene.userData.weather; return R && R.ext; };
+const bmOn = () => !!(ST.bm && ST.bm.ph === 'on');
+// the host / single player: roll the fog, the blood moon, the waves, the power cuts
+function wxHost(dt, pos) {
+  const G = X.G, hr = G.hour, W = X.world, map = mapId();
+  // fog: rolled at 3 a.m. for the morning (none in the desert's dry air or on the picked-clear runs)
+  if ((!ST.fg || ST.fg.day !== G.day) && hr >= 2.5 && hr < 5) { ST.fg = { day: G.day, on: G.day >= 2 && map !== 'desert' && ST.wx !== 'clear' && Math.random() < 0.33 }; publish(); }
+  // the blood moon: rolled at dusk, warned straight away, up at 20:30, over at dawn
+  const bm = ST.bm;
+  if ((!bm || (bm.day !== G.day && bm.ph !== 'on')) && hr >= 17 && hr < 20.4 && G.day >= 2) { ST.bm = { day: G.day, ph: Math.random() < 0.25 ? 'warn' : 'no' }; publish(); }
+  else if (bm && bm.ph === 'warn' && bm.day === G.day && hr >= 20.5) { bm.ph = 'on'; T.bmW = rnd(25, 40); publish(); }
+  else if (bm && bm.ph === 'on' && G.day > bm.day && hr >= 6 && hr < 12) { bm.ph = 'over'; publish(); bmReward(); }
+  // ...and while it's up, more of them keep coming out of the dark at everybody
+  if (bmOn()) { T.bmW = (T.bmW ?? 30) - dt; if (T.bmW <= 0) { T.bmW = rnd(45, 70); const a = Math.random() * 6.283; for (const p of pos.slice(0, 4)) spawnZ(p.x + Math.cos(a) * 40, p.z + Math.sin(a) * 40, mob() ? 2 : 3, { r0: 0, r1: 12, state: 'investigate', hidden: true, goal: p, run: 0.45 }); } }
+  // the fog: now and then one walks out of it at you (close: that's all you can see)
+  if (WXS.fog > 0.6) { T.fgZ = (T.fgZ ?? 12) - dt; if (T.fgZ <= 0) { T.fgZ = rnd(16, 28); const p = pick(pos); spawnZ(p.x, p.z, Math.random() < 0.5 ? 1 : 2, { r0: 19, r1: 26, state: 'investigate', hidden: false, goal: p, run: 0.08 }); } }
+  else T.fgZ = rnd(6, 12);
+  // a power cut: flicker, dark for a minute or two, flicker back
+  const po = ST.po;
+  if (po) {
+    po.t = (po.t || 0) + dt;
+    if (po.ph === 'flick' && po.t > 2.2) { po.ph = 'out'; po.t = 0; publish(); }
+    else if (po.ph === 'out' && po.t > po.len) { po.ph = 'back'; po.t = 0; publish(); }
+    else if (po.ph === 'back' && po.t > 1.8) { ST.po = null; publish(); }
+  }
+}
+function bmReward() {
+  const G = X.G, rw = { zlux: 200 + Math.min(4, Math.max(0, G.day - 3)) * 25, items: [pick([['medkit', 1], ['antibiotics', 1]]), pick([['ammo9', 20], ['shells', 10], ['rifleAmmo', 10]])] }, why = 'Survived the blood moon';
+  // (shared zLux online: mp.js passes whatever one of us earns on to the rest, so the purse is paid once, by the host)
+  const shared = online() && NET().optOf('loot') !== 'individual', P = X.P();
+  if (P && P.alive) giveReward(rw, why); else if (shared) X.addItem('zlux', rw.zlux);
+  if (online()) NET().event('evrw', { rw: shared ? { zlux: 0, zshow: rw.zlux, items: rw.items } : rw, why, alive: 1 });
+}
+// lightning: the host may take the grid down (any bolt in heavy rain, a cooldown between)
+function boltWatch() {
+  const G = X.G, bf = G.boltFlash || 0;
+  if (bf > WXS.lastBF + 0.1 && !client() && playing() && !ST.po && (X.world.rain || 0) > 0.6 && G.t > WXS.poCD && Math.random() < 0.4) {
+    ST.po = { id: nextId++, ph: 'flick', t: 0, len: rnd(50, 110) }; WXS.poCD = G.t + 150; publish();
+  }
+  WXS.lastBF = bf;
+}
+// the grid (everybody): street lamps and the houses' lights
+function power(dt) {
+  const W = X.world, po = ST.po;
+  if (!po) { if (WXS.out) { for (const L of WXS.out.lamps) if (L.broken === true && L._poOff) { L.broken = false; L._poOff = false; } W.powerOn = WXS.out.pw; WXS.out = null; } return; }
+  if (!WXS.out) WXS.out = { lamps: (W.lamps || []).filter(L => !L.broken), pw: W.powerOn };
+  let on = 0;
+  if (po.ph !== 'out') { WXS.flkT -= dt; if (WXS.flkT <= 0) { WXS.flkT = rnd(0.05, 0.22); WXS.flkOn = !WXS.flkOn; } on = WXS.flkOn ? 1 : 0; }
+  for (const L of WXS.out.lamps) { L.broken = !on; L._poOff = !on; }
+  W.powerOn = on ? WXS.out.pw : 0;
+}
+function sparksAtLamp() {
+  const P = X.P(), W = X.world; if (!P) return;
+  let best = null, bd = 60;
+  for (const L of (WXS.out ? WXS.out.lamps : W.lamps) || []) { const d = Math.hypot(L.x - P.s.pos.x, L.z - P.s.pos.z); if (d < bd) { bd = d; best = L; } }
+  if (!best) return;
+  const p = V(best.x, best.y, best.z);
+  try { X.fx.sparks && X.fx.sparks(p, 24); X.later(() => X.fx.sparks && X.fx.sparks(p, 10), 0.35); } catch { }
+  try { X.SND.zap && X.SND.zap(p); X.SND.mech && X.SND.mech('switch', p); } catch { }
+}
+// can you get warm here? indoors, in a car, by a fire / burning barrel / grill, carrying or beside a lit lantern
+function warmHere(P) {
+  const G = X.G, W = X.world, p = P.s.pos;
+  if (G.inside || (G.insideK || 0) > 0.5) return true;
+  try { if (window.ZA && ZA.DRIVE && ZA.DRIVE.active()) return true; } catch { }
+  for (const h of W.hazards || []) if (!h.off && h.kind === 'fire' && (h.x - p.x) ** 2 + (h.z - p.z) ** 2 < 42) return true;
+  for (const e of W.emitters || []) if (!e.off && (e.pool || e.grill || e.kind === 'fire') && (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < 30) return true;
+  try { if (LANTERN.carrying()) return true; for (const L of LANTERN.lanterns) if (L.on && (L.x - p.x) ** 2 + (L.z - p.z) ** 2 < 12) return true; } catch { }
+  return false;
+}
+// footprints in the snow: one instanced draw of flat prints, a ring of the newest (you and your friends)
+function printTex() {
+  return canvasTex(32, 64, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const grd = (x, y, r) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(255,255,255,0.95)'); q.addColorStop(0.7, 'rgba(255,255,255,0.6)'); q.addColorStop(1, 'rgba(255,255,255,0)'); return q; };
+    g.fillStyle = grd(16, 20, 15); g.beginPath(); g.ellipse(16, 20, 11, 17, 0, 0, 6.283); g.fill();   // the sole
+    g.fillStyle = grd(16, 50, 11); g.beginPath(); g.ellipse(16, 50, 9, 11, 0, 0, 6.283); g.fill();   // the heel
+    g.globalCompositeOperation = 'destination-out'; g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+    for (let y = 8; y < 36; y += 5) { g.beginPath(); g.moveTo(8, y); g.lineTo(24, y); g.stroke(); }   // the tread
+  });
+}
+function prints() {
+  if (WXS.prints) return WXS.prints;
+  const N = mob() ? 40 : 70, m = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.13, 0.3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: printTex(), transparent: true, depthWrite: false, color: 0x8a96aa, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), N);
+  const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < N; i++) m.setMatrixAt(i, z);
+  m.frustumCulled = false; m.renderOrder = 2; m.name = 'snowPrints'; m.visible = false; X.scene.add(m);
+  return (WXS.prints = m);
+}
+const pM = new THREE.Matrix4(), pQ = new THREE.Quaternion(), pP = V(), pS = V(1, 1, 1), pY = V(0, 1, 0);
+function stepPrints(walkers) {
+  const m = prints(), W = X.world; let dirty = false;
+  for (const [id, s, inside] of walkers) {
+    const p = s.pos, l = WXS.last.get(id);
+    if (!l) { WXS.last.set(id, { x: p.x, z: p.z }); continue; }
+    const dx = p.x - l.x, dz = p.z - l.z, d = Math.hypot(dx, dz);
+    if (d > 4) { l.x = p.x; l.z = p.z; continue; }   // (a teleport, a car ride: no trail across town)
+    if (d < 0.62) continue;
+    l.x = p.x; l.z = p.z;
+    if (inside || (p.y || 0) > gyAt(W, p.x, p.z) + 0.35) continue;   // (indoors, up on a roof / a car: no print on the lawn below)
+    const side = WXS.side.get(id) ? 1 : -1; WXS.side.set(id, !WXS.side.get(id));
+    const yaw = Math.atan2(dx, dz), ox = Math.cos(yaw) * 0.1 * side, oz = -Math.sin(yaw) * 0.1 * side;
+    pP.set(p.x + ox, gyAt(W, p.x, p.z) + 0.02, p.z + oz); pQ.setFromAxisAngle(pY, yaw);
+    m.setMatrixAt(WXS.pi, pM.compose(pP, pQ, pS)); WXS.pi = (WXS.pi + 1) % m.count; dirty = true;
+  }
+  if (dirty) m.instanceMatrix.needsUpdate = true;
+}
+// every frame, everybody: the weather picked, the looks (R.ext), the dead's senses, the cold, breath, prints, the grid
+function wxLocal(dt) {
+  const G = X.G, W = X.world, E = ext(), live = G.state !== 'title' && !!G.phase;
+  if (!client() && live && ST.wx == null) { ST.wx = wxPick(); publish(); if (ST.wx === 'snow') { W.rain = 0; G.rainTarget = 0; } }
+  // the pick holds the rain where it was asked to be (the host's rain rides to everybody: net.js)
+  if (!client() && live && G.state !== 'pause') {
+    if (ST.wx === 'clear' || ST.wx === 'snow') { G.rainTarget = 0; G.wxT = 1e9; if (ST.wx === 'snow') W.rain = Math.min(W.rain || 0, 0.01); }
+    else if (ST.wx === 'rain' && (G.rainTarget || 0) < 0.6) { G.rainTarget = 0.6 + Math.random() * 0.4; G.wxT = Math.min(G.wxT ?? 120, 120); }
+  }
+  boltWatch();
+  const hr = G.hour ?? 12, k = Math.min(1, dt * 0.25);
+  // fog: in over the early hours, burned off by mid-morning
+  const fg = ST.fg, fgT = live && fg && fg.on && (fg.force || (fg.day === G.day && hr < 12)) ? (fg.force ? 1 : smooth01(3.8, 5.2, hr) * (1 - smooth01(9.2, 10.6, hr))) : 0;
+  WXS.fog += (fgT - WXS.fog) * Math.min(1, dt * 0.12);
+  if (WXS.fog < 0.002 && fgT === 0) WXS.fog = 0;
+  // the blood moon
+  const bT = live && bmOn() ? 1 : 0; WXS.blood += (bT - WXS.blood) * Math.min(1, dt * 0.2); if (WXS.blood < 0.002 && !bT) WXS.blood = 0;
+  // snow: heavier and lighter by the hour (the same everywhere: it follows the shared clock), always lying
+  const snowing = live && ST.wx === 'snow';
+  const sT = snowing ? clamp(0.55 + 0.45 * Math.sin(hr * 1.1 + (G.day || 1) * 2.3), 0.2, 1) : 0;
+  WXS.snow = snowing && WXS.cover === 0 ? sT : WXS.snow + (sT - WXS.snow) * k; WXS.cover = snowing ? 1 : 0;
+  if (E) { E.fog = WXS.fog; E.blood = WXS.blood; E.snow = WXS.snow; E.cover = WXS.cover; }
+  // the dead: further sight under the blood moon, much less in fog (and a little in falling snow); more of them about
+  C.zSight = (1 + 0.6 * WXS.blood) * (1 - 0.55 * WXS.fog) * (1 - 0.15 * WXS.snow);
+  C.zCount = 1 + (bmOn() ? 0.6 : 0) + 0.1 * WXS.fog;
+  if (bmOn() !== WXS.bmFast && !client()) {   // faster: new ones (DIFF) and the ones already up
+    WXS.bmFast = bmOn(); const sp = WXS.bmFast ? 1.3 : 1 / 1.3, rn = WXS.bmFast ? 1.15 : 1 / 1.15;
+    ZD.cur.speed *= sp; ZD.cur.run *= rn;
+    for (const u of X.Z.list) { if (!u.active || !u.alive || u.remote) continue; if (WXS.bmFast) { u.walkSpeed *= sp; u.runSpeed *= rn; u._bmz = u.z; } else if (u._bmz && u._bmz === u.z) { u.walkSpeed *= sp; u.runSpeed *= rn; u._bmz = null; } }
+  }
+  try { if (X.SND.AIR) X.SND.AIR.fog = WXS.fog; } catch { }
+  if (live && G.phase === 'outbreak' && WXS.fog > 0.5 && WXS.fogSaid !== G.day) { WXS.fogSaid = G.day; X.think('Fog. I can\'t see thirty feet... and I can\'t hear them coming, either.', 4); X.toast('Thick fog — the dead can walk right up on you', 'warn', 'zombie'); }
+  power(dt);
+  // ---- you: the cold, your breath, your footprints
+  const P = X.P(), play = live && ['play', 'bag', 'note', 'phone'].includes(G.state);
+  if (!P || !P.alive || !play) return;
+  const outside = !(G.inside || (G.insideK || 0) > 0.5);
+  if (snowing) {
+    const warm = warmHere(P);
+    WXS.cold = clamp(WXS.cold + (warm ? -dt / 18 : dt / (G.phase === 'outbreak' ? 80 : 160)), 0, 1);
+    if (WXS.cold > 0.6 && G.state === 'play' && P.hp > 20) { P.hp = Math.max(20, P.hp - dt * (WXS.cold - 0.4)); G.hurtFlash = Math.max(G.hurtFlash || 0, 0.06); }
+    if (WXS.cold > 0.62 && G.t > WXS.coldSaid) { WXS.coldSaid = G.t + 75; WXS.warmSaid = false; X.think(pick(['I can\'t feel my fingers. I need to get inside, or find a fire.', 'Freezing... I have to warm up somewhere.', 'This cold is going to kill me before they do.']), 4); X.toast('You\'re freezing — get indoors, in a car, or by a fire or lantern', 'warn', 'flame'); }
+    if (warm && WXS.cold < 0.15 && !WXS.warmSaid) { WXS.warmSaid = true; X.toast('Warmed up', 'good', 'flame'); }
+    const ps = prints(); ps.visible = true; ps.material.color.setRGB(0.5, 0.56, 0.68).multiplyScalar(0.25 + 0.75 * Math.min(1, W.daylight ?? 1));
+    let driving = false; try { driving = !!(window.ZA && ZA.DRIVE && ZA.DRIVE.active()); } catch { }
+    const walkers = [['me', P.s, !outside || driving]];
+    if (online()) for (const u of NET().proxies ? NET().proxies() : []) if (u && u.s && u.alive !== false && u.s.visible) walkers.push([u.netId ?? u.id ?? u, u.s, !!W.houseAt && !!W.houseAt(u.s.pos.x, u.s.pos.z)]);
+    try { stepPrints(walkers); } catch (e) { if (!wxLocal.err) { wxLocal.err = true; console.warn('[events] prints', e); } }
+  } else { WXS.cold = Math.max(0, WXS.cold - dt / 10); if (WXS.prints) WXS.prints.visible = false; }
+  // breath: a white puff every few seconds outdoors in the cold (snow, a fog morning), quicker when you're running
+  if ((snowing || WXS.fog > 0.3) && outside && X.fx && X.fx.dust) {
+    WXS.breathT -= dt * (P.s.speed > 3 ? 2 : 1);
+    if (WXS.breathT <= 0) {
+      WXS.breathT = rnd(2.4, 3.4);
+      const puff = s => { const y = s.yaw ?? 0, sc = s.root ? s.root.scale.y : 1; X.fx.dust(V(s.pos.x + Math.sin(y) * 0.24, s.pos.y + 1.6 * sc, s.pos.z + Math.cos(y) * 0.24), mob() ? 1 : 2, [0.88, 0.9, 0.94], 0.3); };
+      puff(P.s);
+      if (online()) for (const u of NET().proxies ? NET().proxies() : []) if (u && u.s && u.s.visible && u.s.pos.distanceToSquared(P.s.pos) < 400) puff(u.s);
+    }
+  }
+}
+// the phone: an emergency alert banner (any map where you have one)
+function phoneAlert(title, text) {
+  try {
+    if (X.G.role === 'inmate') return;
+    let el = document.getElementById('evAlert');
+    if (!el) { el = document.createElement('div'); el.id = 'evAlert'; el.onclick = () => el.classList.remove('on'); document.body.appendChild(el); }
+    el.innerHTML = `<div class="ah"><span class="ai">⚠️</span><b>Emergency Alert</b><small>now</small></div><div class="at">${esc(title)}</div><div class="ab">${esc(text)}</div>`;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(phoneAlert.t); phoneAlert.t = setTimeout(() => el.classList.remove('on'), 8000);
+    X.SND.phoneBuzz && X.SND.phoneBuzz();
+  } catch (e) { console.warn('[events] alert', e); }
+}
+// the set-up screen: WEATHER (Random / Clear / Rain / Snow on Maple)
+function injectWxPick() {
+  try {
+    const opts = document.querySelector('#who .opts'); if (!opts || document.getElementById('oWx')) return;
+    const maple = mapId() === 'maple';
+    const lab = document.createElement('label'); lab.className = 'opt';
+    lab.innerHTML = `<span>Weather<small>${maple ? 'snow: it\'s freezing out — warm up indoors or by a fire' : 'rain brings thunderstorms and power cuts'}</small></span><select id="oWx"><option value="random">Random</option><option value="clear">Clear</option><option value="rain">Rain</option>${maple ? '<option value="snow">Snow</option>' : ''}</select>`;
+    const view = document.getElementById('oView'), after = view && view.closest('label');
+    opts.insertBefore(lab, after ? after.nextSibling : null);
+    const sel = lab.querySelector('select');
+    let v = 'random'; try { v = localStorage.getItem(WX_KEY) || 'random'; } catch { }
+    sel.value = [...sel.options].some(o => o.value === v) ? v : 'random';
+    sel.onchange = sel.oninput = () => { try { localStorage.setItem(WX_KEY, sel.value); } catch { } };
+  } catch (e) { console.warn('[events] wx pick', e); }
+}
+function wxReset() {
+  const E = ext(); if (E) { E.fog = E.blood = E.snow = E.cover = 0; }
+  WXS.fog = WXS.blood = WXS.snow = WXS.cover = WXS.cold = 0; WXS.fogSaid = -1; WXS.coldSaid = 0; WXS.warmSaid = true;
+  WXS.bmFast = false;   // (newGame already put DIFF back)
+  if (WXS.out && X.world) { for (const L of WXS.out.lamps) if (L._poOff) { L.broken = false; L._poOff = false; } X.world.powerOn = WXS.out.pw; WXS.out = null; }
+  C.zSight = 1; C.zCount = 1; try { if (X.SND.AIR) X.SND.AIR.fog = 0; } catch { }
+  if (WXS.prints) { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < WXS.prints.count; i++) WXS.prints.setMatrixAt(i, z); WXS.prints.instanceMatrix.needsUpdate = true; WXS.prints.visible = false; }
+  WXS.last.clear(); WXS.pi = 0;
+}
+
 // ---------------------------------------------------------------- what everybody's told when the state changes
-let prevJ = { d: null, s: null, q: null, h: null };
+let prevJ = { d: null, s: null, q: null, h: null, bm: null, po: null };
 function radio(who, line) { snd('act/j_static', null, { gain: 0.35 }); snd('r/v_radio', null, { n: 13, gain: 0.5, delay: 0.35 }); X.think(`*radio* ${who}: "${line}"`, 6, true); }
 function react() {
   const P = X.P(), d = ST.d, s = ST.s, q = ST.q, h = ST.h, pd = (x, z) => P ? Math.round(Math.hypot(P.s.pos.x - x, P.s.pos.z - z)) : 0;
@@ -646,7 +876,23 @@ function react() {
     if (h.ph === 'come') { X.toast('The horde is here — hide or hold your ground', 'bad', 'horde'); X.think('Listen... that\'s hundreds of feet.', 3); }
     if (h.ph === 'over' && was.h && was.h.ph === 'come') X.toast('The horde\'s passed. For now.', 'grey', 'horde');
   }
-  prevJ = JSON.parse(JSON.stringify({ d, s, q, h }));
+  // [content] the blood moon, the power
+  const bm = ST.bm, wb = was.bm, po = ST.po, wp = was.po;
+  if (bm && (!wb || wb.day !== bm.day || wb.ph !== bm.ph)) {
+    if (bm.ph === 'warn') {
+      radio('Emergency broadcast', '...a total lunar eclipse tonight. The moon will rise RED. Reports say the infected are driven wild by it — faster, more of them, hunting by its light. Stay inside until dawn...');
+      phoneAlert('BLOOD MOON TONIGHT', 'Eclipse from 20:30. The infected become faster and more numerous. Shelter in place until 06:00. Survive until dawn.');
+      X.toast('Blood moon tonight — survive until dawn for a big zLux reward', 'warn', 'moon');
+    }
+    if (bm.ph === 'on') { X.bigText && X.bigText('BLOOD MOON', 'they\'re faster · there are more of them · they see further · survive until dawn', 5); try { X.SND.sting && X.SND.sting('night'); } catch { } X.later(() => X.think('The moon... it\'s red. Something\'s wrong with them tonight.', 4), 1.5); }
+    if (bm.ph === 'over' && wb && wb.ph === 'on') { X.bigText && X.bigText('DAWN', 'the blood moon has set', 3.5); }
+  }
+  if (po && (!wp || wp.id !== po.id || wp.ph !== po.ph)) {
+    if (po.ph === 'flick' && (!wp || wp.id !== po.id)) X.later(sparksAtLamp, 0.3);
+    if (po.ph === 'out') { X.toast('Lightning took out the power — the streetlights are dead', 'warn', 'torch'); if (X.world.night > 0.4) X.think('Power\'s gone. Pitch black out there.', 3); }
+  }
+  if (!po && wp && wp.ph === 'back') X.toast('The power\'s back on', 'grey', 'torch');
+  prevJ = JSON.parse(JSON.stringify({ d, s, q, h, bm, po }));
 }
 
 // ---------------------------------------------------------------- HUD: objectives, the compass, the marker over things
@@ -679,6 +925,10 @@ export function objHTML() {
   if (ST.s && ST.s.ph === 'call') o += `<div class="o side">${icon('person')}<span>${esc(ST.s.name)} needs help · ${dist(ST.s.x, ST.s.z)}</span></div>`;
   if (ST.h && ST.h.day === X.G.day && ST.h.ph === 'warn') o += `<div class="dl hot">${icon('horde')}HORDE AT 22:00</div>`;
   else if (ST.h && ST.h.ph === 'come') o += `<div class="dl hot">${icon('horde')}THE HORDE IS HERE</div>`;
+  if (ST.bm && ST.bm.ph === 'warn' && ST.bm.day === X.G.day) o += `<div class="dl hot evbm">${icon('moon')}BLOOD MOON TONIGHT</div>`;   // [content]
+  else if (bmOn()) o += `<div class="dl hot evbm">${icon('moon')}BLOOD MOON · SURVIVE TILL DAWN</div>`;
+  if (ST.po && ST.po.ph === 'out') o += `<div class="dl">${icon('torch')}POWER OUT</div>`;
+  if (WXS.cold > 0.6) o += `<div class="dl hot evcold">${icon('flame')}FREEZING · GET WARM</div>`;
   return o;
 }
 export function compassHTML(pos, camYaw, cw = 360) {
@@ -716,6 +966,11 @@ function injectCSS() {
   .evMark.drop { color: #ff8a5c; } .evMark.surv { color: #ff5a5a; } .evMark.job { color: #ffd27a; }
   .evMark::after { content: ''; width: 0; height: 0; border: 6px solid transparent; border-top-color: currentColor; margin-top: 1px; }
   html.touch .evMark .ic { width: 16px; height: 16px; padding: 3px; } html.touch .evMark b { font-size: 9px; } html.touch .evMark span { font-size: 9px; }
+  #evAlert { position: fixed; top: 10px; left: 50%; z-index: 40; width: min(380px, calc(100vw - 32px)); box-sizing: border-box; transform: translate(-50%, -140%); transition: transform .45s cubic-bezier(.2,.9,.3,1.2); padding: 10px 14px 12px; border-radius: 16px; background: rgba(245,245,247,.94); color: #111; font-family: -apple-system, 'Helvetica Neue', sans-serif; box-shadow: 0 8px 30px rgba(0,0,0,.45); pointer-events: auto; cursor: pointer; }
+  #evAlert.on { transform: translate(-50%, 0); }
+  #evAlert .ah { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #555; } #evAlert .ah b { color: #111; letter-spacing: .02em; } #evAlert .ah small { margin-left: auto; }
+  #evAlert .at { font-weight: 800; font-size: 15px; margin-top: 4px; color: #b3120c; } #evAlert .ab { font-size: 13px; line-height: 1.35; margin-top: 2px; }
+  .dl.evbm { color: #ff4a3a !important; text-shadow: 0 0 8px rgba(255,40,20,.6); } .dl.evcold { color: #a8d8ff !important; }
   #compass span.m.evm.drop { color: #ff8a5c !important; } #compass span.m.evm.surv { color: #ff6a6a !important; } #compass span.m.evm.job { color: #ffe9a8 !important; }
   `;
   document.head.appendChild(s);
@@ -734,11 +989,13 @@ export function init(ctx) {
     N.on('event', m => {
       const d = m && m.d; if (!d || d.k !== 'ev' || !d.data) return;
       if (d.type === 'evq' && online() && !client()) hostDo(d.data.a, d.data, m.from);
-      else if (d.type === 'evrw' && online()) giveReward(d.data.rw, d.data.why);
+      else if (d.type === 'evrw' && online()) { if (d.data.alive && !(X.P() && X.P().alive)) return; giveReward(d.data.rw, d.data.why); }   // [content] alive: the blood moon's reward is for the ones still standing
     });
   } catch (e) { console.warn('[events] net', e); }
   try { for (const [r, f] of [['surv', true], ['surv', false], ['contact', true], ['contact', false]]) actor(r, f, 'x'); } catch (e) { console.warn('[events] people', e); }   /* (built while loading: no hitch later) */
-  try { window.ZA_EV = { get ST() { return ST; }, get PL() { return PL; }, VIS, T, ACTORS, startDrop: () => { ST.d = null; T.dropT = 0; }, startSurv: () => { ST.s = null; T.survT = 0; }, startQuest: () => { ST.q = null; T.qT = 0; }, hostDo, land, ask, targets }; } catch { }
+  try { window.ZA_EV = { get ST() { return ST; }, get PL() { return PL; }, VIS, T, ACTORS, startDrop: () => { ST.d = null; T.dropT = 0; }, startSurv: () => { ST.s = null; T.survT = 0; }, startQuest: () => { ST.q = null; T.qT = 0; }, hostDo, land, ask, targets,
+    get WXS() { return WXS; }, blood: () => { ST.bm = { day: X.G.day, ph: 'on' }; publish(); }, dawn: () => { if (ST.bm) { ST.bm.ph = 'over'; publish(); bmReward(); } }, fog: (on = true) => { ST.fg = { day: X.G.day, on, force: on }; publish(); }, outage: () => { ST.po = { id: nextId++, ph: 'flick', t: 0, len: 60 }; publish(); }, setWx: w => { ST.wx = w; publish(); } }; } catch { }   // [content] test hooks
+  injectWxPick();   // [content]
 }
 function newRun() {
   const W = X.world;
@@ -747,20 +1004,22 @@ function newRun() {
   for (const id in VIS.mach) { VIS.mach[id].removeFromParent(); const b = VIS.machBox[id]; if (b) { b.y0 = -60; b.y1 = -59.5; if (W.moveBox) W.moveBox(b, b.x, b.z, b.yaw); } } VIS.mach = {}; VIS.machBox = {};
   if (VIS.prop) { VIS.prop.removeFromParent(); VIS.prop = null; } VIS.propQ = -1;
   if (VIS.workL) VIS.workL.intensity = 0; if (MATS.lamp) MATS.lamp.emissiveIntensity = 0;
-  ST = fresh(); prevJ = { d: null, s: null, q: null, h: null }; QZ = [];
+  ST = fresh(); prevJ = { d: null, s: null, q: null, h: null, bm: null, po: null }; QZ = [];
+  wxReset();   // [content]
   T.dropT = rnd(150, 210); T.survT = rnd(220, 300); T.qT = rnd(60, 80); T.dropNoise = 0;
 }
 export function update(dt) {
   if (!X || !X.G || !X.world) return;
   const G = X.G;
   if (G.runId !== runId) { runId = G.runId; newRun(); }
-  if (!G.phase || G.state === 'title') { markers(); return; }
+  if (!G.phase || G.state === 'title') { const E = ext(); if (E) E.fog = E.blood = E.snow = E.cover = 0; markers(); return; }   // [content] (no weather events on the title screen)
   resolve(X.world);
   if (client()) { const sh = NET().shared.ev; if (sh && typeof sh === 'object' && sh.v !== ST.v) ST = JSON.parse(JSON.stringify(sh)); }
   else if (online()) { const sh = NET().shared.ev; if (sh && sh.v > ST.v) ST = JSON.parse(JSON.stringify(sh)); }   /* (we just became the host: carry on from where the last one was) */
   const live = G.state !== 'pause' && G.state !== 'result';
   if (live && !client() && playing()) { T.tick += dt; if (T.tick >= 0.25) { hostTick(T.tick); T.tick = 0; } }
   if (ST.v !== react.v) { react.v = ST.v; try { react(); } catch (e) { console.error('[events] react', e); } }
+  try { wxLocal(dt); } catch (e) { if (!update.wxErr) { update.wxErr = true; console.error('[events] weather', e); } }   // [content]
   if (live) { try { dropVis(dt); survVis(dt); questVis(dt); } catch (e) { if (!update.err) { update.err = true; console.error('[events] vis', e); } } }
   else planeSound(null, 0);
   markers();

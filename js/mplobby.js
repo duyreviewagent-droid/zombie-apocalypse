@@ -339,7 +339,7 @@ function hud(on) {
   document.body.classList.add('mplobby');
   const touch = !!X.touch, h = L.hud = document.createElement('div'); h.id = 'lbHud'; if (touch) h.classList.add('touch');
   h.innerHTML = `<div class="lbTop"><div class="lbWhere"><small>LOBBY</small><b class="lbT"></b><span class="lbS"></span><em class="lbRoom"></em><i class="lbMode"></i></div>
-    <button class="lbBtn lbRoomBtn" data-l="room">ROOM MENU${touch ? '' : ' <i>Tab</i>'}</button></div>
+    <div class="lbTopR"><button class="lbBtn lbRoomBtn" data-l="room">ROOM MENU${touch ? '' : ' <i>Tab</i>'}</button><button class="lbBtn lbInvBtn" data-l="invite" title="Send your friends a link straight into this room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg>INVITE</button></div></div>
     <div class="lbMid"><button class="lbBtn lbReady" data-l="ready"></button><button class="lbBtn lbStart go" data-l="start">START</button><div class="lbMsg"></div></div>
     <div class="lbEm">${touch ? '<button class="lbBtn lbShoot" data-l="shoot">🏀 SHOOT</button>' : ''}<button class="lbBtn" data-l="wave">👋 WAVE${touch ? '' : ' <i>E</i>'}</button><button class="lbBtn" data-l="dance">💃 DANCE${touch ? '' : ' <i>F</i>'}</button><button class="lbBtn" data-l="cheer">🙌 CHEER${touch ? '' : ' <i>C</i>'}</button>${touch ? '<button class="lbBtn" data-l="chat">💬 CHAT</button><button class="lbBtn lbJump" data-l="jump">JUMP</button>' : ''}</div>
     ${touch ? '<div class="lbStick"><i></i></div>' : '<div class="lbHint">WASD move · Space jump · Shift walk · drag to look · Enter chat · hold B to talk</div>'}
@@ -353,6 +353,7 @@ function hud(on) {
     const b = e.target.closest('[data-l]'); if (!b) return; e.stopPropagation();
     const a = b.dataset.l;
     if (a === 'room') NET.showPanel(true);
+    else if (a === 'invite') NET.lobbyAct('invite');   /* [content] the invite link (share sheet / clipboard) */
     else if (a === 'wave') emote(1); else if (a === 'dance') emote(2); else if (a === 'cheer') emote(3);
     else if (a === 'jump') L.jumpReq = true;
     else if (a === 'chat') CHAT.open && CHAT.open();
@@ -425,6 +426,9 @@ function css() {
   #lbHud .lbBtn.on { border-color: #6f9a5c; color: #bfe8b0; background: rgba(111,154,92,.25); }
   #lbHud .lbBtn.go { border-color: #c62a1e; background: rgba(198,42,30,.55); }
   #lbHud .lbRoomBtn { border-color: rgba(232,176,74,.7); color: #e8b04a; }
+  #lbHud .lbTopR { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; }   /* [content] */
+  #lbHud .lbInvBtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; padding: 6px 12px; min-height: 36px; color: #cfe8c0; border-color: rgba(111,154,92,.7); }
+  #lbHud .lbInvBtn svg { width: 15px; height: 15px; }
   #lbHud .lbMid { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; pointer-events: none; max-width: 46vw; }
   #lbHud .lbMsg { width: 100%; text-align: center; font: 12px 'Oswald', sans-serif; letter-spacing: .1em; color: #c9c2b2; text-shadow: 0 1px 3px #000; }
   #lbHud .lbEm { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; }

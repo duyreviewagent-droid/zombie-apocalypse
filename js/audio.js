@@ -95,13 +95,15 @@ export function listener(x, y, z, yaw) {
   if (l.positionX) { l.positionX.setTargetAtTime(x, t, 0.02); l.positionY.setTargetAtTime(y, t, 0.02); l.positionZ.setTargetAtTime(z, t, 0.02); l.forwardX.setTargetAtTime(fx, t, 0.02); l.forwardY.setTargetAtTime(0, t, 0.02); l.forwardZ.setTargetAtTime(fz, t, 0.02); l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; }
   else { l.setPosition(x, y, z); l.setOrientation(fx, 0, fz, 0, 1, 0); }
 }
+export const AIR = { fog: 0 };   // [content] a fog morning: the air swallows sound sooner (events.js sets fog 0..1)
 function at(pos, dest = sfxBus, ref = 3, roll = 1) {
   if (!pos) return dest;
   const p = ctx.createPanner(); p.panningModel = LOWP ? 'equalpower' : 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 600;
   if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y ?? 1; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y ?? 1, pos.z);
   // [realism] air soaks up the highs over distance: past ~30 m a sound loses its edge (400 m: a dull thud)
   const d = Math.hypot(pos.x - L.x, pos.z - L.z);
-  if (d > 30) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = Math.max(900, 19000 / (1 + (d - 30) / 40)); p.connect(f).connect(dest); }
+  const d0 = 30 - AIR.fog * 24;   /* [content] fog */
+  if (d > d0) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = Math.max(900 - AIR.fog * 400, 19000 / (1 + (d - d0) / (40 - AIR.fog * 28))); p.connect(f).connect(dest); }
   else p.connect(dest);
   return p;
 }

@@ -39,6 +39,7 @@ import { buildCar, makeDrivable } from './vehicles.js';
 import * as HELI from './heli.js';
 import STATS from './stats.js';
 import ACH from './achieve.js';   // [ach] achievements (achieve.js)
+import PROG from './progress.js';   // [content] levels, perks, looks, daily challenges, PROFILE (progress.js)
 import { MAPS, validMap, loadStory, normalizeStory } from './maps/index.js';
 import { DEV, PROFILE as MOB, capTextures, makeGovernor, guardContext } from './mobile.js';   // phones / tablets: MOB is null on desktop
 import { initTouch, touchStep, touchWords, ic as touchIcon } from './touch.js';
@@ -595,7 +596,7 @@ function onStep(s, e) {
   // a crowd: at most 6 other people's footsteps every 0.1 s — the near ones always, the far ones only while there's room
   if (!mine) { const now = performance.now(); if (now - STEPB.t > 100) { STEPB.t = now; STEPB.n = 0; } if (STEPB.n >= 6 && s.pos.distanceTo(P.s.pos) > 7) return; STEPB.n++; }
   SND.step({ ...e, pan: mine ? e.side * 0.12 : 0, pos: mine ? null : V().set(s.pos.x, 0.1, s.pos.z), surface, mine, zombie: !!s.isZombie, heavy: mine ? 1 : (s.isZombie && s.big ? 1.0 : 0.75) });
-  if (mine) noise(s.pos, e.crouch > 0.5 ? 1.5 : e.run > 0.5 ? 13 : 5);
+  if (mine) noise(s.pos, (e.crouch > 0.5 ? 1.5 : e.run > 0.5 ? 13 : 5) * PROG.m('quiet'));   /* [content] Light Feet perk */
 }
 function noise(p, loud) { C.noises.push({ x: p.x, z: p.z, t: G.t, loud: loud * (1 - (world.rain || 0) * 0.35) }); MP.noise(p, loud); }   // rain covers you a little (MP: a client's loud ones go to the host's dead)
 
@@ -767,7 +768,7 @@ addEventListener('keydown', e => {
   if (G.state !== 'play' || !P.alive) return;
   if (G.grabbedBy && (e.code === 'Space' || e.code === 'KeyE')) { struggle(); e.preventDefault(); return; }
   if (e.code === 'Space') { G.jumpReq = true; tut('jump'); }
-  if (e.code === 'KeyC') { G.crouch = !G.crouch; if (G.crouch) tut('crouch'); }
+  if (e.code === 'KeyC' && !DRIVE.active()) { G.crouch = !G.crouch; if (G.crouch) tut('crouch'); }   // [content] (in a vehicle C is the helicopter's DOWN: no crouch toggling underneath)
   if (e.code === 'KeyR') P.arms.cur && P.arms.startReload();
   if (e.code === 'KeyE') G.useReq = true;
   if (e.code === 'KeyF') { if (!(G.inv && G.inv.flashlight > 0)) { toast('No flashlight — search attics, nightstands, garages, cars', 'bad'); return; } G.flashlight = !G.flashlight; SND.flashlight(G.flashlight); if (G.flashlight && G.battery <= 0) toast('Flashlight is dead — find batteries', 'bad'); }
@@ -1212,7 +1213,7 @@ function meleeLand(aimYaw) {
     if (!down && (W.heavy || sw.name === 'Sword_Attack') && u.sph && u.sph[0] && sh.distanceTo(u.sph[0].c) - u.sph[0].r < reach) part = 'head';   // overhead blows come down on the head
     if (part === 'arms' || !part) part = 'body';
     const k = (i === 0 ? 1 : 0.6) * power * rnd(0.85, 1.15) * (down ? 1.8 : 1);
-    const dmg = W.dmg * (part === 'head' ? W.head : 1) * k * ACT.mul('strength');   // [act] (a workout's strength boost)
+    const dmg = W.dmg * (part === 'head' ? W.head : 1) * k * ACT.mul('strength') * PROG.m('melee');   /* [content] Brawler */   // [act] (a workout's strength boost)
     const dir = V(u.s.pos.x - S.pos.x, 0, u.s.pos.z - S.pos.z).normalize();
     refreshHitShapes(u);
     const pt = u.sph ? sphereSurface(part === 'head' ? u.sph[0] : (spx && spx.part === part ? spx : spx && spx.part !== 'head' ? spx : u.sph[2]), sh, V()) : u.s.pos;
@@ -2896,7 +2897,7 @@ function populate(dt, initial = false) {
   G.popT = (G.popT || 0) - dt; if (G.popT > 0 && !initial) return; G.popT = 1.2;
   const night = world.night > 0.5;
   const ramp = G.phase === 'outbreak' ? clamp(0.3 + (G.t - G.obT) / (HOUR * 2.2 * (MAPZ >= 3 ? 1.7 : 1)), 0.3, 1) : 0;   // [extra] big maps fill up slower
-  const want = Math.max(1, Math.min(Z.pool.length - 4, WANTCAP, MOB ? MOB.zCap : 1e9, Math.round(((night ? 26 : 12) + (G.day - 1) * 3 + (initial ? 4 : 0)) * DIFF.count * MAPZ * ramp * (1 + 0.4 * (MP.playerCount() - 1)))));   // MP: more players, more of them   // the night is when they come out   // [mob] phones / tablets: never more than MOB.zCap awake at once
+  const want = Math.max(1, Math.min(Z.pool.length - 4, WANTCAP, MOB ? MOB.zCap : 1e9, Math.round(((night ? 26 : 12) + (G.day - 1) * 3 + (initial ? 4 : 0)) * DIFF.count * (C.zCount || 1) /* [content] blood moon / fog (events.js) */ * MAPZ * ramp * (1 + 0.4 * (MP.playerCount() - 1)))));   // MP: more players, more of them   // the night is when they come out   // [mob] phones / tablets: never more than MOB.zCap awake at once
   // put far-away ones back to sleep (not the ones after you, not Dale)
   for (const u of [...Z.list]) {
     const d = MP.on() ? MP.nearDist(u.s.pos, P) : u.s.pos.distanceTo(P.s.pos);   // MP: near anybody
@@ -3139,9 +3140,9 @@ async function newGame(restore = null) {
   HANDS.flush(); PACK.swing = PACK.zip = 0; G.packAnim = null; clearLitter(); tutStop('quiet'); tipHide(true);
   setBody(who.body); G.pname = who.name.split(' ')[0];
   { const L0 = LOOKS.lookFor('who:' + who.name, who.body), uni = G.role === 'inmate' || G.role === 'guard';   // [looks] you look like your card
-    LOOKS.applyLook(P.s, uni ? { ...L0, hat: G.role === 'guard' ? 'cap' : 'none', hatCol: 1 } : L0); HEADS = null; G.fpHidden = null;   // [fix100i] re-scan head meshes after the look   // the prison: an inmate goes bare-headed, a guard wears the navy cap
+    LOOKS.applyLook(P.s, uni ? { ...L0, hat: G.role === 'guard' ? 'cap' : 'none', hatCol: 1 } : PROG.dress(L0)); /* [content] your hat */ HEADS = null; G.fpHidden = null;   // [fix100i] re-scan head meshes after the look   // the prison: an inmate goes bare-headed, a guard wears the navy cap
     if (G.role === 'inmate') LOOKS.outfit(P.s, 0xe26e1e, 0xe26e1e);   // the orange jumpsuit (as people.js uniformOn() dyes it)
-    else if (G.role === 'guard') LOOKS.outfit(P.s, 0x22305a, 0x1b2440); }   // navy uniform shirt and trousers
+    else if (G.role === 'guard') LOOKS.outfit(P.s, 0x22305a, 0x1b2440); else PROG.wear(P.s); /* [content] your jacket + pack colour */ }   // navy uniform shirt and trousers
   G.home = who.house;
   const H = G.home;
   // you wake up at home (Maple Hollow) — or wherever the map's story starts you
@@ -3669,6 +3670,7 @@ function updateCamera(dt) {
   SND.setIndoor(G.insideK); SND.setNight(world.night); SND.setRain(G.state === 'title' ? 0 : world.rain || 0);
   rain.update(dt, G.t, camPos, G.state === 'title' ? 0 : world.rain || 0, inside, world.night > 0.5);
   if (G.state !== 'title' && (G.state !== 'play' || !P.alive)) world.setTime(G.hour);   // (survive() re-bases the light only while you're alive and playing)
+  if (rain.after) rain.after();   // [content] (a late setTime: put the fog / the blood moon back)
   if (G.boltFlash > 0) { world.hemi.intensity += G.boltFlash * 6; scene.environmentIntensity += G.boltFlash * 2; }
   // daylight bouncing round a room through the windows
   if (G.state !== 'title') { world.hemi.intensity += G.insideK * 0.6 * world.daylight; scene.environmentIntensity += G.insideK * 0.3 * world.daylight; }
@@ -3938,6 +3940,7 @@ function step(dt) {
   }
   STATS.tick(dt, P, G);
   ACH.tick(dt);   // [ach]
+  PROG.tick(dt);   // [content] XP, perks, daily challenges (progress.js)
   if (G.state !== 'result') {
     if ((G.state === 'play' || G.state === 'bag' || (MP.on() && G.state !== 'title')) && G.phase === 'outbreak' && !MP.isClient()) { populate(dt); outbreakStep(dt); }   // MP: only the host's game makes the dead (and keeps doing it while friends play on)
     else if (MP.isClient() && G.phase === 'outbreak' && G.state !== 'title') mpReveal(dt);   // MP: a client's town comes apart like the host's (the wrecks, the blood, the boards)
@@ -4201,6 +4204,7 @@ window.ZA.MP = MP;   // (tests)
 BOSS.init({ G, getP: () => P, fx, world: () => world, camera, bigText, think, later, PEOPLE, STATS, MP, DRIVE, Q, mobile: !!MOB });   // [boss] (also adds ZA.spawnBoss, ?boss=mini|boss|giant)
 // [ach] achievements: saved in save.ach (never with ?nosave=1), a toast when earned, a screen from the title and pause menus (ZA.ACH)
 ACH.init({ STATS, save, writeSave, persist: PERSIST, G, getP: () => P, SND, showScreen, mapId: () => MAP_ID, mapName: id => (MAPS[id] && MAPS[id].name) || id, click: () => SND.phoneTap && SND.phoneTap() });
+PROG.init({ STATS, G, getP: () => P, SND, showScreen, toast, addItem, persist: PERSIST, click: () => SND.phoneTap && SND.phoneTap() });   // [content] progress.js: levels, perks, looks, dailies (its own localStorage key; never with ?nosave=1)
 load().then(async () => {
   toTitle();
   document.body.classList.add('ready');

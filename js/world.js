@@ -12,6 +12,7 @@ import { C } from './state.js';
 import { buildCar, CAR_SIZE } from './vehicles.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { breakKit } from './breakgeo.js';
+import { buildPlaces } from './maps/maple.places.js';   // [content] the police station, the hospital, the high school
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -3923,6 +3924,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     watchtower(-18.5, -27.3, -Math.PI / 2, 1);
     watchtower(102.5, -19.5, 0, -1, true);
     watchtower(29.5, 21.5, Math.PI, 1);
+    try { buildPlaces(K); } catch (e) { console.error('[places]', e); }   // [content] js/maps/maple.places.js
     finish();
   }
   // ================================================================ what the outbreak did to the town

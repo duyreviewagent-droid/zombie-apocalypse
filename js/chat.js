@@ -29,7 +29,7 @@ export function colorFor(id) { if (C && C.colorOf) { const c = C.colorOf(id); if
 const CSS = `
 #zcChat { position: fixed; left: 22px; bottom: var(--zc-bottom, 178px); z-index: 30; width: min(360px, calc(100vw - 44px)); font: 500 13px/1.35 Oswald, 'Helvetica Neue', Arial, sans-serif; color: #e9e4d8; pointer-events: none; display: flex; flex-direction: column; gap: 5px; transition: opacity .6s; }
 #zcChat.hidden { display: none; }
-#zcChat .log { max-height: min(210px, max(52px, calc(100vh - var(--zc-bottom, 178px) - 240px))); overflow-y: auto; overflow-x: hidden; padding: 6px 9px; background: rgba(8,8,7,.45); border-left: 2px solid rgba(232,176,74,.55); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; transition: opacity .8s, background .3s; overflow-wrap: anywhere; }
+#zcChat .log { box-sizing: border-box; max-height: min(210px, max(52px, calc(100vh - var(--zc-bottom, 178px) - 240px))); overflow-y: auto; overflow-x: hidden; padding: 6px 9px; background: rgba(8,8,7,.45); border-left: 2px solid rgba(232,176,74,.55); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; transition: opacity .8s, background .3s; overflow-wrap: anywhere; }
 #zcChat .log:empty { display: none; }
 #zcChat .ln { padding: 1px 0; text-shadow: 0 1px 2px rgba(0,0,0,.9); }
 #zcChat .ln .tm { color: #8d877b; font-size: 10px; margin-right: 6px; letter-spacing: .05em; }
@@ -134,7 +134,7 @@ function add(l) {
   else d.appendChild(document.createTextNode(l.text));
   logEl.appendChild(d);
   if (atBottom || !typing) logEl.scrollTop = logEl.scrollHeight;
-  idle = 0; root.classList.remove('idle'); fitT = Math.min(fitT, 0.05);   /* [content] */
+  idle = 0; root.classList.remove('idle'); fitT = 0.3; fit();   /* [content] (fitted now: a new line never runs over the HUD for a moment) */
 }
 export function history() { return lines.slice(); }
 export function clear() { lines = []; if (logEl) logEl.textContent = ''; clearBubbles(); close(); }
@@ -169,20 +169,27 @@ function fit() {
   if (!logEl) return;
   const B = document.body;
   if (root.classList.contains('hidden')) { B.classList.remove('zcCovObj'); return; }
-  const ob = document.getElementById('obj');
-  let lim = null;
-  if (ob && logEl.firstChild) {
-    const r = ob.getBoundingClientRect(), cs = getComputedStyle(ob);
-    if (r.height > 4 && cs.display !== 'none' && cs.visibility !== 'hidden') {
-      const rr = root.getBoundingClientRect(), lr = logEl.getBoundingClientRect(), bot = lr.height ? lr.bottom : rr.top + 2;   // (hidden: where its bottom edge would be)
-      if (r.left < rr.right && rr.left < r.right && r.top < bot) lim = Math.floor(bot - r.bottom - 6);
+  let lim = null, limHud = null, hudTight = false;
+  if (logEl.firstChild) {
+    const rr = root.getBoundingClientRect(), lr = logEl.getBoundingClientRect(), bot = lr.height ? lr.bottom : rr.top + 2;   // (hidden: where its bottom edge would be)
+    // [content] the objectives (they step back for a talkative log) — and the squad chip and a game mode's score card, which
+    // never get covered (the iPhone SE: the log ran over SQUAD and HOLD THE RADIO's score)
+    for (const id of ['obj', 'sqBar', 'mmHud']) {
+      const e = document.getElementById(id); if (!e) continue;
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      if (!(r.height > 4 && r.width > 4 && cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05)) continue;
+      if (!(r.left < rr.right && rr.left < r.right && r.top < bot && r.bottom < bot)) continue;
+      const l = Math.floor(bot - r.bottom - 6);
+      if (id === 'obj') { if (lim == null || l < lim) lim = l; }
+      else { if (l < 30) hudTight = true; else if (limHud == null || l < limHud) limHud = l; }
     }
   }
   const open = root.classList.contains('open'), awake = open || !root.classList.contains('idle');
   const tight = lim != null && lim < 30;
-  const mh = lim == null || tight ? '' : Math.max(open ? 64 : 0, Math.min(210, lim)) + 'px';
+  const cap = []; if (lim != null && !tight) cap.push(lim); if (limHud != null) cap.push(limHud);   // (the objectives stepping back never lets the log run over the HUD)
+  const mh = hudTight && !open ? '' : cap.length ? Math.max(open ? 64 : 0, Math.min(210, ...cap)) + 'px' : '';
   if (logEl.style.maxHeight !== mh) { logEl.style.maxHeight = mh; logEl.scrollTop = logEl.scrollHeight; }
-  root.classList.toggle('tight', tight && !awake);
+  root.classList.toggle('tight', (tight && !awake) || (hudTight && !open));
   B.classList.toggle('zcCovObj', tight && awake);
 }
 // call every frame (dt in seconds): fades the idle box and moves the bubbles with their speakers
