@@ -59,9 +59,17 @@ export function lookDiff(a, b) {
   }
   return d;
 }
-function roll(R, body) {
+// [design] a survivor's wardrobe (you, the character cards, the lobby): a jacket or hoodie in work colours, jeans or
+// cargo trousers, boots — never cream, never a canary suit. And the suit-shaped bodies in town lose the pale suits
+// (a street of matching cream suits read as clones).
+const SURV_TOP = [0, 4, 5, 9, 10, 15, 17, 22, 24, 8], SURV_BOT = [0, 1, 2, 4, 5, 7, 8, 9, 12], SURV_SHOE = [0, 1, 2, 7, 8];
+const PALE_SUIT = new Set([3, 13, 16, 25]);
+function roll(R, body, surv = false) {
   const fem = body === 'michelle';
   const L = { body, fem, tone: pickI(R, TONES.length), hairCol: pickW(R, HAIRC.map((_, i) => i), HAIRC_W), top: pickI(R, TOPS.length), bot: pickI(R, BOTTOMS.length), shoe: fem ? -1 : pickI(R, SHOES.length) };
+  if (surv) { L.surv = true; L.top = SURV_TOP[L.top % SURV_TOP.length]; L.bot = SURV_BOT[L.bot % SURV_BOT.length]; L.shoe = SURV_SHOE[pickI(R, SURV_SHOE.length)]; }
+  if (surv && !fem && (L.top === 9 || L.top === 15)) L.top = [4, 22, 10, 0][L.bot % 4];   /* [verify] a survivor man's jacket never red / burgundy (on the suit body it read as the old red tailcoat: Walter Hughes, Jordan Hale, the lobby) */
+  else if (!fem && body !== 'coach') for (let k = 0; k < 4 && PALE_SUIT.has(L.top); k++) L.top = pickI(R, TOPS.length);
   L.hair = fem ? F_HAIR[pickI(R, F_HAIR.length)] : pickW(R, M_HAIR, M_HAIR_W);
   L.hat = fem ? 'none' : pickW(R, HATS, HATS_W);
   if (L.hat === 'cowboy' && L.hair === 'curly') L.hat = 'none';
@@ -80,8 +88,9 @@ export function lookFor(key, body) {
   const had = BYKEY.get(key); if (had && had.body === body) return had;
   const R = rng(hashStr(key));
   let best = null, bestD = -1;
+  const surv = /^who:/.test(key);
   for (let t = 0; t < 400; t++) {
-    const L = roll(R, body);
+    const L = roll(R, body, surv);
     let md = 99;
     for (const o of ISSUED) {
       const d = lookDiff(L, o);
@@ -184,8 +193,47 @@ function headSpace(mesh, hi) {
   return M;
 }
 function domHead(geo, i, heads) { const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight; let w = 0; for (let j = 0; j < 4; j++) if (heads.has(si.getComponent(i, j))) w += sw.getComponent(i, j); return w; }
+// [design] A survivor, not a ringmaster: one of the three men's outfits is a tailcoat with a bow tie, a lapel flower
+// and puffy cuffs with big round buttons (in first person those cuffs were on screen the whole time). Once per body
+// (the geometry is shared by every clone: the living, the dead, the player, first person): the tails are cut off at
+// the hip (a jacket; the prison jumpsuit and the lab coat lose them too), and the bow tie, the flower, the cuff rings
+// and their buttons are dropped from the index. Pieces are found as connected parts of the mesh, by size and place.
+const TIDY = new WeakSet();
+function tidyOutfit(root) {
+  let top = null, hip = null; root.traverse(o => { if (!top && o.isSkinnedMesh && /Outfit_Top/.test(o.name)) top = o; if (!hip && o.isBone && /Hips$/.test(o.name)) hip = o; });
+  if (!top || !hip || TIDY.has(top.geometry) || !top.geometry.index) return;
+  const g = top.geometry; TIDY.add(g);
+  root.updateMatrixWorld(true); const hipY = hip.getWorldPosition(V()).y;
+  const pa = g.attributes.position, N = pa.count, ix = g.index, P = []; let minY = 1e9;
+  for (let i = 0; i < N; i++) { const v = V().fromBufferAttribute(pa, i).applyMatrix4(top.bindMatrix); P.push(v); minY = Math.min(minY, v.y); }
+  if (minY > hipY - 0.25) return;   // (a jacket already: nothing to do)
+  const par = new Int32Array(N); for (let i = 0; i < N; i++) par[i] = i;
+  const f = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; }, un = (a, b) => { a = f(a); b = f(b); if (a !== b) par[a] = b; };
+  const seen = new Map(); for (let i = 0; i < N; i++) { const k = Math.round(P[i].x * 1e4) + ',' + Math.round(P[i].y * 1e4) + ',' + Math.round(P[i].z * 1e4); if (seen.has(k)) un(i, seen.get(k)); else seen.set(k, i); }
+  for (let t = 0; t < ix.count; t += 3) { un(ix.getX(t), ix.getX(t + 1)); un(ix.getX(t), ix.getX(t + 2)); }
+  const C = new Map(); for (let i = 0; i < N; i++) { const r = f(i); let c = C.get(r); if (!c) C.set(r, c = { n: 0, mn: V(1e9, 1e9, 1e9), mx: V(-1e9, -1e9, -1e9) }); c.n++; c.mn.min(P[i]); c.mx.max(P[i]); }
+  let big = null; for (const c of C.values()) if (!big || c.n > big.n) big = c;
+  const drop = new Set();
+  for (const [r, c] of C) {
+    if (c === big) continue;
+    const cx = (c.mn.x + c.mx.x) / 2, cy = (c.mn.y + c.mx.y) / 2, w = c.mx.x - c.mn.x, h = c.mx.y - c.mn.y, ax = Math.abs(cx);
+    const bow = ax < 0.07 && cy > hipY + 0.45 && w > 0.012 && w < 0.14 && h < 0.09 && c.n > 40;   // the bow tie and its knot
+    const flower = ax > 0.08 && ax < 0.26 && cy > hipY + 0.33 && cy < hipY + 0.5 && c.mn.z > 0.03 && c.n >= 10 && w < 0.13;   // the lapel flower and its pins
+    const cuff = ax > 0.33 && cy < hipY + 0.2;   // the puffy cuffs and their buttons
+    if (bow || flower || cuff) drop.add(r);
+  }
+  const cut = hipY - 0.14, out = [];
+  for (let t = 0; t < ix.count; t += 3) {
+    const a = ix.getX(t), b = ix.getX(t + 1), c = ix.getX(t + 2);
+    if (drop.has(f(a))) continue;
+    if (P[a].y < cut && P[b].y < cut && P[c].y < cut) continue;   // the tails
+    out.push(a, b, c);
+  }
+  g.setIndex(out);
+}
 function kinfo(root) {
   if (KINFO.has(root)) return KINFO.get(root);
+  try { tidyOutfit(root); } catch (e) { }
   const K = { root, rpm: isRPM(root), mat0: new Map(), name: kindName(root) };
   root.traverse(o => { if (o.isMesh && !o.userData.lkAcc) K.mat0.set(o.name, o.material); });
   // the head: the RPM head mesh, or the head of Michelle's one mesh
@@ -243,10 +291,17 @@ const vnoise = (x, y, z) => {
 };
 function shell(F, keep, off) {
   const ix = F.geo.index, map = new Map(), pos = [], nor = [], uv = [], idx = [];
+  // [design] where the shell ends it comes down onto the skin (no ledge round the hairline): a vertex shared with a
+  // triangle that isn't kept sits flush, the ring inside it halfway
+  const nT = ix ? ix.count : F.P.length, gi = t => ix ? ix.getX(t) : t, inK = new Uint8Array(F.P.length), outK = new Uint8Array(F.P.length), kept = [];
+  for (let t = 0; t < nT; t += 3) { const a = gi(t), b = gi(t + 1), c = gi(t + 2); if (!F.ok[a] || !F.ok[b] || !F.ok[c]) continue; const m = F.P[a].clone().add(F.P[b]).add(F.P[c]).multiplyScalar(1 / 3), k = keep(m); kept.push(k); for (const v of [a, b, c]) (k ? inK : outK)[v] = 1; }
+  const edge = new Uint8Array(F.P.length); for (let i = 0; i < edge.length; i++) if (inK[i] && outK[i]) edge[i] = 2;
+  { let q = 0; for (let t = 0; t < nT; t += 3) { const a = gi(t), b = gi(t + 1), c = gi(t + 2); if (!F.ok[a] || !F.ok[b] || !F.ok[c]) continue; if (kept[q++] && (edge[a] === 2 || edge[b] === 2 || edge[c] === 2)) for (const v of [a, b, c]) if (!edge[v]) edge[v] = 1; } }
+  const ed = [];
   const at = i => {
     if (map.has(i)) return map.get(i);
-    const p = F.P[i], n = F.N[i], o = off(p, n), k = pos.length / 3;
-    pos.push(p.x + n.x * o, p.y + n.y * o, p.z + n.z * o); nor.push(n.x, n.y, n.z);
+    const p = F.P[i], n = F.N[i], o = off(p, n) * (edge[i] === 2 ? 0.12 : edge[i] === 1 ? 0.6 : 1), k = pos.length / 3;
+    pos.push(p.x + n.x * o, p.y + n.y * o, p.z + n.z * o); nor.push(n.x, n.y, n.z); ed.push(edge[i] === 2 ? 0 : edge[i] === 1 ? 0.55 : 1);
     uv.push(Math.atan2(p.x, p.z - F.cz) / Math.PI * 2, (p.y - F.chin) / F.Hh * 3);
     map.set(i, k); return k;
   };
@@ -260,6 +315,7 @@ function shell(F, keep, off) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aEdge', new THREE.Float32BufferAttribute(ed, 1));   // [design] 0 at the shell's edge: shellMat frays it into strands there
   g.setIndex(idx);
   return g;
 }
@@ -318,7 +374,7 @@ function donor(re, nth = 0) {
     g.applyMatrix4(M);
     r = { geo: g, mat: found.material };
   }
-  DONOR.set(k, r); return r;
+  if (r) DONOR.set(k, r); return r;   // [design] (a miss isn't kept: asked before every body had loaded, 'swept' hair stayed bald for the whole game)
 }
 // a hair texture with its colour taken out (brightness kept, mean lifted to mid-grey): the colour goes on as .color
 const GREY = new WeakMap();
@@ -355,7 +411,13 @@ function shellMat(hex) {
   const m = new THREE.MeshStandardMaterial({ map: strands(), roughness: 0.82, metalness: 0 });
   if (!C.mobile) { m.bumpMap = strands(); m.bumpScale = 0.6; }   // [chars] the strands catch the light, not a painted cap
   m.color.copy(tintFor(hex)); m.name = 'LookHair';
-  m.onBeforeCompile = sh => { chFinish(sh, { hair: '1.0' }); }; m.customProgramCacheKey = () => 'lk-shell' + chKey();   // [gfx] strand highlights, a halo at the edge
+  m.onBeforeCompile = sh => {
+    // [design] the edge of a haircut or a beard frays into strands (no saw-tooth line where the shell's triangles end)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEdge; varying float vEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = aEdge;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge;').replace('#include <map_fragment>', `#include <map_fragment>
+      if (vEdge < 0.999) { float fr = clamp((texture2D(map, vMapUv * vec2(2.3, 0.7)).r - 0.36) * 1.65, 0.0, 1.0); if (vEdge < 0.08 + fr * 0.8) discard; }`);
+    chFinish(sh, { hair: '1.0' });
+  }; m.customProgramCacheKey = () => 'lk-shell-e' + chKey();   // [gfx] strand highlights, a halo at the edge
   MATS.set(k, m); return m;
 }
 function donorMat(d, hex, grey = true) {
@@ -485,6 +547,137 @@ function skinUp(m, face) {
   m.customProgramCacheKey = () => 'skin-sss' + (m.normalMap ? 'n' : '') + chKey();   // [gfx]
   m.userData.skinSSS = true;
 }
+// ---------------------------------------------------------------- [design] painted beards and hairlines
+// Beards used to be shells cut out of the face's own triangles: whole triangles in or out, so every beard and
+// moustache had a saw-tooth edge (and two of the three men's faces had a grey beard painted into the skin underneath,
+// so a blond goatee sat on a dark beard and 'clean-shaven' men weren't). Now:
+//  - the butler's and the coach's painted beards are taken off their skin once (the clean-shaven man's face, which
+//    shares their UV layout, shows through, matched to their skin colour);
+//  - those two painted beards become the masks every beard is painted from (full / trimmed; a goatee and a moustache
+//    are carved out of the full one round the mouth), with the hairline of each haircut rasterised beside them;
+//  - the face's own shader paints the beard and the scalp under the hair in the person's hair colour, through a
+//    strand texture: soft edges, no saw-tooth, no extra mesh (one draw call fewer per bearded man).
+// The dead get it too: zombies.js dyes the skin through lkDye first.
+const FKIT = { ready: false, W: {}, clean: new Map(), masks: new Map() };
+function imgData(im, sz) { const cv = document.createElement('canvas'); cv.width = cv.height = sz; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, sz, sz); return g.getImageData(0, 0, sz, sz).data; }
+function boxBlur(a, sz, R) {   // two passes of a box blur on a float map (in place)
+  const t = new Float32Array(a.length);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < sz; y++) { let s = 0, c = 0; const row = y * sz; for (let x = -R; x < sz; x++) { if (x + R < sz) { s += a[row + x + R]; c++; } if (x - R - 1 >= 0) { s -= a[row + x - R - 1]; c--; } if (x >= 0) t[row + x] = s / c; } }
+    for (let x = 0; x < sz; x++) { let s = 0, c = 0; for (let y = -R; y < sz; y++) { if (y + R < sz) { s += t[(y + R) * sz + x]; c++; } if (y - R - 1 >= 0) { s -= t[(y - R - 1) * sz + x]; c--; } if (y >= 0) a[y * sz + x] = s / c; } }
+  }
+  return a;
+}
+// how much of each texel is painted beard: greyer and darker than the face's skin, on the lower face / sideburns
+function beardW(d, sz, mean, paint = false) {
+  const W = new Float32Array(sz * sz), mS = (mean[0] - mean[2]) / Math.max(mean[0], 1), mL = 0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2];
+  for (let i = 0; i < sz * sz; i++) {
+    const x = (i % sz) / sz, y = Math.floor(i / sz) / sz, ax = Math.abs(x - 0.5);
+    if (y > 0.72 || ax > 0.33 || (y < 0.355 && (ax < 0.19 || y < 0.18))) continue;
+    if (paint && ((ax < 0.08 && y > 0.462 && y < 0.505) || (ax < 0.065 && y < 0.445))) continue;   // (as a mask to paint with: not the lips' line, not the nostrils)
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], s = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b, 1), l = 0.299 * r + 0.587 * g + 0.114 * b;
+    const dk = (mL - l) / mL;   // a grey beard shows by its colour, a brown one by how dark it is
+    W[i] = Math.max((1 - smooth(mS * 0.42, mS * 0.78, s)) * smooth(0.04, 0.16, dk), smooth(0.16, 0.36, dk) * (1 - smooth(0.55, 0.7, s)));
+    if (!paint && ax < 0.12 && y > 0.42 && y < 0.54) W[i] = Math.max(W[i], smooth(0.05, 0.18, dk) * (1 - smooth(0.6, 0.75, s)));   // (a faint moustache too, when cleaning)
+  }
+  return W;
+}
+const K0 = (root, h) => { const K = KINFO.get(root); return (K && K.mat0.get(h.name)) || h.material; };   // the head's own material (before any look)
+function faceKitInit() {
+  if (FKIT.ready) return FKIT;
+  const heads = [];
+  for (const root of KIND_ROOTS) { if (!isRPM(root)) continue; let h = null; root.traverse(o => { if (!h && o.isMesh && /Wolf3D_Head(?!wear)/.test(o.name)) h = o; }); if (h && h.material && h.material.map && h.material.map.image && h.material.map.image.width) heads.push({ root, name: kindName(root), mat: K0(root, h) }); }
+  if (heads.length < 3) return FKIT;   // (not every body loaded yet: the old shells meanwhile)
+  FKIT.ready = true;
+  const S = 256, C2 = 512;
+  for (const H of heads) { H.mean = meanSkin(H.mat.map); H.w = beardW(imgData(H.mat.map.image, S), S, H.mean, true); H.sum = H.w.reduce((a, b) => a + b, 0); }
+  const ref = heads.reduce((a, b) => (b.sum < a.sum ? b : a));
+  const by = n => heads.find(h => h.name === n && h !== ref) || heads.filter(h => h !== ref).sort((a, b) => b.sum - a.sum)[0] || ref;
+  FKIT.W.full = boxBlur(by('coach').w.slice(), S, 1); FKIT.W.trim = boxBlur(by('butler').w.slice(), S, 1);
+  // the painted beards taken off (the clean-shaven face underneath, in this face's own skin colour)
+  const refD = imgData(ref.mat.map.image, C2);
+  for (const H of heads) {
+    if (H === ref || H.sum < 40) continue;
+    const im = H.mat.map.image, d = imgData(im, C2), W = boxBlur(boxBlur(beardW(d, C2, H.mean).map(v => Math.min(1, v * 3)), C2, 3).map(v => Math.min(1, v * 4)), C2, 2), k = [0, 1, 2].map(c => H.mean[c] / Math.max(1, ref.mean[c]));
+    for (let i = 0; i < C2 * C2; i++) { const w = Math.min(1, W[i] * 1.6); if (w < 0.01) continue; for (let c = 0; c < 3; c++) d[i * 4 + c] += (Math.min(255, refD[i * 4 + c] * k[c]) - d[i * 4 + c]) * w; }
+    const cv = document.createElement('canvas'); cv.width = cv.height = C2; const g = cv.getContext('2d'), D = g.createImageData(C2, C2); D.data.set(d); g.putImageData(D, 0, 0);
+    const src = H.mat.map, t = new THREE.CanvasTexture(cv); t.colorSpace = src.colorSpace; t.flipY = src.flipY; t.wrapS = src.wrapS; t.wrapT = src.wrapT; t.anisotropy = src.anisotropy;
+    FKIT.clean.set(H.mat, t);
+  }
+  return FKIT;
+}
+// this body's mask (R: full beard, G: trimmed beard, B: a haircut's hairline, A: a balding one) and its mouth's place
+function faceKit(K) {
+  if (FKIT.masks.has(K.root)) return FKIT.masks.get(K.root);
+  if (!faceKitInit().ready) return null;
+  const F = K.F, S = 256, uv = F.geo.attributes.uv, ix = F.geo.index, n = ix ? ix.count : F.P.length;
+  let r = null;
+  if (uv && FKIT.W.full) {
+    const B = new Float32Array(S * S), A = new Float32Array(S * S);
+    const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d', { willReadFrequently: true });
+    const paint = test => {
+      g.clearRect(0, 0, S, S); g.fillStyle = '#fff';
+      for (let t = 0; t < n; t += 3) {
+        const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, c = ix ? ix.getX(t + 2) : t + 2;
+        if (!F.ok[a] || !F.ok[b] || !F.ok[c]) continue;
+        const k = (test(F.P[a]) ? 1 : 0) + (test(F.P[b]) ? 1 : 0) + (test(F.P[c]) ? 1 : 0); if (!k) continue;
+        g.globalAlpha = k / 3; g.beginPath(); g.moveTo(uv.getX(a) * S, uv.getY(a) * S); g.lineTo(uv.getX(b) * S, uv.getY(b) * S); g.lineTo(uv.getX(c) * S, uv.getY(c) * S); g.closePath(); g.fill();
+      }
+      g.globalAlpha = 1; const d = g.getImageData(0, 0, S, S).data, o = new Float32Array(S * S); for (let i = 0; i < S * S; i++) o[i] = d[i * 4 + 3] / 255; return boxBlur(o, S, 2);
+    };
+    B.set(paint(p => hairline(F, p))); A.set(paint(p => hairline(F, p) && bear(F, p) > 0.4 && p.y < F.chin + 0.88 * F.Hh));
+    const data = new Uint8Array(S * S * 4), flip = F.geo.userData && false;
+    for (let i = 0; i < S * S; i++) { data[i * 4] = Math.min(255, FKIT.W.full[i] * 300); data[i * 4 + 1] = Math.min(255, FKIT.W.trim[i] * 300); data[i * 4 + 2] = B[i] * 255; data[i * 4 + 3] = A[i] * 255; }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat); tex.colorSpace = THREE.NoColorSpace; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.needsUpdate = true;
+    // the mouth, the nose and the chin, down the middle of the face, in UV
+    const near = (y) => { let best = -1, bd = 1e9; for (let i = 0; i < F.P.length; i++) { if (!F.ok[i]) continue; const p = F.P[i]; if (p.z < F.cz) continue; const dd = Math.abs(p.x) * 3 + Math.abs(p.y - y) - p.z * 0.2; if (dd < bd) { bd = dd; best = i; } } return best; };
+    const im = near(F.mouthY), inz = near(F.noseY - 0.04 * F.d), ic = near(F.chin);
+    const LM = new THREE.Vector4(im >= 0 ? uv.getX(im) : 0.5, im >= 0 ? uv.getY(im) : 0.47, inz >= 0 ? uv.getY(inz) : 0.42, ic >= 0 ? uv.getY(ic) : 0.6);
+    if (Math.abs(LM.w - LM.z) < 0.03) LM.set(0.5, 0.47, 0.42, 0.6);
+    r = { tex, LM, flip };
+  }
+  FKIT.masks.set(K.root, r); return r;
+}
+const FACE_GLSL = `uniform sampler2D lkFM, lkST; uniform vec4 lkBW, lkLM; uniform vec3 lkBC, lkHC; uniform vec2 lkSC;
+  vec3 lkDye(vec3 c, vec2 uv){
+    vec4 M = texture2D(lkFM, uv);
+    float n = clamp((texture2D(lkST, uv * vec2(7.0, 2.2)).r - 0.36) * 1.65, 0.0, 1.0), n2 = clamp((texture2D(lkST, uv * vec2(17.0, 5.0) + 0.37).r - 0.36) * 1.65, 0.0, 1.0);
+    float du = abs(uv.x - lkLM.x), t = (uv.y - lkLM.z) / (lkLM.w - lkLM.z), tm = (lkLM.y - lkLM.z) / (lkLM.w - lkLM.z);
+    float must = (1.0 - smoothstep(0.055 + 0.25 * max(t - 0.3, 0.0), 0.08 + 0.25 * max(t - 0.3, 0.0), du)) * smoothstep(0.12, 0.3, t) * (1.0 - smoothstep(tm - 0.09, tm - 0.03, t));   // between the nose and the lip
+    float goat = (1.0 - smoothstep(0.045, 0.075, du)) * smoothstep(tm + 0.04, tm + 0.16, t) * (1.0 - smoothstep(1.0, 1.12, t));   // under the lip, down the chin
+    float b = M.r * lkBW.x + M.g * lkBW.y + lkBW.z * max(goat, must) + lkBW.w * must;
+    float cov = clamp(b * 1.15, 0.0, 1.0) * mix(0.55, 1.0, n) * mix(0.8, 1.0, n2);
+    c = mix(c, lkBC * mix(0.62, 1.12, n2 * 0.6 + n * 0.4), cov);
+    float sc = clamp(dot(M.ba, lkSC), 0.0, 1.0) * mix(0.5, 1.0, n);
+    return mix(c, lkHC * mix(0.7, 1.08, n), sc); }`;
+GLSL[3] = FACE_GLSL;   // (zombies.js: the dead paint the same beard)
+const BW = { none: [0, 0, 0, 0], stubble: [0.4, 0, 0, 0.36], full: [1, 0, 0, 0.95], beard: [0, 1, 0, 0], goatee: [0, 0, 1, 0], moustache: [0, 0, 0, 1] };
+function faceMat(m0, K, L, hairHex) {
+  const kit = faceKit(K); if (!kit) return null;
+  const m = m0.clone(); const cl = FKIT.clean.get(m0); if (cl) m.map = cl;
+  const hc = rgbOf(hairHex), bc = rgbOf(darker(hairHex, 0.86)), sc = SCALP[L.hair] || [0, 0];
+  const U = { lkFM: { value: kit.tex }, lkST: { value: strands() }, lkBW: { value: new THREE.Vector4(...BW[L.facial] || BW.none) }, lkLM: { value: kit.LM },
+    lkBC: { value: new THREE.Vector3(lin(bc[0]), lin(bc[1]), lin(bc[2])) }, lkHC: { value: new THREE.Vector3(lin(hc[0]), lin(hc[1]), lin(hc[2])) }, lkSC: { value: new THREE.Vector2(sc[0], sc[1]) } };
+  m.userData.lkFace = U;
+  LKU.set(m, { U, mode: 3 });
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FACE_GLSL)
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+        vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+        sampledDiffuseColor.rgb = lkDye( sampledDiffuseColor.rgb, vMapUv );
+        diffuseColor *= sampledDiffuseColor;
+      #endif`).replace('#include <opaque_fragment>', SKIN_GLSL);
+    chFinish(sh, { skin: '1.0' });
+  };
+  m.customProgramCacheKey = () => 'skin-face' + (m.normalMap ? 'n' : '') + chKey();
+  m.userData.skinSSS = true;
+  return m;
+}
+// the paint goes on as colour / the material's own colour (which the texel gets multiplied by afterwards)
+function faceColour(m) { const U = m.userData.lkFace; if (!U || !U.lkBC.base) { if (U) { U.lkBC.base = U.lkBC.value.clone(); U.lkHC.base = U.lkHC.value.clone(); } } if (!U) return; const c = m.color; U.lkBC.value.set(U.lkBC.base.x / Math.max(c.r, 0.05), U.lkBC.base.y / Math.max(c.g, 0.05), U.lkBC.base.z / Math.max(c.b, 0.05)); U.lkHC.value.set(U.lkHC.base.x / Math.max(c.r, 0.05), U.lkHC.base.y / Math.max(c.g, 0.05), U.lkHC.base.z / Math.max(c.b, 0.05)); }
+// how much scalp each haircut paints (the hairline mask, the balding one): under a shell it hides the shell's edge
+const SCALP = { bald: [0, 0], balding: [0, 0.92], buzz: [0.9, 0], crop: [0.95, 0], curly: [0.95, 0], swept: [0.75, 0], side: [0.75, 0] };
 function wetMat(src, rough) {
   const k = 'wet:' + src.uuid; if (MATS.has(k)) return MATS.get(k);
   const m = src.clone(); m.roughness = rough; m.metalness = 0; if ('envMapIntensity' in m) m.envMapIntensity = 1.2;
@@ -591,22 +784,24 @@ export function applyLook(s, L, { zombie = false } = {}) {
       o.material = m0; o.visible = true; o.userData.lkOff = false;
       if (/Hair|Beard|Headwear/.test(n)) { o.visible = false; o.userData.lkOff = true; return; }   // [fix100i] lkOff: first-person toggle leaves it hidden   // [fix100] first: their own hat/hair/beard (/Wolf3D_Head/ matched Wolf3D_Headwear) — the look brings its own
       if (/Wolf3D_Head(?!wear)|Wolf3D_Body/.test(n) && m0.map) {   // skin: the painted skin scaled to this person's tone
-        const mean = meanSkin(m0.map), m = m0.clone(), lum = c => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]), Lr = lum(tone) / lum(mean), f = [0, 1, 2].map(c => Lr * Math.pow(lin(tone[c]) / lin(mean[c]) / Lr, 0.5)), mx = Math.max(...f), cap = mx > 1.1 ? 1.1 / mx : 1;
+        const isFace = /Wolf3D_Head/.test(n), mean = meanSkin(m0.map), m = (isFace && faceMat(m0, K, L, hairHex)) || m0.clone(), lum = c => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]), Lr = lum(tone) / lum(mean), f = [0, 1, 2].map(c => Lr * Math.pow(lin(tone[c]) / lin(mean[c]) / Lr, 0.5)), mx = Math.max(...f), cap = mx > 1.1 ? 1.1 / mx : 1;
         m.color.setRGB(f[0] * cap, f[1] * cap, f[2] * cap); o.material = m;   // (never lifted past the painting's own highlights: chalk-white faces)
-        skinUp(m, /Wolf3D_Head/.test(n));   // [chars] pores, a little oil, light scattering warm under the skin
+        if (m.userData.lkFace) { faceColour(m); m.roughness = 0.6; if (!C.mobile && !m.normalMap) { m.normalMap = poreTex(); m.normalScale.set(0.32, 0.32); } }   // [design] the painted beard and scalp (and the same pores, sheen and scatter)
+        else skinUp(m, isFace);   // [chars] pores, a little oil, light scattering warm under the skin
       } else if (/Outfit_(Top|Bottom)|Footwear/.test(n)) {
         const which = /Top/.test(n) ? 'top' : /Bottom/.test(n) ? 'bot' : 'shoe', col = which === 'top' ? TOPS[L.top] : which === 'bot' ? BOTTOMS[L.bot] : SHOES[L.shoe];
-        const U = { lkA: { value: v3(col) }, lkF: { value: 0 } }; o.material = dyeMat(m0, which === 'bot' ? 2 : 1, U); s.lookU.push([which, U]);
+        const sv = L.surv && which !== 'shoe', U = { lkA: { value: sv ? v3(col).multiplyScalar(0.62) : v3(col) }, lkF: { value: sv && which === 'top' ? 1 : 0 } }; o.material = dyeMat(m0, which === 'bot' ? 2 : 1, U); s.lookU.push([which, U]);   // [design] a survivor's clothes: worn, deeper colours (the dye lifts pale cloth), the jacket one colour right through (no white dress shirt and waistcoat)
       } else if (/Eye|Teeth/.test(n) && !/Brow|Lash/.test(n)) { o.material = wetMat(m0, /Eye/.test(n) ? 0.12 : 0.42);   // [chars] wet eyes catch the light
       }
     });
     // hair
     const over = L.hair === 'swept' || L.hair === 'side' || L.hair === 'curly';
     if (L.hair === 'swept' || L.hair === 'side') { const d = donor(/Wolf3D_Hair/, L.hair === 'swept' ? 0 : 1) || donor(/Wolf3D_Hair/, 0); if (d) accMesh(s, d.geo, donorMat(d, hairHex), 'LookHair', 'hair'); }
-    const hg = geoFor(K, 'hair:' + L.hair, () => { const a = hairGeo(F, L.hair); return a && a.index && a.index.count ? a : null; });
+    const painted = !!(FKIT.masks.get(K.root));   // [design] the face paints the beard and the buzz cut itself (faceMat)
+    const hg = !(painted && (L.hair === 'buzz' || L.hair === 'balding')) && geoFor(K, 'hair:' + L.hair, () => { const a = hairGeo(F, L.hair); return a && a.index && a.index.count ? a : null; });
     if (hg) accMesh(s, hg, shellMat(hairHex), 'LookHairShell', 'hair', false);
-    // [fix100] the beard: its own mesh, a shade darker than the hair (as beards are), casting its own shadow
-    const bg = L.facial !== 'none' && geoFor(K, 'beard:' + L.facial, () => { const b = facialGeo(F, L.facial); return b && b.index && b.index.count ? b : null; });
+    // [fix100] the beard: its own mesh, a shade darker than the hair (as beards are), casting its own shadow — only where the face can't paint one
+    const bg = !painted && L.facial !== 'none' && geoFor(K, 'beard:' + L.facial, () => { const b = facialGeo(F, L.facial); return b && b.index && b.index.count ? b : null; });
     if (bg) accMesh(s, bg, shellMat(darker(hairHex, 0.9)), 'LookBeard', 'hair', L.facial !== 'stubble');   // [extra] a beard a shade darker, not near-black
     // a hat
     if (L.hat === 'cowboy') { const d = donor(/Wolf3D_Headwear|^Mesh$/); if (d) accMesh(s, d.geo, donorMat(d, HATC[L.hatCol], false), 'LookHeadwear', 'cloth'); }
@@ -675,9 +870,10 @@ export function outfit(s, top = null, bot = null) {
   const L = s.lookL;
   const suit = top != null && top === bot;   // [fix100] a jumpsuit (the inmate's orange): dyed right through, no built-in suit left showing
   for (const [w, U] of s.lookU) {
-    if (U.lkF) U.lkF.value = suit ? 1 : 0;
-    if (w === 'top') U.lkA.value.copy(v3(top != null ? top : TOPS[L.top]));
-    if (w === 'bot') (U.lkB || U.lkA).value.copy(v3(bot != null ? bot : BOTTOMS[L.bot]));
+    const sk = L.surv && !suit ? 0.62 : 1;   // [design] (a survivor's deeper colours, see applyLook)
+    if (U.lkF) U.lkF.value = suit || (L.surv && w === 'top') ? 1 : 0;
+    if (w === 'top') U.lkA.value.copy(v3(top != null ? top : TOPS[L.top])).multiplyScalar(sk);
+    if (w === 'bot') (U.lkB || U.lkA).value.copy(v3(bot != null ? bot : BOTTOMS[L.bot])).multiplyScalar(sk);
   }
 }
 // Michelle's mask: where her top is (r) and where her head is (g), from hair.js's own measuring

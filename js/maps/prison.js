@@ -45,6 +45,8 @@ export const SPOTS = {
 export function buildMap(K) {
   const { MAT, THREE } = K;
   K.bounds(-158, -150, 158, 158);
+  /* [design] Blackwater's own air: a cold, low grey overcast taken in full (the blue day sky came through), a blue-grey haze */
+  if (K.W && K.W.PRESETS && K.W.PRESETS.prison) Object.assign(K.W.PRESETS.prison, { zen: 0x5c6672, hor: 0xa6acb2, fog: 0x99a1a8, full: true, cloud: 0.86, fogMul: 1.1 });
   K.preset('prison');
   prisonMats(K);
   const G = geos(), R = rng(1931), W = K.W;
@@ -288,6 +290,16 @@ export function buildMap(K) {
           if (rr < 0.45) bx(cx + r * 12.2 - 0.11, y0 + 0.76, z0 + 2.6, cx + r * 12.2 + 0.11, y0 + 0.775, z0 + 2.83, 'white');   /* a letter on the desk */ }
         K.xadd(G.plane, MAT[(k + (up ? 1 : 0)) % 2 ? 'pPhoto1' : 'pPhoto0'], K.mat4(cx + r * 13.835, y0 + 1.9, z0 + 0.51, -r * Math.PI / 2, 0.2, 0.25, 1, 0, ((k * 37) % 11 - 5) * 0.012), false);   // [fix100] a snapshot taped up
         bx(cx + r * 11.2 - 0.25, y0, z0 + 0.25, cx + r * 11.2 + 0.25, y0 + 0.32, z0 + 0.85, 'pCopper');   // footlocker under the bunk
+        { /* [design] a lived-in cell: a polished-steel mirror over the sink, a towel and a spare shirt on hooks, a plastic cup and
+             a toothbrush on the shelf, a drawing taped beside the photo, tally marks scratched by the bunk */
+          const wx = cx + r * 13.83, yw = -r * Math.PI / 2;
+          K.xadd(G.plane, MAT.pSteel, K.mat4(wx, y0 + 1.5, z0 + 2.25, yw, 0.32, 0.42, 1), false);
+          bx(wx - r * 0.02 - 0.02, y0 + 0.95, z0 + 0.9, wx - r * 0.02 + 0.02, y0 + 1.5, z0 + 1.2, (k + (up ? 1 : 0)) % 3 ? 'white' : 'pOrange');
+          K.xadd(G.pipe, MAT[(k % 3) ? 'pOrange' : 'white'], K.mat4(cx + r * 13.7, y0 + 1.58, z0 + 1.7, 0, 0.035, 0.09, 0.035), false);
+          bx(cx + r * 13.7 - 0.01, y0 + 1.58, z0 + 1.78, cx + r * 13.7 + 0.01, y0 + 1.6, z0 + 1.92, 'white');
+          K.xadd(G.plane, MAT.white, K.mat4(wx - r * 0.003, y0 + 1.62, z0 + 0.78, yw, 0.18, 0.24, 1, 0, ((k * 53) % 7 - 3) * 0.03), false);
+          if ((k + (up ? 2 : 0)) % 3 === 0) for (let t = 0; t < 6; t++) bx(cx + r * 11.95 - 0.8 + t * 0.035, y0 + 1.05, z0 + 0.105, cx + r * 11.95 - 0.8 + t * 0.035 + 0.008, y0 + 1.15, z0 + 0.11, 'black');
+        }
         if ((k + (up ? 1 : 0) + (r > 0 ? 0 : 1)) % 2 === 0) loot(k % 3 ? 'dresser' : 'nightstand', cx + r * 10.7, z0 + 0.55, 0.3, 'Footlocker', r * Math.PI / 2, H, up ? { floorY: y0 } : {});
         bx(cx + r * 11.925 - 1.925, y0 + 3.1, z0 + 0.1, cx + r * 11.925 + 1.925, y0 + 3.2, z0 + 2.9, f => f === 'bot' ? 'pCeil' : null);   // cell ceiling [wave3] a painted cast slab (was laid in cinder block)
       }
@@ -492,7 +504,9 @@ export function buildMap(K) {
     // washers along the south wall, dryers along the north, folding tables in the middle, carts
     for (let i = 0; i < 8; i++) washer(K, x - 4.5 + i * 2.6, z - d / 2 + 1.0, 0);
     for (let i = 0; i < 6; i++) washer(K, x + 1.4 + i * 2.2, z + d / 2 - 1.0, Math.PI, true);   // (clear of the north door at x)
-    for (const tz of [z - 3, z + 3]) { bs(x - 2, 0.85, tz - 0.7, x + 10, 0.92, tz + 0.7, 'pSteel', 'metal', { vault: true }); for (const lx of [-1.8, 4, 9.8]) bx(x + lx - 0.04, 0, tz - 0.6, x + lx + 0.04, 0.85, tz + 0.6, 'pBars');
+    for (const tz of [z - 3, z + 3]) { bs(x - 2, 0.85, tz - 0.7, x + 10, 0.92, tz + 0.7, 'pSteel', 'metal', { vault: true }); for (const lx of [-1.8, 4, 9.8]) { for (const sz of [-0.58, 0.58]) K.xadd(G.pipe, MAT.pSteel, K.mat4(x + lx, 0, tz + sz, 0, 0.025, 0.85, 0.025)); bx(x + lx - 0.02, 0.24, tz - 0.58, x + lx + 0.02, 0.28, tz + 0.58, 'pSteel'); }   /* [design] tube legs and a cross rail (was a solid slab of bars texture) */
+      bx(x - 1.85, 0.28, tz - 0.6, x + 9.85, 0.31, tz + 0.6, 'pSteel');   /* [design] the lower shelf, with folded stacks and baskets on it */
+      for (let i = 0; i < 6; i++) { const sx = x - 1.2 + i * 1.9; bx(sx - 0.28, 0.31, tz - 0.25, sx + 0.28, 0.31 + 0.08 + (i % 3) * 0.05, tz + 0.25, i % 2 ? 'pOrange' : 'white'); if (i % 3 === 1) bx(sx + 0.4, 0.31, tz - 0.3, sx + 0.9, 0.6, tz + 0.3, 'pCanvas'); }
       for (let i = 0; i < 5; i++) bx(x - 1 + i * 2.2, 0.92, tz - 0.3, x - 0.2 + i * 2.2, 1.0 + (i % 2) * 0.06, tz + 0.3, i % 3 ? 'pOrange' : 'white'); }
     // [fix100] canvas laundry carts: a steel frame on casters, a sagging canvas basket, the load heaped inside
     for (const [lx, lz] of [[-3.5, 6], [11.5, -6], [12, 4]]) { const X0 = x + lx - 0.5, X1 = x + lx + 0.5, Z0 = z + lz - 0.7, Z1 = z + lz + 0.7;
@@ -504,6 +518,16 @@ export function buildMap(K) {
       bx(X0 + 0.02, 0.22, Z0 + 0.02, X0 + 0.035, 0.92, Z1 - 0.02, 'pCanvas'); bx(X1 - 0.035, 0.22, Z0 + 0.02, X1 - 0.02, 0.92, Z1 - 0.02, 'pCanvas');
       const pile = [[-0.2, -0.35, 'pOrange'], [0.15, -0.1, 'white'], [-0.15, 0.25, 'pOrange'], [0.18, 0.33, 'pWool']];
       for (const [px, pz, m] of pile) K.xadd(G.pillow, MAT[m], K.mat4(x + lx + px, 0.78, z + lz + pz, px * 3, 0.28, 0.16, 0.3)); }
+    { /* [design] the room's working clutter: detergent drums by the washers, a rail of hung jumpsuits, dryer vent ducts up
+         into the ceiling, a yellow mop bucket, a wet-floor sign */
+      for (const [dx, dz2, c] of [[-6.2, -d / 2 + 0.7, 'bluePaint'], [-6.2, -d / 2 + 1.5, 'bluePaint'], [-5.4, -d / 2 + 0.7, 'white']]) { K.xadd(G.pipe, MAT[c], K.mat4(x + dx, 0, z + dz2, 0, 0.3, 0.88, 0.3)); K.xadd(G.pipe, MAT.black, K.mat4(x + dx, 0.88, z + dz2, 0, 0.31, 0.03, 0.31), false); so(x + dx - 0.3, z + dz2 - 0.3, x + dx + 0.3, z + dz2 + 0.3, 0.9, 'metal', 0, { vault: true }); }
+      { const rz = z + 6.6, rx0 = x + 2.6, rx1 = x + 7.0; for (const px of [rx0, rx1]) { K.xadd(G.pipe, MAT.pSteel, K.mat4(px, 0, rz, 0, 0.025, 1.75, 0.025)); bx(px - 0.25, 0, rz - 0.02, px + 0.25, 0.04, rz + 0.02, 'pSteel'); }
+        K.wbeam([rx0, 1.72, rz], [rx1, 1.72, rz], 0.025, 0.025, MAT.pSteel);
+        for (let i = 0; i < 9; i++) { const hx = rx0 + 0.35 + i * 0.45; bx(hx - 0.2, 0.75, rz - 0.04, hx + 0.2, 1.62, rz + 0.04, i % 4 === 3 ? 'white' : 'pOrange'); bx(hx - 0.22, 1.5, rz - 0.06, hx + 0.22, 1.62, rz + 0.06, i % 4 === 3 ? 'white' : 'pOrange'); }
+        so(rx0, rz - 0.15, rx1, rz + 0.15, 1.75, 'cloth', 0, {}); }
+      for (let i = 0; i < 6; i++) { const vx = x + 1.4 + i * 2.2; K.xadd(G.pipe, MAT.alu, K.mat4(vx, 1.45, z + d / 2 - 1.15, 0, 0.09, 4.6 - 1.45, 0.09)); }
+      { const mx = x + 6.5, mz = z - 6.2; K.xadd(G.pipe, MAT.yellowPaint, K.mat4(mx, 0.05, mz, 0, 0.24, 0.3, 0.24)); K.xadd(G.pipe, MAT.darkWood || MAT.plank, K.mat4(mx + 0.12, 0.2, mz, 0, 0.015, 1.3, 0.015, 0, -0.2)); cone(K, mx + 0.8, mz + 0.3, 0.8); }
+    }
     loot('shelf', x + 13.5, z + 8, 1.0, 'Laundry supply shelf', -Math.PI / 2, H); bs(x + 13.3, 0, z + 6.6, x + 14.7, 2.0, z + 9.4, 'shelfMetal', 'metal');
     loot('closet', x + 13.5, z - 8, 1.0, 'Laundry trusty\'s locker', -Math.PI / 2, H); lockers(K, x + 14.4, z - 8, -Math.PI / 2, 4);
     note('dee', x + 8, z + 3.3, 1.0);
@@ -518,6 +542,12 @@ export function buildMap(K) {
     loot('garage', x - 9, z + 9, 1.0, 'Maintenance cabinet', Math.PI, H); bs(x - 10, 0, z + 9.3, x - 8, 2.0, z + 11.6, 'darkMetal', 'metal');
     lt(x - 11, 4.2, z - 2, 0xffd8a0, 4, 12); lt(x + 4, 4.3, z, 0xe8f0ff, 6, 18);
   }
+  /* [design] the berm over the culvert: rough turf grown over the spoil — dry grass, bare scuffs, stones — not bare dirt */
+  if (!MAT.pBerm) { MAT.pBerm = K.std({ map: K.ctex(512, 512, (g, w, h, R) => { g.fillStyle = '#6a6440'; g.fillRect(0, 0, w, h);
+      for (let k = 0; k < 60; k++) { const x = R() * w, y = R() * h, r = 20 + R() * 60, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, R() < 0.4 ? 'rgba(110,86,58,0.7)' : 'rgba(84,96,52,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+      for (let k = 0; k < 9000; k++) { const x = R() * w, y = R() * h, c = R(); g.strokeStyle = c < 0.45 ? 'rgba(150,140,84,0.8)' : c < 0.8 ? 'rgba(96,110,58,0.8)' : 'rgba(60,62,36,0.8)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 4, y - 3 - R() * 6); g.stroke(); }
+      for (let k = 0; k < 140; k++) { g.fillStyle = `rgba(${140 + R() * 40 | 0},${130 + R() * 30 | 0},${110 + R() * 30 | 0},0.9)`; g.beginPath(); g.ellipse(R() * w, R() * h, 2 + R() * 4, 1.5 + R() * 3, R() * 3, 0, 7); g.fill(); }
+    }, [1, 1]), roughness: 1 }); K.TILE.pBerm = 4; }
   // ---- THE STORM SEWER: a box culvert from the pump room, under the wall, out to the river ----
   {
     const z = -80, x0 = -137, x1 = BLD.laundry.x - BLD.laundry.w / 2, len = x1 - x0;
@@ -529,18 +559,31 @@ export function buildMap(K) {
     K.wbeam([x0 + 0.5, 2.35, z - 1.5], [x1 - 0.5, 2.35, z - 1.5], 0.12, 0.12, MAT.pCopper);
     for (let xx = x0 + 6, i = 0; xx < x1; xx += 12, i++) K.box(xx, 2.5, z, 0.08, 2.68, 0.08, 0, i % 3 === 1 ? 'pLight' : 'darkMetal');   // most bulbs are dead
     lt(-96, 2.4, z, 0xffc080, 1.2, 6);   // one weak caged lamp at the grate
+    { /* [design] a lived-in culvert: a tide line of black-green slime along both walls, pipe brackets, white mineral
+         drips from the roof joints, a drift of debris along the walkways (planks, a tyre, cans) */
+      const slime = MAT.pSlime || (MAT.pSlime = K.std({ map: K.ctex(256, 64, (g, w, h, R) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(40,52,30,0)'); gr.addColorStop(0.35, 'rgba(40,52,30,0.75)'); gr.addColorStop(1, 'rgba(22,28,18,0.95)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        for (let k = 0; k < 60; k++) { g.fillStyle = 'rgba(30,40,24,0.6)'; g.fillRect(R() * w, R() * h * 0.4, 2 + R() * 4, 6 + R() * 18); } }, [1, 1]), transparent: true, depthWrite: false, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2 }));
+      for (const sd of [-1, 1]) for (let xx = x0 + 0.4; xx < x1 - 0.4; xx += 6) K.xadd(new THREE.PlaneGeometry(6, 0.7), slime, K.mat4(xx + 3, 0.35, z + sd * 1.64, sd > 0 ? Math.PI : 0), false);
+      for (let xx = x0 + 2; xx < x1 - 1; xx += 3) { bx(xx - 0.04, 1.95, z + 1.6, xx + 0.04, 2.45, z + 1.65, 'rust'); bx(xx - 0.03, 2.25, z - 1.65, xx + 0.03, 2.45, z - 1.6, 'darkMetal'); }
+      const drip = MAT.pDrip || (MAT.pDrip = K.std({ color: 0xe8e4d8, roughness: 0.6, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      const RD = rng(404); for (let k = 0; k < 18; k++) { const xx = x0 + 2 + RD() * (len - 4), sd = RD() < 0.5 ? -1 : 1, hgt = 0.4 + RD() * 1.2; K.xadd(new THREE.PlaneGeometry(0.12 + RD() * 0.2, hgt), drip, K.mat4(xx, 2.7 - hgt / 2, z + sd * 1.64, sd > 0 ? Math.PI : 0), false); }
+      for (let k = 0; k < 9; k++) { const xx = x0 + 4 + RD() * (len - 8), sd = RD() < 0.5 ? -1 : 1, zz = z + sd * (1.0 + RD() * 0.5), t2 = RD();
+        if (t2 < 0.4) bx(xx - 0.6, 0.04, zz - 0.07, xx + 0.6, 0.09, zz + 0.07, 'plank');
+        else if (t2 < 0.55) K.xadd(G.ring, MAT.rubber || MAT.black, K.mat4(xx, 0.06, zz, RD() * 3, 1.4, 1.4, 1.4), false);
+        else K.xadd(G.pipe, RD() < 0.5 ? MAT.redPaint : MAT.alu, K.mat4(xx, 0.07, zz, RD() * 3, 0.035, 0.12, 0.035, Math.PI / 2), false); }
+    }
     // the old grate across the tunnel just inside the wall: rusted, padlocked (a keycard-style gate: needs the key)
     gate(-96, z, Math.PI / 2, 3.0, 2.6, 'sewerKey', 'storm sewer grate');
     // the earth berm piled over the outside run, so it reads as underground
     for (const sd of [-1, 1]) {
       const a = [x0, 2.92, z + sd * 1.95], b = [-100.6, 2.92, z + sd * 1.95], c = [-100.6, 0.0, z + sd * 6], d = [x0, 0.0, z + sd * 6];
       const n = [0, 4.05 / Math.hypot(4.05, 2.92), sd * 2.92 / Math.hypot(4.05, 2.92)];
-      K.quad('dirt', a, b, c, d, n, [[0, 0], [36 / 4, 0], [36 / 4, 1.3], [0, 1.3]], (x0 - 100) / 2, z);
+      K.quad('pBerm', a, b, c, d, n, [[0, 0], [36 / 4, 0], [36 / 4, 1.3], [0, 1.3]], (x0 - 100) / 2, z);
     }
-    bx(x0, 2.9, z - 1.95, -100.6, 2.96, z + 1.95, 'dirt');
+    bx(x0, 2.9, z - 1.95, -100.6, 2.96, z + 1.95, 'pBerm');
     // inside the wall too: earth over the run to the pump room, and the patrol road ramps up and over it
-    for (const sd of [-1, 1]) K.quad('dirt', [-100.6, 2.92, z + sd * 1.95], [-82.3, 2.92, z + sd * 1.95], [-82.3, 0, z + sd * 6], [-100.6, 0, z + sd * 6], [0, 4.05 / Math.hypot(4.05, 2.92), sd * 2.92 / Math.hypot(4.05, 2.92)], [[0, 0], [4.6, 0], [4.6, 1.3], [0, 1.3]], -91, z);
-    bx(-100.6, 2.9, z - 1.95, -82.3, 2.96, z + 1.95, 'dirt');
+    for (const sd of [-1, 1]) K.quad('pBerm', [-100.6, 2.92, z + sd * 1.95], [-82.3, 2.92, z + sd * 1.95], [-82.3, 0, z + sd * 6], [-100.6, 0, z + sd * 6], [0, 4.05 / Math.hypot(4.05, 2.92), sd * 2.92 / Math.hypot(4.05, 2.92)], [[0, 0], [4.6, 0], [4.6, 1.3], [0, 1.3]], -91, z);
+    bx(-100.6, 2.9, z - 1.95, -82.3, 2.96, z + 1.95, 'pBerm');
     // the earth banks are solid (you used to walk straight into the slope): from the tunnel wall out to where the
     // bank is knee-high, inside the wall (beside the patrol-road stairs) and outside it
     // [hit] stepped so the solid follows the slope (no knee-high invisible wall)
@@ -600,6 +643,11 @@ export function buildMap(K) {
       K.xadd(G.pipe, MAT.black, K.mat4(px, 0.99, kz0 + 1.2, 0, 0.54, 0.02, 0.54), false); K.xadd(G.ring, MAT.chrome, K.mat4(px + 0.68, 0.8, kz0 + 1.2, 0, 0.6, 0.6, 0.6, 0, Math.PI / 2), false);
       K.xadd(G.pipe, MAT.chrome, K.mat4(px, 0.35, kz0 + 1.85, 0, 0.03, 0.18, 0.03, Math.PI / 2, 0), false); K.solid(px, kz0 + 1.2, 0.6, 0.6, 0, 1.0, 'metal'); }
     for (const px of [x - 10, x - 3]) { D.prepTable(px, z - 6.5, 0, { w: 2.8, d: 1.0, upstand: false }); }
+    for (const px of [x - 10, x - 3]) {   /* [design] a hanging pot rack over each prep table: a steel frame on chains, pots and ladles on hooks */
+      bx(px - 1.2, 2.55, z - 6.9, px + 1.2, 2.58, z - 6.85, 'pSteel'); bx(px - 1.2, 2.55, z - 6.15, px + 1.2, 2.58, z - 6.1, 'pSteel');
+      for (const ex of [-1.2, 1.2]) { bx(px + ex - 0.02, 2.55, z - 6.9, px + ex + 0.02, 2.58, z - 6.1, 'pSteel'); K.wbeam([px + ex, 2.58, z - 6.5], [px + ex, 4.4, z - 6.5], 0.012, 0.012, MAT.pRail); }
+      for (let k = 0; k < 6; k++) { const hx = px - 1.0 + k * 0.4, hz = k % 2 ? z - 6.12 : z - 6.88, r2 = 0.12 + (k % 3) * 0.04; K.xadd(G.pipe, MAT.pSteel, K.mat4(hx, 2.3 - r2, hz, 0, r2, r2 * 1.3, r2)); K.wbeam([hx, 2.3 + r2 * 0.3 - r2, hz], [hx, 2.56, hz], 0.006, 0.006, MAT.pRail); }
+    }
     loot('kitchen', x - 10, z - 6.5, 0.9, 'Prep table', 0, H, { fixed: [['knife', 1]] });
     loot('kitchen2', x - 3, z - 6.5, 0.9, 'Prep table drawers', 0, H);
     loot('kitchen', x - 12, kz0 + 0.5, 0.95, 'Range cupboards', Math.PI, H);
@@ -753,6 +801,21 @@ export function buildMap(K) {
     // upper floor partitions (empty doorways — upstairs doors stand open)
     K.wall(x - 6, iz0, x - 6, iz1, { y0: UY, h: 7.6 - UY, t: 0.2, mat: 'paint3', inMat: 'paint4', capMat: 'paint3', openings: [{ at: 5, w: 1.1 }] });
     K.wall(x + 6, iz0, x + 6, iz1, { y0: UY, h: 7.6 - UY, t: 0.2, mat: 'paint5', inMat: 'paint3', capMat: 'paint3', openings: [{ at: 7, w: 1.1 }] });
+    { /* [design] institutional trim round the inside of the outer walls (both floors): a black vinyl cove base and a
+         painted chair rail under the window sills — the walls were one flat field of paint floor to ceiling */
+      const runs = (a0, a1, cuts) => { let s2 = [[a0, a1]]; for (const [c0, c1] of cuts) s2 = s2.flatMap(([u, v]) => (c1 <= u || c0 >= v) ? [[u, v]] : [[u, c0], [c1, v]].filter(([p, q]) => q - p > 0.05)); return s2; };
+      for (const y0 of [0, UY]) {
+        const cutN = y0 ? [] : [[x - 0.9, x + 0.9]], cutS = y0 ? [] : [[x - 0.65, x + 0.65]];
+        for (const [zz, sg, cuts] of [[iz1, -1, cutN], [iz0, 1, cutS]]) for (const [u, v] of runs(ix0, ix1, cuts)) {
+          bx(u, y0, zz + sg * 0.012 - 0.006, v, y0 + 0.11, zz + sg * 0.012 + 0.006, 'rubber');
+          bx(u, y0 + 0.9, zz + sg * 0.02 - 0.01, v, y0 + 0.96, zz + sg * 0.02 + 0.01, 'trim');
+        }
+        for (const [xx, sg] of [[ix0, 1], [ix1, -1]]) {
+          bx(xx + sg * 0.012 - 0.006, y0, iz0, xx + sg * 0.012 + 0.006, y0 + 0.11, iz1, 'rubber');
+          bx(xx + sg * 0.02 - 0.01, y0 + 0.9, iz0, xx + sg * 0.02 + 0.01, y0 + 0.96, iz1, 'trim');
+        }
+      }
+    }
     // ---- lobby: the metal detector, the x-ray belt, the front counter, benches, flags, the sign ----
     bs(x - 1.4, 0, z + 3.7, x - 1.1, 2.3, z + 4.3, 'appliance', 'metal'); bs(x + 1.1, 0, z + 3.7, x + 1.4, 2.3, z + 4.3, 'appliance', 'metal'); bx(x - 1.4, 2.3, z + 3.7, x + 1.4, 2.5, z + 4.3, 'appliance');
     bs(x - 4.8, 0, z + 5.0, x - 2.2, 1.0, z + 5.7, 'appliance', 'metal', { vault: true }); bx(x - 4.6, 1.0, z + 5.1, x - 2.4, 1.05, z + 5.6, 'rubber');
@@ -924,6 +987,21 @@ export function buildMap(K) {
         K.solid(ux, uz, 0.95, 0.75, 0, y0 + 1.25, 'metal', y0);
       }
     };
+    /* [design] the outsides were bare grey boxes: a cast-concrete coping round every roof (a hard top edge, solid to hop),
+       grime streaks running down from it, wall-pack lamps on the long sides, a weathered plinth band at the foot */
+    const streak = MAT.pStreak || (MAT.pStreak = K.std({ map: K.ctex(64, 256, (g, w, h) => { for (let k = 0; k < 7; k++) { const x = 4 + k * 8.5 + (k % 3) * 2, gr = g.createLinearGradient(0, 0, 0, h * (0.5 + (k % 4) * 0.12)); gr.addColorStop(0, 'rgba(40,36,30,0.55)'); gr.addColorStop(1, 'rgba(40,36,30,0)'); g.fillStyle = gr; g.fillRect(x, 0, 3 + (k % 2) * 3, h); } }, [1, 1]), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const trim = (B, h) => {
+      const { x, z, w, d } = B, e = 0.15, o = 0.3, ct = 0.42, RS = rng(Math.round(x * 13 + z * 7));
+      for (const [cx, cz, hx, hz] of [[x, z - d / 2, w / 2 + o, o], [x, z + d / 2, w / 2 + o, o], [x - w / 2, z, o, d / 2], [x + w / 2, z, o, d / 2]]) {
+        K.box(cx, h, cz, hx, h + ct, hz, 0, f => f === 'bot' ? 'darkMetal' : 'concrete'); K.solid(cx, cz, hx, hz, 0, h + ct, 'concrete', h, { vault: true }); }
+      for (const [nx, nz, len, yw] of [[0, -1, w, Math.PI], [0, 1, w, 0], [-1, 0, d, -Math.PI / 2], [1, 0, d, Math.PI / 2]]) {
+        const fx = x + nx * (w / 2 + e + 0.012), fz = z + nz * (d / 2 + e + 0.012);
+        for (let t = -len / 2 + 1.2; t < len / 2 - 1; t += 2.2 + RS() * 3) { const hh = 1.2 + RS() * 1.6, px = nx ? fx : x + t, pz = nx ? z + t : fz; K.xadd(new THREE.PlaneGeometry(0.9 + RS() * 0.8, hh), streak, K.mat4(px, h - hh / 2, pz, yw), false); }
+        if (len > 20) for (const t of [-len / 4, len / 4]) { const px = nx ? fx : x + t, pz = nx ? z + t : fz, lx = nx ? nx * 0.09 : 0, lz = nz ? nz * 0.09 : 0;
+          K.box(px + lx, Math.min(h - 1.2, 3.6), pz + lz, nx ? 0.09 : 0.18, Math.min(h - 1.2, 3.6) + 0.26, nx ? 0.18 : 0.09, 0, 'darkMetal'); K.box(px + lx * 1.9, Math.min(h - 1.2, 3.6) + 0.02, pz + lz * 1.9, nx ? 0.012 : 0.14, Math.min(h - 1.2, 3.6) + 0.12, nx ? 0.14 : 0.012, 0, 'pLight'); }
+      }
+    };
+    for (const [B, h] of [[BLD.blockA, 7.6], [BLD.blockB, 7.6], [BLD.laundry, 4.6], [BLD.dining, 4.4], [BLD.infirmary, 3.6], [BLD.shop, 5.4], [BLD.seg, 3.4]]) trim(B, h);
     dress(BLD.blockA, 7.6, 3); dress(BLD.blockB, 7.6, 3); dress(BLD.laundry, 4.6); dress(BLD.dining, 4.4); dress(BLD.infirmary, 3.6);
     dress(BLD.shop, 5.4); dress(BLD.seg, 3.4, 1); dress(BLD.admin, 7.6);
   }
@@ -1130,6 +1208,9 @@ export function buildMap(K) {
     lzName: 'the river outfall',
     lz2: { x: SPOTS.helipad.x, z: SPOTS.helipad.z, yaw: 0, name: 'the warden\'s helipad' },
     spawns, bounds: K.W.bounds, preset: 'prison', ambient: 'prison',
+    /* [design] info.sky: the look this map wants, for weather.js to respect (it re-tints the sky after the preset):
+       a cold low grey overcast by day (no blue), sodium-orange glow under the cloud at night */
+    sky: { day: { zen: 0x5c6672, hor: 0xa6acb2, fog: 0x99a1a8 }, cloud: 0.86, overcast: true, maxBlue: 0.15, night: { hor: 0x4a3a2c, glow: 0x3a2e22 }, mood: 'cold-grey' },
     names: { lz: 'the river outfall', lz2: 'the warden\'s helipad', town: 'Blackwater State Penitentiary', store: 'the commissary' },
     notes, spots: SPOTS, gates: W.gates,
   };

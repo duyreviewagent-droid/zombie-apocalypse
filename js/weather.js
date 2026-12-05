@@ -174,6 +174,7 @@ const MVS = `
     float dist = -mv.z;
     float tw = 0.5 + 0.5 * sin(time * (0.7 + w * 1.6) + w * 60.0);   // a flat flake glints as it turns to the sun
     vA = k * smoothstep(box.x * 0.5, box.x * 0.2, length(o.xz)) * smoothstep(box.y * 0.5, box.y * 0.3, abs(o.y)) * /* [wave3] no pop at the box's top/bottom wrap either */ smoothstep(0.3, 0.9, dist) * (0.25 + 0.75 * tw * tw);
+    vA *= 1.0 - 0.85 * smoothstep(0.02, 0.3, normalize(p - cameraPosition).y);   /* [design] seen up against the bright sky a speck reads as a daytime star: there it all but vanishes (as real dust does) */
     gl_PointSize = clamp((0.010 + 0.008 * fract(w * 9.1)) * pscale / max(dist, 0.1), 1.0, 4.0);
     gl_Position = projectionMatrix * mv;
   }`;
@@ -183,6 +184,25 @@ const MFS = `
     float d = length(gl_PointCoord - 0.5); if (d > 0.5 || vA < 0.004) discard;
     gl_FragColor = vec4(col * vA * smoothstep(0.5, 0.05, d), 1.0);
   }`;
+// [design] eave drips: in rain, water runs off the roofs' edges in beaded threads — a drop forms at the gutter line,
+// falls (accelerating, a short streak) and is gone at the ground. Each instance: eave x, y, z, phase; one draw, desktop
+// and tablets only (phones keep their cost).
+const DVS2 = `
+  attribute vec4 drp; uniform float time; uniform vec3 cam; varying float vA; varying vec2 vUv;
+  void main(){
+    float cyc = 0.75 + fract(drp.w * 7.13) * 0.5, tt = fract(time / cyc + drp.w) * cyc;
+    float hang = 0.18, fall = max(tt - hang, 0.0), y = drp.y - 0.5 * 9.8 * fall * fall;
+    float len = 0.02 + min(0.35, 9.8 * fall * 0.035);
+    vec3 base = vec3(drp.x, max(y, 0.0), drp.z);
+    vec3 f = normalize(vec3(cam.x - base.x, 0.0, cam.z - base.z) + 1e-4), rgt = vec3(f.z, 0.0, -f.x);
+    vec3 p = base + rgt * position.x * 0.006 + vec3(0.0, position.y * len, 0.0);
+    vA = (y > 0.05 ? 1.0 : 0.0) * smoothstep(18.0, 6.0, length(base - cam)) * (tt < hang ? tt / hang * 0.6 : 1.0);
+    vUv = position.xy;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }`;
+const DFS2 = `
+  uniform float alpha; uniform vec3 col; varying float vA; varying vec2 vUv;
+  void main(){ if (vA < 0.01) discard; float a = exp(-vUv.x * vUv.x * 3.0) * smoothstep(0.0, 0.3, vUv.y) * (1.0 - smoothstep(0.7, 1.0, vUv.y)); gl_FragColor = vec4(col, a * alpha * vA); }`;
 // heat haze: the image ripples a little where you look across a long stretch of hot ground. It reads the scene depth
 // so only things far away swim (30 m+), never the wall or the person in front of you, and never the sky.
 const HAZE = {
@@ -272,7 +292,7 @@ const CFS = `
 // twinkling stars + the Milky Way between the clouds, and a moon halo. Premultiplied output: rgb is added over the sky.
 const SKY2_VS = `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY2_FS = `
-  uniform vec3 sunDir, zen, hor, sunCol, moonDir, boltDir, fogCol, airCol; uniform float night, cloud, time, rain, sunny, boltK, airK; varying vec3 vDir;   // [gfx2] airCol / airK: the blue air of a fine day
+  uniform vec3 sunDir, zen, hor, sunCol, moonDir, boltDir, fogCol, airCol; uniform float night, cloud, time, rain, sunny, boltK, airK, blueK; varying vec3 vDir;   // [gfx2] airCol / airK: the blue air of a fine day
   uniform float blood, fogK;   /* [content] the blood moon; a fog morning washing the sky out */
   float h2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -293,7 +313,7 @@ const SKY2_FS = `
     vec4 acc = vec4(0.0);
     // ---- the clear sky: deep blue overhead, the white haze kept to the horizon
     vec3 deep = mix(zen * vec3(0.62, 0.86, 1.22) * (1.0 + sunny * 0.15), vec3(0.15, 0.33, 0.72) * (0.8 + 0.4 * lum(hor)), airK * 0.75);   // [gfx2] a real blue overhead on a fine day
-    over(acc, deep, min(0.9, mix(clear, 1.0, airK * 0.8) * day * (1.0 - rain) * (1.0 - tw * 0.55) * smoothstep(0.0, 0.45, up) * (0.42 + sunny * 0.25 + airK * 0.7)));   // [gfx2] (over an overcast base sky too: blue between sky2's clouds)
+    over(acc, deep, blueK * min(0.9, mix(clear, 1.0, airK * 0.8) * day * (1.0 - rain) * (1.0 - tw * 0.55) * smoothstep(0.0, 0.45, up) * (0.42 + sunny * 0.25 + airK * 0.7)));   // [gfx2] (over an overcast base sky too: blue between sky2's clouds)
     over(acc, airCol, airK * (1.0 - smoothstep(0.0, 0.32, up)) * 0.55);   // [gfx2] the horizon takes the colour of the air the town fades into (no beige band)
     // ---- twilight colours
     vec3 warm = sunCol * vec3(1.15, 0.72, 0.42);
@@ -417,7 +437,7 @@ const ATMO_FS = `
       float s = max(dot(dir, sunDir), 0.0);
       // the fog the materials already mixed in (FogExp2) gets the colour of the sky behind it
       float fogF = 1.0 - exp(-fogD * fogD * dist * dist);
-      vec3 hc = horCol + sunCol * glowK * (pow(s, 2.5) * (0.1 + lowSun * 0.35) + pow(s, 7.0) * 0.2 + pow(s, 40.0) * 0.25);
+      vec3 hc = horCol + sunCol * glowK * (pow(s, 2.5) * (0.06 + lowSun * 0.2) + pow(s, 7.0) * 0.14 + pow(s, 40.0) * 0.22);   /* [design] less milk toward a low sun */
       c.rgb += (hc - fogCol) * fogF * 0.7;
       // ground mist: the density falls off with height above the ground (integrated along the ray)
       float h0 = max(camPos.y - gY, 0.0), h1 = max(wp.y - gY, 0.0), dh = h1 - h0;
@@ -588,6 +608,21 @@ export function makeRain(scene, N = 9000) {
   const sm = new THREE.ShaderMaterial({ uniforms: suni, vertexShader: SVS, fragmentShader: SFS, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide });
   const splashes = new THREE.Mesh(sg, sm); splashes.frustumCulled = false; splashes.renderOrder = 5; splashes.visible = false;
   scene.add(splashes);
+  // [design] eave drips (see DVS2): desktop 90, tablets 50; none on phones
+  const NDR = LOW > 1 ? 0 : LOW ? 50 : 90, drp = new Float32Array(Math.max(1, NDR) * 4), drT = { t: -9 };
+  const [dg2, dAttr] = quadGeo(Math.max(1, NDR), 'drp', drp);
+  const duni2 = { time: uni.time, cam: uni.cam, alpha: { value: 0.5 }, col: { value: new THREE.Color(0xc8d0d8) } };
+  const drips = new THREE.Mesh(dg2, new THREE.ShaderMaterial({ uniforms: duni2, vertexShader: DVS2, fragmentShader: DFS2, transparent: true, depthWrite: false, fog: false }));
+  drips.frustumCulled = false; drips.renderOrder = 5; drips.visible = false; drips.name = 'eaveDrips'; scene.add(drips);
+  function placeDrips(W, cam) {   // spread the drips along the eaves of the roofs near you (re-done every couple of seconds)
+    let n = 0; const roofs = ((W && W.roofs) || []).filter(r => r.yE > 1.5 && Math.hypot(r.x - cam.x, r.z - cam.z) < Math.sqrt(r.r2 || 0) + 16);
+    if (!roofs.length) return 0;
+    for (let i = 0; i < NDR; i++) {
+      const R = roofs[i % roofs.length], sd = Math.random() < 0.5 ? -1 : 1, lx = (Math.random() * 2 - 1) * R.RX, lz = sd * (R.RZ + 0.08);
+      drp[n * 4] = R.x + lx * R.c + lz * R.s; drp[n * 4 + 1] = R.yE - 0.12; drp[n * 4 + 2] = R.z - lx * R.s + lz * R.c; drp[n * 4 + 3] = Math.random(); n++;
+    }
+    dAttr.needsUpdate = true; return n;
+  }
   // ---- desert sand
   const sd = new Float32Array(ND * 4);
   for (let i = 0; i < ND; i++) { sd[i * 4] = Math.random() * 30; sd[i * 4 + 1] = Math.random() * 10; sd[i * 4 + 2] = Math.random() * 30; sd[i * 4 + 3] = Math.random(); }
@@ -606,6 +641,7 @@ export function makeRain(scene, N = 9000) {
   motes.frustumCulled = false; motes.renderOrder = 5; motes.visible = false; motes.name = 'dustMotes';
   scene.add(motes);
   let moteK = 0;
+  let skyInfo = null; const fogSky = new THREE.Color();   // [design] info.sky
   // ---- [sky] the far rain curtains (desktop and iPad: one draw, a cheap streak hash; small phones skip them)
   let curtain = null, cuni = null;
   if (LOW <= 1) {
@@ -633,8 +669,9 @@ export function makeRain(scene, N = 9000) {
   const SC = { W: null, mats: null, caps: null, capL: null, capT: 0, grass: null };
   const snowCol = new THREE.Color(), white = new THREE.Color(1, 1, 1), capM4 = new THREE.Matrix4(), capQ = new THREE.Quaternion(), capP = new THREE.Vector3(), capS = new THREE.Vector3();
   // [key, how much it whitens 0..1]: roofs, roads and walks, the lawns, hedges and pines a little (frosted)
-  const SNOW_MATS = [['road', 0.82], ['walk', 0.92], ['drive', 0.92], ['concrete', 0.7], ['curb', 0.8], ['roadLine', 0.85], ['roadWhite', 0.85], ['shingle0', 0.95], ['shingle1', 0.95], ['shingle2', 0.95], ['plank', 0.5], ['dirt', 0.9], ['mulch', 0.9], ['gravel', 0.85], ['leafLitter', 0.95], ['hedge', 0.45], ['needles', 0.4]];
+  const SNOW_MATS = [['road', 0.82], ['walk', 0.92], ['drive', 0.92], ['concrete', 0.7], ['curb', 0.8], ['roadLine', 0.85], ['roadWhite', 0.85], ['shingle0', 0.95], ['shingle1', 0.95], ['shingle2', 0.95], ['plank', 0.5], ['dirt', 0.9], ['mulch', 0.9], ['gravel', 0.85], ['leafLitter', 0.95], ['hedge', 0.45], ['needles', 0.4], ['leaves', 0.32], ['leaves2', 0.32], ['leafCore', 0.3], ['leafCoreFall', 0.3]];   // [design] the street trees frosted too (they stood out bright green on a white street)
   function snowOff() {
+    if (SC.W) for (const m of SC.W.snowDecals || []) if (m.userData.op0 != null) m.opacity = m.userData.op0;
     if (SC.mats) { for (const r of SC.mats) { r.m.color.copy(r.c0); r.m.emissive.copy(r.e0); r.m.emissiveIntensity = r.ei0; } SC.mats = null; if (SC.W) SC.W._wetK = undefined; }   // (setTime re-wets them next frame if it's raining)
     if (SC.caps) SC.caps.visible = false;
     if (SC.grass && SC.W && SC.W.grass && SC.W.grass.mesh) SC.W.grass.mesh.visible = SC.grass.v; SC.grass = null;
@@ -651,6 +688,7 @@ export function makeRain(scene, N = 9000) {
     // the snow is lit by the sky: bright by day, blue-grey under the moon (red under a blood moon: the hemi colour carries it)
     const day = Math.min(1, W.daylight ?? 1), Lt = 0.035 + day * 0.62 + (W.moonLight || 0) * 0.05;
     snowCol.copy(W.hemi ? W.hemi.color : white).lerp(white, 0.55).multiplyScalar(Lt);
+    for (const m of W.snowDecals || []) { if (m.userData.op0 == null) m.userData.op0 = m.opacity; m.opacity = m.userData.op0 * (1 - Math.min(1, k * 1.2) * 0.92); }   /* [design] patches, sealed cracks and tyre paths under the snow (no dark squares on a white road) */
     for (const r of SC.mats) { const a = k * r.a; r.m.color.copy(r.c0).multiplyScalar(1 - a * 0.6); r.m.emissive.copy(r.e0).multiplyScalar(r.ei0).lerp(snowCol, a); r.m.emissiveIntensity = 1; }
     if (W.grass && W.grass.mesh) { if (!SC.grass) SC.grass = { v: W.grass.mesh.visible }; W.grass.mesh.visible = SC.grass.v && k < 0.35; }   // the lawn blades are under the snow
     // the cars: a soft pillow of snow on the roof, the hood and the trunk (one instanced draw)
@@ -753,7 +791,7 @@ export function makeRain(scene, N = 9000) {
   const sky2U = {
     sunDir: { value: new THREE.Vector3(0, 1, 0) }, zen: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, moonDir: { value: new THREE.Vector3(0, 1, 0) },
     night: { value: 0 }, cloud: { value: 0.6 }, time: { value: 0 }, rain: { value: 0 }, sunny: { value: 0 }, boltK: { value: 0 }, boltDir: { value: new THREE.Vector3(0, 1, 0) }, fogCol: { value: new THREE.Color() },
-    airCol: { value: new THREE.Color() }, airK: { value: 0 },   // [gfx2]
+    airCol: { value: new THREE.Color() }, airK: { value: 0 }, blueK: { value: 1 },   // [gfx2]   // [design] blueK: how much clear-sky blue this map's sky takes (W.preset.blue)
     blood: { value: 0 }, fogK: { value: 0 },   // [content]
   };
   const sky2 = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
@@ -844,7 +882,10 @@ export function makeRain(scene, N = 9000) {
           spl[i * 4] = x; spl[i * 4 + 1] = y + 0.01; spl[i * 4 + 2] = z;
         }
         if (dirty) sAttr.needsUpdate = true;
-      } else splashes.visible = false;
+        // [design] a few of the splashes land on the parked cars' roofs and hoods (the drum of rain on a car)
+        if (W && W.cars && Math.random() < 0.3) { const near = W.cars.filter(c => c && !c.dead && Math.hypot(c.x - cam.x, c.z - cam.z) < 12); if (near.length) { const i = Math.floor(Math.random() * sg.instanceCount), C = near[(Math.random() * near.length) | 0], a = Math.random() * 6.283, q = Math.random() * 0.6; spl[i * 4] = C.x + Math.cos(a) * q; spl[i * 4 + 1] = (C.h || 1.45) + 0.01; spl[i * 4 + 2] = C.z + Math.sin(a) * q; sAttr.needsUpdate = true; } }
+        if (NDR) { if (t - drT.t > 2.5 || !drips.visible) { drT.t = t; dg2.instanceCount = placeDrips(W, cam); } drips.visible = dg2.instanceCount > 0 && !house; duni2.col.value.copy(suni.col.value); duni2.alpha.value = 0.55 * Math.min(1, k * 1.5) * (night ? 0.6 : 1); }
+      } else { splashes.visible = false; drips.visible = false; }
       // [sky] the far curtains: same light as the drops, a touch of the fog colour so they melt into the distance
       if (curtain) {
         curtain.visible = k > 0.05;
@@ -904,13 +945,18 @@ export function makeRain(scene, N = 9000) {
         sky2U.boltK.value = bolt.visible ? boltMat.opacity : 0;
         sky2.position.copy(camO ? camO.position : cam);
         { const sd0 = b.sunDir.value, up0 = smooth(0.02, 0.3, sd0.y), hl = b.hor.value.r * 0.3 + b.hor.value.g * 0.59 + b.hor.value.b * 0.11;   // [gfx2] the blue air of a fine day:
-          airK = (1 - b.night.value) * up0 * (1 - Math.min(1, k * 1.5)) * (1 - sk) * (1 - b.cloud.value * 0.45) * (W && W.presetName === 'desert' ? 0.55 : W && W.presetName === 'jungle' ? 0.5 : 0.85);   // [gfx2] (the jungle keeps its humid haze)   // [gfx2] distance goes blue-grey, not beige (less in the desert's dust)
+          // [design] the map's own sky (info.sky, see maps/kit.js): maxBlue caps the clear-day blue (prison 0.15: its cold grey
+          // overcast isn't painted over with a blue sky); an overcast map with no cap gets a light one; else the preset's hint
+          const MI = (za && za.MAPINFO) || (W && W.mapInfo), SKY = MI && MI.sky, PRb = W && W.preset;
+          const blueK = SKY ? (SKY.maxBlue ?? (SKY.overcast ? 0.4 : 1)) : PRb ? (PRb.blue ?? (PRb.cloud >= 0.8 ? 0.15 : 1)) : 1; sky2U.blueK.value = blueK; skyInfo = SKY || null;
+          airK = blueK * (1 - b.night.value) * up0 * (1 - Math.min(1, k * 1.5)) * (1 - sk) * (1 - b.cloud.value * 0.45) * (W && W.presetName === 'desert' ? 0.55 : W && W.presetName === 'jungle' ? 0.5 : 0.85);   // [gfx2] (the jungle keeps its humid haze)   // [gfx2] distance goes blue-grey, not beige (less in the desert's dust)
           airCol.setRGB(0.62, 0.74, 0.9).multiplyScalar(hl / 0.716 * 1.02); airCol.lerpColors(b.hor.value, airCol, Math.min(1, airK));   // [gfx2] same brightness as the horizon, bluer
           sky2U.airCol.value.copy(airCol); sky2U.airK.value = airK; }   // [gfx2]
         if (scene.fog && !R.noSky2 && !(fogMine && scene.fog.color.equals(fogMine))) {   // (only when world.setTime re-based it this frame: never compounds)
           const sd = b.sunDir.value, tw = (1 - smooth(0.05, 0.32, sd.y)) * smooth(-0.22, -0.03, sd.y);
           fogHor.copy(airCol).lerp(b.sunCol.value, tw * 0.25);   // [gfx2] airCol (the horizon, bluer by day)
           scene.fog.color.lerp(fogHor, (0.3 + tw * 0.25) * (1 - b.night.value * 0.4) * (1 - sk) * (1 - Math.min(1, k * 1.5)));   // (rain: the fog stays rain-grey)
+          if (skyInfo && skyInfo.overcast && skyInfo.day && skyInfo.day.fog != null) scene.fog.color.lerp(fogSky.set(skyInfo.day.fog), 0.5 * (1 - b.night.value) * (1 - Math.min(1, k * 1.5)));   // [design] info.sky: the map keeps its own grey air
         }
         sky2U.fogCol.value.copy(scene.fog ? scene.fog.color : b.hor.value);
       }
@@ -939,7 +985,7 @@ export function makeRain(scene, N = 9000) {
           // ground mist: thick at dawn, some at night, in rain; a wisp by day; none indoors or in the desert's dry air
           const hr = G ? G.hour : 12, dawn = smooth(4.5, 6, hr) * (1 - smooth(7.5, 9.5, hr));
           const desertK = W && W.presetName === 'desert' ? 0.35 : 1;
-          U.mistK.value = (0.004 + dawn * 0.022 + nt * 0.012 + k * 0.006) * desertK * (1 - insideK) * (1 - sk);
+          U.mistK.value = (0.004 + dawn * 0.014 + nt * 0.012 + k * 0.006) * desertK * (1 - insideK) * (1 - sk);
           U.mistK.value += EXT.fog * 0.05 * (1 - insideK); U.mistH.value = 1.8 + k * 1.5 + dawn + EXT.fog * 5;   // [content] fog morning
           U.mistCol.value.copy(U.fogCol.value).lerp(b.hor.value, 0.3).multiplyScalar((1 + (1 - nt) * 0.08) * (1 - k * 0.4));
           try { U.gY.value = W && W.groundY ? W.groundY(U.camPos.value.x, U.camPos.value.z) || 0 : 0; } catch (e) { U.gY.value = 0; }

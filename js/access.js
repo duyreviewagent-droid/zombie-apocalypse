@@ -6,6 +6,7 @@
 //   · bigger text      — the HUD and subtitles one size up
 // Everything is drawn on one 2D canvas over the game (no extra 3D cost), and nothing runs for options that are off.
 import * as THREE from 'three';
+import { icon } from './icons.js';   // [design] the counter's zombie icon (was an emoji)
 
 let E = null, cv = null, g = null, badge = null, gameT = 0;   // gameT: seconds of game time (bars fade 8 s of PLAY after a hit, however slow the frames)
 const nums = [];   // { x, y, z, v, t, col, big }
@@ -14,6 +15,88 @@ const V = new THREE.Vector3();
 const lastHp = new WeakMap();   // [fix100] module-level so it can be cleared when a pooled zombie is put away / woken again
 const losC = new Map();   // [fix100] unit → { t, ok }: can the camera see it (bars only for ones you can see)
 let hudR = [], arrowBlock = [], rT = 0;   // [fix100] HUD + touch-button rects (cached every 1 s): bars/numbers skip them, arrows avoid them
+const ZIC = icon('zombie');   // [design]
+
+// [design] the compass: markers never sit on top of each other (an iPhone SE has ~170 px of compass for the objective,
+// the events, the safehouse, SCHOOL / POLICE / HOSPITAL and N/E/S/W). A MutationObserver runs it each time #compass is refilled
+// (main.js every frame; maple.places.js adds its labels just after, which fires it again). Widths are estimated from the
+// text (no layout read). Most important first: the objective, the safehouse, events, then the letters. A marker that
+// would overlap slides aside if there's room, else shrinks to its icon + distance, else (letters, events) steps out.
+const CDZ_W = { 0: 7.2, 1: 6.6 };   // px per character at 11 px Oswald 600 (letters / pills)
+let cmpW = 0;
+export function declutterCompass(el, cw) {
+  if (!el || !el.children.length) return;
+  const items = [];
+  for (const s of el.children) {
+    const left = parseFloat(s.style.left); if (!isFinite(left) || s.style.display === 'none') continue;
+    const pl = s.classList.contains('mhpl'), m = pl || s.classList.contains('m'), pr = pl ? 1.5 : !m ? 0 : s.classList.contains('evm') ? 1 : s.classList.contains('shm') ? 2 : 3;   // (mhpl: SCHOOL / POLICE / HOSPITAL, maps/maple.places.js)
+    items.push({ s, x: left, pr, m, txt: s.textContent });
+  }
+  if (items.length < 2) return;
+  const W = cw || cmpW || (cmpW = el.clientWidth) || 360;
+  const wOf = (t, m) => t.length * (m ? CDZ_W[1] : CDZ_W[0]) + (m ? 16 : 4);
+  items.sort((a, b) => b.pr - a.pr || Math.abs(a.x - W / 2) - Math.abs(b.x - W / 2));
+  const placed = [];
+  const free = (x, w) => { for (const p of placed) if (Math.abs(x - p.x) < (w + p.w) / 2 + 3) return false; return x - w / 2 >= -2 && x + w / 2 <= W + 2; };
+  const fit = (it, w) => { if (free(it.x, w)) return it.x; if (!it.m) return null; /* N/E/S/W never move: they'd lie */ for (let d = 6; d <= 54; d += 6) for (const x of [it.x + d, it.x - d]) if (free(x, w)) return x; return null; };
+  for (const it of items) {
+    let w = wOf(it.txt, it.m), x = fit(it, w);
+    if (x == null && it.m) {   // icon + distance only ("▼ POLICE 95m" → "▼ 95m")
+      const mm = /^(\S+)\s.*?(\d+m)$/.exec(it.txt.trim());
+      if (mm) { const t = mm[1] + ' ' + mm[2]; const w2 = wOf(t, true), x2 = fit(it, w2); if (x2 != null || it.pr === 3) { it.s.textContent = t; it.s.classList.add('cdz'); w = w2; x = x2 != null ? x2 : it.x; } }
+    }
+    if (x == null) { if (it.pr === 3) x = it.x; else { it.s.style.display = 'none'; continue; } }
+    if (x !== it.x) it.s.style.left = x.toFixed(1) + 'px';
+    placed.push({ x, w });
+  }
+}
+
+// [design] blood on the screen: a splatter round the edges (drawn once, then only its opacity changes: a GPU layer, no per-frame
+// drawing) that flashes in when you're hit and stays faintly while your health is low
+let bloodEl = null, bloodA = 0;
+function makeBlood() {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 360; const x = c.getContext('2d');
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const edgePt = () => { const s = rnd() * 4 | 0, t = rnd(); return s === 0 ? [t * 640, rnd() * 40] : s === 1 ? [t * 640, 360 - rnd() * 30] : s === 2 ? [rnd() * 60, t * 360] : [640 - rnd() * 60, t * 360]; };
+  const vg = x.createRadialGradient(320, 180, 120, 320, 180, 400); vg.addColorStop(0, 'rgba(90,0,0,0)'); vg.addColorStop(1, 'rgba(90,0,0,.55)'); x.fillStyle = vg; x.fillRect(0, 0, 640, 360);
+  // splats: clusters of small overlapping blobs (irregular edges, not round dots), only in a band round the edge, thicker in the corners
+  const splat = (px, py, R, a) => { const n = 7 + (rnd() * 9 | 0); for (let k = 0; k < n; k++) { const an = rnd() * 7, d = R * rnd() * 0.75, r = R * (0.25 + rnd() * 0.4);
+      const g = x.createRadialGradient(px + Math.cos(an) * d, py + Math.sin(an) * d, 0, px + Math.cos(an) * d, py + Math.sin(an) * d, r); g.addColorStop(0, `rgba(105,4,3,${a})`); g.addColorStop(0.75, `rgba(80,2,2,${a * 0.85})`); g.addColorStop(1, 'rgba(60,0,0,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(px + Math.cos(an) * d, py + Math.sin(an) * d, r, 0, 7); x.fill(); }
+    for (let k = 0, m = 3 + (rnd() * 6 | 0); k < m; k++) { const an = rnd() * 7, d = R * (1.1 + rnd() * 1.2); x.fillStyle = `rgba(95,3,2,${a * 0.9})`; x.beginPath(); x.ellipse(px + Math.cos(an) * d, py + Math.sin(an) * d, 0.8 + rnd() * 2.2, 0.6 + rnd() * 1.4, an, 0, 7); x.fill(); }   // flecks
+  };
+  const corners = [[0, 0], [640, 0], [0, 360], [640, 360]];
+  for (const [cx, cy] of corners) for (let k = 0; k < 4; k++) splat(cx + (cx ? -1 : 1) * rnd() * 70, cy + (cy ? -1 : 1) * rnd() * 50, 22 + rnd() * 26, 0.55 + rnd() * 0.3);
+  for (let i = 0; i < 14; i++) { const [px, py] = edgePt(); splat(px, py, 8 + rnd() * 14, 0.4 + rnd() * 0.35); }
+  for (let i = 0; i < 7; i++) { const px = 20 + rnd() * 600, L = 18 + rnd() * 55, w = 1.2 + rnd() * 2.4, a = 0.55 + rnd() * 0.3;   // drips down from the top edge
+    const g = x.createLinearGradient(0, 0, 0, L); g.addColorStop(0, `rgba(100,3,2,${a})`); g.addColorStop(1, `rgba(90,2,2,${a * 0.8})`); x.fillStyle = g; x.fillRect(px - w / 2, 0, w, L); x.beginPath(); x.arc(px, L, w * 0.95, 0, 7); x.fill(); }
+  bloodEl = document.createElement('div'); bloodEl.id = 'accBlood';
+  bloodEl.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;background:url(${c.toDataURL('image/png')}) center / 100% 100% no-repeat;will-change:opacity;transition:opacity .18s linear`;
+  document.body.appendChild(bloodEl);
+}
+function bloodTick(G, P, play) {
+  const tgt = !play || !P ? 0 : Math.max(0, Math.min(0.78, (G.hurtFlash || 0) * 0.8 + Math.max(0, 0.4 - P.hp / (P.maxHp || 100)) * 1.4));
+  if (Math.abs(tgt - bloodA) < 0.015 && !(tgt === 0 && bloodA > 0)) return;
+  bloodA = tgt; if (!bloodEl) { if (tgt <= 0) return; makeBlood(); }
+  bloodEl.style.opacity = bloodA.toFixed(3);
+}
+
+// [design] at most two messages at once (desktop + tablet; phones already show one at a time, main.js mobToast): the rest wait
+// their turn instead of stacking four deep. A toast that arrives while two are up is taken out and comes back as a copy later.
+function toastQueue() {
+  const tb = document.getElementById('toasts'); if (!tb || !window.MutationObserver) return;
+  const Q = []; let mine = false;
+  const live = () => { let n = 0; for (const t of tb.children) if (!t.classList.contains('out')) n++; return n; };
+  const pump = () => { while (Q.length && live() < 2) { const c = Q.shift(); mine = true; tb.appendChild(c); mine = false; setTimeout(() => c.classList.add('out'), 3000); setTimeout(() => c.remove(), 3800); } };
+  new MutationObserver(recs => {
+    if (mine || document.body.classList.contains('phone')) return;
+    for (const r of recs) for (const n of r.addedNodes) { if (n.nodeType !== 1 || n._tq || !n.parentNode) continue;
+      if (live() > 2 || Q.length) { const c = n.cloneNode(true); c._tq = true; n.remove(); Q.push(c); if (Q.length > 5) Q.shift(); } }
+    pump();
+  }).observe(tb, { childList: true });
+  setInterval(pump, 500);
+}
+
 export const OPTS = [
   ['dmgNums', 'Damage numbers', 'how hard each hit lands, floating off the body'],
   ['zCount', 'Zombie counter', 'how many are on the map, near you, and chasing you'],
@@ -30,6 +113,13 @@ export function init(env) {
   document.body.appendChild(cv); g = cv.getContext('2d');
   badge = document.createElement('div'); badge.id = 'zCount'; badge.className = 'hud';
   document.body.appendChild(badge);
+  // [design] hold ? (or F1) to see the key list again; it fades after your first runs (main.js fadeHelp)
+  { const hk = (e, on) => { if (e.code !== 'Slash' && e.code !== 'F1') return; if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.code === 'F1') e.preventDefault(); document.body.classList.toggle('helpOn', on); };
+    addEventListener('keydown', e => hk(e, true)); addEventListener('keyup', e => hk(e, false)); addEventListener('blur', () => document.body.classList.remove('helpOn')); }
+  toastQueue();
+  { const cmp = document.getElementById('compass');   // [design] the compass declutter (see declutterCompass)
+    if (cmp && window.MutationObserver) { new MutationObserver(() => { try { declutterCompass(cmp); } catch (e) { } }).observe(cmp, { childList: true });
+      const rw = () => { cmpW = 0; }; addEventListener('resize', rw); addEventListener('orientationchange', rw); } }
   const st = document.createElement('style');
   st.textContent = `#zCount { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 96px); z-index: 7; display: none; gap: 10px; align-items: center; padding: 5px 12px; border-radius: 3px; background: rgba(10,10,9,.62); border: 1px solid rgba(255,255,255,.12); color: #ece6da; font: 500 13px Oswald, sans-serif; letter-spacing: .12em; white-space: nowrap; pointer-events: none; }
 body.phone #zCount { font-size: 12px; padding: 3px 9px; gap: 6px; letter-spacing: .08em; } #zCount.mobMini { gap: 5px; } /* [mob] */
@@ -143,19 +233,19 @@ function lanes() {
     if (bb && bb.classList.contains('on')) { let yy = 0; for (const k of ['compass', 'caption']) { const e = document.getElementById(k), r = (k !== 'caption' || e.classList.contains('show')) && mobRect(e); if (r && r.left < W / 2 + 80 && r.right > W / 2 - 80) yy = Math.max(yy, r.bottom); } const [L, R] = mobGap(yy, yy + 50, W); mobPlace(bb, yy + 6, L, R, Math.min(560, W * 0.5)); }
     return;
   }
-  const clk = mobRect(document.getElementById('clock')), cp = mobRect(document.getElementById('compass'));
+  const clk = mobRect(document.getElementById('clock')), cpE = document.getElementById('compass'), cp = cpE && cpE.getBoundingClientRect().height > 2 && getComputedStyle(cpE).display !== 'none' ? cpE.getBoundingClientRect() : null;   // [design] (the compass's place counts even while a caption has faded it: the counter mustn't jump onto it when it comes back)
   let y = Math.max(clk ? clk.bottom : 44, cp ? cp.bottom : 0) + 4;
   // caption, then the counter — unless the tutorial card sits in the lane: then the counter stays up top, the card under it (touch.js), the caption under the card
   const cap = document.getElementById('caption'), capOn = cap && cap.classList.contains('show') && cap.textContent.trim();
   const tr = mobRect(document.getElementById('tut')), tutIn = !!(tr && tr.top < y + 60 && tr.left < W / 2 + 100 && tr.right > W / 2 - 100);
   const zc = () => { if (!badge) return; const r0 = mobRect(badge); if (!r0) return; const [L, R] = mobGap(y, y + r0.height, W); mobPlace(badge, y, L, R, W); badge.classList.toggle('mobMini', R - L < 300 || H < 400); const r = badge.getBoundingClientRect(); y = r.bottom + 5; };
-  if (tutIn) { zc(); if (tr.bottom + 24 < H * 0.72) y = Math.max(y, tr.bottom + 4); }
+  zc();   // [design] the counter always sits right under the clock / compass (it used to drop under the caption, mid-screen)
+  if (tutIn) { if (tr.bottom + 24 < H * 0.72) y = Math.max(y, tr.bottom + 4); }
   /* [wave3] while touch.js's free-spot placer has moved the caption (its lane spot was covered), leave it there: the two
      used to take turns writing it and the caption jumped top <-> bottom a few times each time it appeared */
   let capOwned = false; try { const d = window.ZA_CAPDBG && window.ZA_CAPDBG(); capOwned = !!(d && d.capMine && cap && (capOn || +getComputedStyle(cap).opacity > 0.05));   /* (and while it fades out) */ } catch { }
   if (cap && !capOwned) { const [L, R] = mobGap(y, y + 70, W); mobPlace(cap, y, L, R, Math.min(W * 0.62, 640)); mobSet(cap, 'min-width', '0px'); }
   if (capOn) { const r = cap.getBoundingClientRect(); if (r.height > 2) y = r.bottom + 4; }
-  if (!tutIn) zc();
   // boss bar
   const bb = document.getElementById('bossBar');
   if (bb && bb.classList.contains('on')) { { const pr = mobRect(document.getElementById('prompt')); if (pr && pr.top < y + 40 && pr.bottom > y - 4 && pr.left < W / 2 + 120 && pr.right > W / 2 - 120) y = pr.bottom + 5; }   // [mob] the USE prompt (touch.js places it) when it's up there
@@ -164,25 +254,27 @@ function lanes() {
 let laneT = 0;
 const hitsHud = (x, y, pad = 0) => { for (const r of hudR) if (x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad) return true; return false; };
 
-let cT = 0;
+let cT = 0, cbT = 0;
 export function update(dt) {
   if (!E) return;
   const W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const P = E.P(), G = E.G, cam = E.camera, play = G.state === 'play' && P && P.s;
-  if (!play) { nums.length = 0; if (badge) badge.classList.add('accOff'); return; }
+  try { bloodTick(G, P && P.s ? P : null, play && P.alive !== false); } catch (e) { }   // [design]
+  if (!play) { nums.length = 0; if (badge) badge.classList.add('accOff'); document.body.classList.remove('accCombat'); return; }
   gameT += dt;
   if ((laneT -= dt) <= 0) { laneT = 0.2; try { lanes(); } catch (e) { } }   // [mob]
   if ((rT -= dt) <= 0) { rT = 1; cacheRects(); for (const u of E.Z.list) if (!u.active || !u.alive) { lastHp.delete(u); hurtSeen.delete(u); losC.delete(u); } }   // [fix100] cleared on wake
   const zs = E.Z.list.filter(u => u.alive && u.active);
   if (badge) badge.classList.toggle('accOff', G.phase === 'calm' || !zs.length);   // [fix100]
+  if ((cbT -= dt) <= 0) { cbT = 0.5; let ch = 0; for (const u of zs) if (u.z && u.z.state === 'chase' && u.z.tgt === P && u.s.pos.distanceTo(P.s.pos) < 14) { ch = 1; break; } document.body.classList.toggle('accCombat', !!ch); }   // [design] in a fight: tip cards wait (hud.css)
   // the counter
   if (on('zCount') && (cT -= dt) <= 0) {
     cT = 0.3; let near = 0, chase = 0;
     for (const u of zs) { const d = u.s.pos.distanceTo(P.s.pos); if (d < 25) near++; if (u.z && u.z.state === 'chase' && u.z.tgt === P) chase++; }
-    if (badge.classList.contains('mobMini')) badge.innerHTML = `🧟 <span><b>${zs.length}</b></span><span>· <b>${near}</b> NEAR</span>${chase ? `<span class="ch">· ${chase} CHASING</span>` : ''}`; else   // [mob] small phones: icon + numbers
-    badge.innerHTML = `🧟 <span><b>${zs.length}</b> ON THE MAP</span><span>· <b>${near}</b> NEAR YOU</span>${chase ? `<span class="ch">· ${chase} CHASING YOU</span>` : ''}`;
+    if (badge.classList.contains('mobMini')) badge.innerHTML = `${ZIC}<span><b>${zs.length}</b></span><span>· <b>${near}</b> NEAR</span>${chase ? `<span class="ch">· ${chase} CHASING</span>` : ''}`; else   // [mob] small phones: icon + numbers
+    badge.innerHTML = `${ZIC}<span><b>${zs.length}</b> ON THE MAP</span><span>· <b>${near}</b> NEAR YOU</span>${chase ? `<span class="ch">· ${chase} CHASING YOU</span>` : ''}`;
   }
   const toScreen = (x, y, z) => { V.set(x, y, z).project(cam); return V.z < 1 && V.z > -1 ? [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H] : null; };
   // health bars over the hurt ones (and bosses), close enough to matter
@@ -192,8 +284,10 @@ export function update(dt) {
       const hurt = hurtSeen.get(u); if (!(u.bossT || (hurt != null && gameT - hurt < 8 && u.hp < u.maxHp))) continue;
       const sp = toScreen(u.s.pos.x, (u.s.gy || 0) + (u.sizeK || 1) * 1.95 + 0.15, u.s.pos.z); if (!sp || hitsHud(sp[0], sp[1], 30) || !seen(u)) continue;   // [fix100]
       const w = Math.max(28, 60 - d * 1.2), f = Math.max(0, Math.min(1, u.hp / (u.maxHp || 100)));
-      g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(sp[0] - w / 2 - 1, sp[1] - 1, w + 2, 6);
-      g.fillStyle = f > 0.5 ? '#c8b04a' : f > 0.25 ? '#d87a2a' : '#d8392a'; g.fillRect(sp[0] - w / 2, sp[1], w * f, 4);
+      g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(sp[0] - w / 2 - 1.5, sp[1] - 1.5, w + 3, 7);   /* [design] a framed bar: dark case, faint empty track, the fill, a highlight line on top */
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(sp[0] - w / 2, sp[1], w, 4);
+      g.fillStyle = f > 0.5 ? '#d2b24a' : f > 0.25 ? '#e0802c' : '#e23a2a'; g.fillRect(sp[0] - w / 2, sp[1], w * f, 4);
+      g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(sp[0] - w / 2, sp[1], w * f, 1);
     }
   }
   // damage numbers: float up and fade

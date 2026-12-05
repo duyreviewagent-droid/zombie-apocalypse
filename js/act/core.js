@@ -250,7 +250,7 @@ let PICK = null;
 function openPick(list) {
   closePick();
   const S = P().s, el = document.createElement('div'); el.id = 'actPick';
-  el.innerHTML = `<div class="hd">${E.TOUCH ? 'Tap the one you mean' : 'Which one? Press a number'}</div>` + list.map((c, i) => `<button data-i="${i}"><b>${i + 1}</b><span>${c.label}${c.sub ? `<em>${c.sub}</em>` : ''}</span></button>`).join('') + `<button data-i="-1" class="x"><b>Esc</b><span>Never mind</span></button>`;
+  el.innerHTML = `<div class="hd">${E.TOUCH ? 'Tap the one you mean' : 'Which one? Press a number'}</div>` + list.map((c, i) => `<button data-i="${i}"><b>${i + 1}</b><span>${c.label}${c.sub ? `<em>${c.sub}</em>` : ''}</span></button>`).join('') + `<button data-i="-1" class="x"><b>${E.TOUCH ? '✕' : 'Esc'}</b><span>Never mind</span></button>`;   // [design] no Esc key on a touch screen
   document.body.appendChild(el);
   const badges = [];   // [all-i] no numbered yellow circles on the objects (the user disliked them): the hovered row glows its object softly instead
   const pickI = i => { const L = PICK && PICK.list; closePick(); if (i >= 0 && L && L[i]) { lastKey = L[i].key; pinnedKey = L[i].key; pinnedT = performance.now() + 2500; L[i].go(); } };

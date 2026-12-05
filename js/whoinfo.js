@@ -22,13 +22,13 @@ export function whoInfoHTML(w, face, address) {
 <div class="wiGrid"><span>FROM</span><span>${esc(I.from)}</span><span>FAMILY</span><span>${esc(I.family)} · Mom in Lisbon · brother Ben next door</span><span>GOOD AT</span><span>${esc(I.good)}</span><span>NOT GOOD AT</span><span>${esc(I.bad)}</span><span>LIKES</span><span>${esc(I.likes)}</span></div>
 <p class="wiQuote">“${esc(I.quote)}”</p>`;
 }
-export const WHO_INFO_CSS = `#whoInfo { margin-top: 12px; padding: 12px 14px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.1); border-left: 3px solid #d8c27a; border-radius: 3px; text-align: left; }
+export const WHO_INFO_CSS = `#whoInfo { margin-top: 12px; padding: 12px 14px; background: var(--grain, none), linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.015)); border: 1px solid rgba(255,255,255,.1); border-left: 3px solid #d8c27a; border-radius: 3px; text-align: left; }
 #whoInfo .wiHead { display: flex; gap: 12px; align-items: center; }
-#whoInfo .wiFace { width: 64px; height: 80px; object-fit: cover; border-radius: 3px; flex: none; }
+#whoInfo .wiFace { width: 64px; height: 80px; object-fit: cover; border-radius: 3px; flex: none; box-shadow: 0 4px 12px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.08); outline: 1px solid rgba(216,194,122,.35); outline-offset: 2px; }
 #whoInfo .wiName { font-family: 'Bebas Neue', Oswald, sans-serif; font-size: 26px; letter-spacing: .1em; color: #f1ede4; line-height: 1.1; }
 #whoInfo .wiSub { font-size: 13px; color: #b8b1a4; line-height: 1.5; overflow-wrap: anywhere; }
 #whoInfo .wiBio { margin: 10px 0 8px; font-size: 13.5px; line-height: 1.55; color: #ddd7cb; }
 #whoInfo .wiGrid { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; line-height: 1.45; }
 #whoInfo .wiGrid span:nth-child(odd) { font-size: 10.5px; letter-spacing: .18em; color: #d8c27a; padding-top: 2px; white-space: nowrap; }
 #whoInfo .wiGrid span:nth-child(even) { color: #e4ded2; overflow-wrap: anywhere; }
-#whoInfo .wiQuote { margin: 10px 0 0; font-style: italic; color: #f0dc9a; font-size: 13.5px; }`;
+#whoInfo .wiQuote { margin: 12px 0 0; padding: 8px 12px; border-left: 2px solid rgba(216,194,122,.5); background: rgba(216,194,122,.06); font-family: 'Special Elite', Oswald, serif; color: #f0dc9a; font-size: 13.5px; line-height: 1.45; }`;

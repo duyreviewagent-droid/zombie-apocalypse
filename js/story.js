@@ -2,6 +2,7 @@
 // At 12:00 every phone and TV in town goes off: a man has collapsed at the Quick Stop after eating one of Raj's
 // grill burgers. The meat was laced with a mixture of radium and CO2. Gary got back up. He bit Raj. Raj got back up...
 // Chapters move on as you do things; notes found in drawers and on bodies tell the rest.
+import './storycine.js';   // [design] the cinematics: letterbox, chapter cards, place stamps, paper notes, radio captions (looks only)
 export const NOTES = {
   em: { title: 'A note on the fridge', text: 'Sam —\n\nTook the kids to my sister\'s in Ridgefield for the weekend. Back Sunday night.\n\nThere\'s lasagne in the freezer. Eat something that isn\'t a Quick Stop burger, please.\n\nLove you.\n\n— Em' },
   dale1: { title: 'Taped to the pickup\'s window', text: 'Linda walked down to the Quick Stop for burgers at half eleven. Then the TV went crazy.\n\nI\'m going to get her. Keys are on me.\n\nTruck\'s dry — the gas can\'s in the Hendersons\' shed, {HEND}, for safekeeping.\n\nIf I\'m not back in an hour, God help whoever reads this.\n\n— Dale Miller, 68 Main' },

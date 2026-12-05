@@ -101,12 +101,12 @@ function mats() {
     pin: new THREE.MeshStandardMaterial({ color: 0xb9bcc2, roughness: 0.25, metalness: 1 }),
     // [realism] the hunting rifle, the shotgun and the pistol
     walnut: new THREE.MeshStandardMaterial({ map: walnut, roughness: 0.42, metalness: 0, roughnessMap: grain }),
-    gunmetal: new THREE.MeshStandardMaterial({ color: 0x3a3d42, map: wear, roughness: 0.34, metalness: 0.88, roughnessMap: grain }),
-    bluedW: new THREE.MeshStandardMaterial({ color: 0x24282f, map: wear, roughness: 0.26, metalness: 0.92 }),
-    matte: new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.55, metalness: 0.35, roughnessMap: grain }),
+    gunmetal: new THREE.MeshStandardMaterial({ color: 0x666b73, map: wear, roughness: 0.34, metalness: 0.88, roughnessMap: grain }),
+    bluedW: new THREE.MeshStandardMaterial({ color: 0x3e434b, map: wear, roughness: 0.34, metalness: 0.72 }),
+    matte: new THREE.MeshStandardMaterial({ color: 0x1f2124, roughness: 0.5, metalness: 0.35, roughnessMap: grain }),
     rubber: new THREE.MeshStandardMaterial({ color: 0x1b1715, roughness: 0.95, metalness: 0 }),
     hole: new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9, metalness: 0.2 }),
-    frame: new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.78, metalness: 0.04 }),
+    frame: new THREE.MeshStandardMaterial({ color: 0x37393d, roughness: 0.62, metalness: 0.04, roughnessMap: grain }),   // [design] reads as polymer, not a black hole
     lens: new THREE.MeshStandardMaterial({ color: 0x0c1a26, roughness: 0.02, metalness: 0.9, emissive: 0x0b2236, emissiveIntensity: 0.35 }),
   };
   return M;
@@ -167,7 +167,7 @@ function arsMats(K) {
   K.vaneB = new THREE.MeshStandardMaterial({ color: 0xe9ece4, roughness: 0.5, metalness: 0 });
   K.nock = new THREE.MeshStandardMaterial({ color: 0x8cff3a, roughness: 0.3, emissive: 0x3c8a10, emissiveIntensity: 0.6 });
   K.cord = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.85, metalness: 0 });
-  K.flareO = new THREE.MeshStandardMaterial({ color: 0xe0561a, roughness: 0.5, metalness: 0.02, roughnessMap: K.steel.roughnessMap });
+  K.flareO = new THREE.MeshStandardMaterial({ color: 0xe0581c, roughness: 0.26, metalness: 0.02, roughnessMap: K.steel.roughnessMap });
   K.paperR = new THREE.MeshStandardMaterial({ color: 0xb3181a, roughness: 0.82 });
   K.paperG = new THREE.MeshStandardMaterial({ color: 0xd6a83c, roughness: 0.6, metalness: 0.3 });
   K.fuseM = new THREE.MeshStandardMaterial({ color: 0x3c6a2a, roughness: 0.9 });
@@ -271,6 +271,15 @@ function buildArsenal(id, K0, g, d, add) {
     br.add(cyl(0.0195, 0.0195, 0.012, K.frame, 0, 0.025, -0.004, 18));                 // breech ring
     br.add(box(0.006, 0.006, 0.01, K.frame, 0, 0.044, 0.13, 0.002));                   // front sight
     br.add(box(0.012, 0.012, 0.022, K.gunmetal, 0, 0.0, 0.0, 0.003));                  // hinge knuckle
+    { // [design] the moulding you'd see: two reinforcing rings on the barrel, a steel hinge pin, inset grip panels, screws
+      // and the maker's moulded lettering on each side
+      for (const z of [0.03, 0.1]) br.add(cyl(0.0182, 0.0182, 0.006, K.flareO, 0, 0.025, z, 18));
+      { const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.036, 10).rotateZ(Math.PI / 2), K.pin); pin.position.set(0, 0.03, 0.066); g.add(pin); }
+      const pd = K.flareD || (K.flareD = new THREE.MeshStandardMaterial({ color: 0xa83a0c, roughness: 0.72, metalness: 0.02, roughnessMap: K.steel.roughnessMap }));
+      for (const sx of [-1, 1]) { const gp = add(box(0.002, 0.058, 0.034, pd, sx * 0.0152, -0.044, -0.02, 0.0008)); gp.rotation.x = 0.24;
+        for (const [y, z] of [[-0.026, -0.012], [-0.064, -0.028]]) { const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.002, 8).rotateZ(Math.PI / 2), K.pin); sc.position.set(sx * 0.0165, y, z); g.add(sc); }
+        const lt = K.flareTxt || (K.flareTxt = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const q = c.getContext('2d'); q.font = 'bold 30px Helvetica'; q.fillStyle = 'rgba(90,24,4,0.85)'; q.fillText('ORION  12 GA', 8, 30); q.font = '16px Helvetica'; q.fillText('SIGNAL ONLY \u00b7 NOT A FIREARM', 8, 54); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }); })());
+        const lp = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.0125), lt); lp.rotation.y = sx * Math.PI / 2; if (sx > 0) lp.scale.x = -1; lp.position.set(sx * 0.0157, 0.03, 0.03); g.add(lp); } }
     d.muzzle.set(0, 0.055, 0.218); d.eject = null; d.stock = 0;
     d.grips.L = new THREE.Vector3(0.022, -0.022, -0.005);
   } else if (id === 'firecracker') {
@@ -404,6 +413,13 @@ function buildModel(id) {
     for (let i = 0; i < 4; i++) add(box(0.0255, 0.002, 0.003, K.matte, 0, 0.026, 0.1 + i * 0.012, 0));   // accessory rail
     add(cyl(0.0058, 0.0058, 0.004, K.hole, 0, 0.055, 0.1545, 10));               // the muzzle
     const mag = add(box(0.024, 0.012, 0.036, K.matte, 0, -0.088, -0.022, 0.003)); d.magMesh = mag; d.magLocal = new THREE.Vector3(0, -0.08, -0.015);
+    { // [design] the frame / slide split, stippled grip panels, the slide stop and take-down levers, a crisp muzzle crown
+      const st = K.stip || (K.stip = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d'); q.fillStyle = '#808080'; q.fillRect(0, 0, 64, 64); for (let i = 0; i < 700; i++) { q.fillStyle = Math.random() < 0.5 ? '#3a3a3a' : '#d0d0d0'; q.fillRect(Math.random() * 64, Math.random() * 64, 1.5, 1.5); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.85, metalness: 0.02, bumpMap: t, bumpScale: 2.2 }); })());
+      for (const sx of [-1, 1]) { const gp = add(box(0.002, 0.05, 0.034, st, sx * 0.0128, -0.04, -0.022, 0.0008)); gp.rotation.x = 0.28; }
+      add(box(0.0262, 0.0016, 0.15, K.hole, 0, 0.0396, 0.072, 0));                          // the parting line under the slide
+      add(box(0.003, 0.005, 0.02, K.matte, -0.0135, 0.034, 0.03, 0.001));                     // slide stop
+      add(box(0.003, 0.006, 0.006, K.matte, -0.0135, 0.03, 0.066, 0.001));                    // take-down lever
+      add(cyl(0.0074, 0.0074, 0.003, K.gunmetal, 0, 0.055, 0.153, 14)); }
     d.muzzle.set(0, 0.055, 0.16); d.eject.set(-0.016, 0.065, 0.06); d.stock = 0;
     d.grips.L = new THREE.Vector3(0.022, -0.022, -0.005);
     d.chargeLocal = new THREE.Vector3(0, 0.06, -0.02);
@@ -452,7 +468,7 @@ function buildModel(id) {
 }
 const CACHE = {};
 export function makeWeaponMesh(id) {
-  if (!CACHE[id]) CACHE[id] = buildModel(id);
+  if (!CACHE[id]) { CACHE[id] = buildModel(id); const s0 = CACHE[id]; try { s0.g.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(s0.g); s0.d.sightY = Math.max(0.02, bb.max.y - (WEAPONS[id] && WEAPONS[id].scope ? 0.018 : 0.006)); } catch (e) { s0.d.sightY = 0.05; } }   // [design] the sight line, for aiming in first person
   const src = CACHE[id];
   const g = src.g.clone(true);
   const d = { ...src.d };
@@ -478,6 +494,19 @@ function basis(yaw, pitch, roll, q) {
   R.copy(X).negate();
 }
 const lv = new THREE.Vector3();
+// [design] first person: how much the player's own view is "through the eyes" (0 third person .. 1 first person), from
+// where the camera is now (no main.js flag needed: it glides between the two), and the eye the camera sits at
+const pC = new THREE.Vector3(), pD = new THREE.Vector3(), pE = new THREE.Vector3();
+export function fpWeight(sol) {
+  const cam = C.camera, Wd = C.world, P = C.player;
+  if (!cam || !Wd || !Wd.firstPerson || !P || P.s !== sol || !sol.B || !sol.B.Head) return 0;
+  const d = cam.position.distanceTo(sol.B.Head.getWorldPosition(pE));
+  return 1 - smooth(0.32, 0.7, d);
+}
+export function fpEye(sol, out) {
+  const y = sol.aimYaw ?? sol.yaw;
+  return sol.B.Head.getWorldPosition(out).add(pE.set(Math.sin(y) * 0.11, 0.07, Math.cos(y) * 0.11));
+}
 const toW = (g, v, out) => out.copy(v).applyQuaternion(g.quaternion).add(g.position);
 const dirW = (g, x, y, z, out) => out.set(x, y, z).applyQuaternion(g.quaternion);
 const CHAR = new THREE.Color(0x2a1d12);
@@ -725,6 +754,15 @@ export class Arms {
       posA.copy(sh).addScaledVector(F, g.userData.stock - recoil * 0.9 - rel * 0.1).addScaledVector(U, lerp(-0.03, -0.05, ads) - rel * 0.06 - (W.heavy ? 0.02 : 0)).addScaledVector(R, lerp(-0.035, -0.07, ads) - rel * 0.04);
     }
     const aPos = tmp.copy(posA);
+    // [design] first person: the gun is held where your eyes can see it (low right at the ready, the sights on your eye
+    // when you aim), not at chest height below the bottom of the screen
+    { const fw = fpWeight(sol);
+      if (fw > 0.001 && W.hold !== 'shoulder') {
+        const eye = fpEye(sol, pC), ads = this.aimW, sy = g.userData.sightY || 0.05, pis = W.hold === 'pistol';
+        const x = lerp(pis ? 0.09 : 0.135, 0, ads) - rel * 0.03, y = lerp(pis ? -0.155 : -0.19, -sy - 0.006, ads) + rel * (pis ? 0.13 : 0.1), z = lerp(pis ? 0.36 : W.scope ? 0.3 : 0.27, pis ? 0.34 : 0.22, ads) - recoil * (pis ? 0.5 : 0.75) - rel * 0.05;   /* a reload: brought up and in, tipped to look into the well (the tip itself comes from the aim basis) */
+        pD.copy(eye).addScaledVector(R, x).addScaledVector(U, y).addScaledVector(F, z);
+        aPos.lerp(pD, fw);
+      } }
     // relaxed / sprinting pose (gun down and across the body)
     const bodyYaw = sol.yaw + sol.twist;
     let yawR = bodyYaw - lerp(0.55, 0.9, sprint), pitR = lerp(-0.6, -0.35, sprint), rollR = lerp(0.2, 0.6, sprint);
@@ -780,6 +818,10 @@ export class Arms {
     else if (d.frontGrip) { toW(g, d.grips.L, L.p); dirW(g, 0, -0.4, 0.8, L.f); dirW(g, 0, 0.95, 0.2, L.s); }
     else { toW(g, d.grips.L, L.p); dirW(g, -0.75, 0.35, 0.35, L.f); dirW(g, 0, -0.2, 0.9, L.s); }
     if (relK >= 0) this.reloadHand(relK, L, g, W, B);
+    // [design] first person the gun sits closer to the eye than to the shoulders: where the fore-end is out of the left
+    // arm's reach, the hand slides back along the gun to the nearest place it can hold (under the receiver)
+    else { const fw = fpWeight(sol); if (fw > 0.01) { const ls = B.LeftArm.getWorldPosition(pE), reachL = (this._armL || (this._armL = B.LeftArm.getWorldPosition(pC).distanceTo(B.LeftForeArm.getWorldPosition(pD)) + B.LeftForeArm.getWorldPosition(pC).distanceTo(B.LeftHand.getWorldPosition(pD)))) * 0.98;
+      if (L.p.distanceTo(ls) > reachL) { let k = 0; for (; k <= 10; k++) { pD.lerpVectors(L.p, T.R.p, k / 10 * 0.8); if (pD.distanceTo(ls) <= reachL) break; } L.p.lerp(pD, fw); } } }
     if (W.pump && this.cycleT >= 0) L.p.addScaledVector(dirW(g, 0, 0, 1, tmp3), -pumpK * 0.09);
     if (magInHand && d.magMesh) {   // the fresh magazine travels in the left hand
       const local = g.worldToLocal(L.p.clone().addScaledVector(L.f, 0.03));

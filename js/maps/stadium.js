@@ -80,6 +80,18 @@ export function buildMap(K) {
   const std = K.std;
   // ---------------------------------------------------------------- materials
   const add = (k, m, tile) => { MAT[k] = m; if (tile) TILE[k] = tile; return m; };
+  { /* [design] the club banners on the stands' outer walls */
+    const ban = alt => K.std({ map: K.ctex(128, 512, (g, w, h) => {
+      g.fillStyle = HOME.col; g.fillRect(0, 0, w, h); const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(0,0,0,0.25)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.06)'); gr.addColorStop(1, 'rgba(0,0,0,0.25)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.fillStyle = HOME.col2; g.fillRect(0, h - 40, w, 14); g.fillRect(0, 12, w, 6);
+      g.fillStyle = '#f4f0e8'; g.textAlign = 'center';
+      if (!alt) { g.beginPath(); g.moveTo(w / 2, 60); g.lineTo(w - 24, 82); g.lineTo(w - 30, 150); g.quadraticCurveTo(w / 2, 190, 30, 150); g.lineTo(24, 82); g.closePath(); g.fill();   // the crest: a shield, an anchor
+        g.strokeStyle = HOME.col; g.lineWidth = 7; g.beginPath(); g.moveTo(w / 2, 92); g.lineTo(w / 2, 158); g.moveTo(w / 2 - 20, 104); g.lineTo(w / 2 + 20, 104); g.stroke(); g.beginPath(); g.arc(w / 2, 136, 24, 0.25, Math.PI - 0.25); g.stroke();
+        g.font = 'bold 34px Oswald, Arial Narrow, sans-serif'; for (const [t, y] of [['HARBOR', 250], ['CITY', 292], ['FC', 334]]) g.fillText(t, w / 2, y); }
+      else { g.font = 'bold 30px Oswald, Arial Narrow, sans-serif'; g.fillText('EST.', w / 2, 150); g.font = 'bold 54px Oswald, Arial Narrow, sans-serif'; g.fillText('1898', w / 2, 210); g.font = 'bold 22px Oswald, Arial Narrow, sans-serif'; g.fillText('THE ANCHORS', w / 2, 300); }
+    }, [1, 1]), roughness: 0.85, side: THREE.DoubleSide });
+    add('sdBannerA', ban(false)); add('sdBannerB', ban(true));
+  }
   add('sdGrass', std({ map: T.grass, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 10.5);
   // [gfx] real mowing stripes change with where you stand: the blades of one stripe lean toward you (darker), the next
   // away (bright) — and swap when you turn round. Plus a slow lush / tired variation so 105 m of turf never tiles.
@@ -370,6 +382,16 @@ export function buildMap(K) {
       const [x, z] = P(st, uf, out + 0.3); K.inst(G.box, MAT.sdFin, K.mat4(x, (yTop - 1.2) / 2, z, Math.atan2(st.o[0], st.o[1]), 0.22, yTop - 1.2, 0.6));
       K.solid(x, z, 0.11, 0.3, Math.atan2(st.o[0], st.o[1]), yTop - 1.2, 'metal');   // [hit] the fins were walk-through
     }
+    { /* [design] club banners hung down the cladding between the fins (the outside was one grey wall): crimson drops with
+         the crest, the name and the sky-blue hem, alternating with the year of the club's founding */
+      for (let uf = -L + 5, n = 0; uf < L - 3; uf += 10, n++) {
+        if (ops.some(([a, b]) => uf > a - 1.6 && uf < b + 1.6) || Math.abs(uf) < 10.5) continue;
+        const y0 = st.main ? L1 + 3.1 : 6.0, y1 = yTop - 1.6; if (y1 - y0 < 3) continue;
+        const [x, z] = P(st, uf, out + 0.05), yw = yawTo(st) + Math.PI;
+        K.xadd(new THREE.PlaneGeometry(2.2, y1 - y0), n % 2 ? MAT.sdBannerB : MAT.sdBannerA, K.mat4(x, (y0 + y1) / 2, z, yw), false);
+        const [bx2, bz2] = P(st, uf, out + 0.12); K.wbeam([bx2 - st.a[0] * 1.2, y1 + 0.05, bz2 - st.a[1] * 1.2], [bx2 + st.a[0] * 1.2, y1 + 0.05, bz2 + st.a[1] * 1.2], 0.05, 0.05, MAT.sdSteel, false);
+      }
+    }
     // a canopy over each ground-level gate
     for (const [a, b, ya] of ops) if (ya < 0.5) { const [cx, cz] = P(st, (a + b) / 2, out + 1.0); const ax = Math.abs(st.a[0]) > 0.5; K.box(cx, 3.35, cz, ax ? (b - a) / 2 + 0.8 : 1.0, 3.55, ax ? 1.0 : (b - a) / 2 + 0.8, 0, f => f === 'top' ? 'sdRoofTop' : f === 'bot' ? 'sdRoofUnder' : 'sdBand'); }
     sbox(st, -L, st.back - 0.02, L, st.back + t + 0.04, yTop - 1.2, yTop, { ...fm, [bf(st)]: 'sdBand' }, { surf: 'metal' });
@@ -514,6 +536,14 @@ export function buildMap(K) {
   }
   { const [x, z] = P(N, 28, 14.3); K.block(x, 0, z, 1.0, 0.76, 0.4, 0, f => f === 'top' ? 'darkWood' : 'cabinet', 'wood'); K.container('cabinet', x, z, 0.8, 'Referee\'s desk', 0);
     const [lx, lz] = P(N, 30.8, 10); K.block(lx, 0, lz, 0.3, 2.0, 1.2, 0, 'sdLocker', 'wood'); K.container('closet', lx, lz, 1.2, 'Officials\' lockers', 0);
+    { /* [design] the officials' room was bare walls: a slatted bench under three black match kits on pegs, a mirror over a
+         shelf, the flags and the board in their bag */
+      const [bx2, bz2] = P(N, 24.5, 11.6); K.block(bx2, 0, bz2, 0.22, 0.45, 2.4, 0, f => f === 'top' ? 'plank' : 'darkWood', 'wood');
+      for (let k = 0; k < 3; k++) { const [kx, kz] = P(N, 24.2, 10.0 + k * 1.6); K.box(kx, 1.12, kz, 0.03, 1.78, 0.26, 0, 'black'); K.box(kx, 1.7, kz, 0.035, 1.78, 0.09, 0, 'yellowPaint'); K.box(kx, 1.78, kz, 0.06, 1.82, 0.02, 0, 'chrome'); K.box(kx + 0.02, 0.9, kz, 0.03, 1.12, 0.2, 0, 'black'); }
+      const [mx2, mz2] = P(N, 27.5, CONC + 0.16); K.box(mx2, 1.15, mz2, 0.7, 1.95, 0.015, 0, 'chrome'); K.box(mx2, 1.05, mz2 - 0.1, 0.75, 1.09, 0.14, 0, 'darkWood');
+      const [gx2, gz2] = P(N, 26, 13.8); K.box(gx2, 0, gz2, 0.4, 0.3, 0.2, 0, f => f === 'top' ? 'black' : 'fabric1');
+      K.WX(G.box, MAT.yellowPaint, gx2 - 0.1, 0.3, gz2, 0.3, 0.3, 0.02, 0.22); K.WX(G.box, MAT.redPaint, gx2 + 0.15, 0.3, gz2 + 0.04, -0.2, 0.3, 0.02, 0.22);
+    }
   }
   // the grounds store: a ride-on mower, line marker, seed sacks, shelving, the red key cabinet (THE floodlight key)
   let keyC = null;
@@ -1061,23 +1091,37 @@ export function buildMap(K) {
     ];
     STY.forEach((st, si) => {
       const lit = [];
-      const map = K.ctex(256, 256, (g, w, h) => {
+      /* [design] the towers' façades, redrawn: twice the resolution on a Mac, each window set back in a reveal (a shadow
+         across its head and one side, a lit sill), sky reflected in the glass (no two panes alike), blinds and curtains
+         at all heights, a few AC boxes and open casements, rust-streaked spandrels; curtain walls get mullions and
+         dark spandrel panels. The night map lights the same windows */
+      const TR = tier() > 1 ? 256 : 512, k2 = TR / 256;
+      const map = K.ctex(TR, TR, (g, w, h) => {
+        g.scale(k2, k2); w = h = 256;
         g.fillStyle = st.wall; g.fillRect(0, 0, w, h);
-        for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(0,0,0,${0.05 * R2()})`; g.fillRect(R2() * w, R2() * h, 2, 2); }
+        for (let k = 0; k < 1400; k++) { g.fillStyle = R2() < 0.5 ? `rgba(0,0,0,${0.06 * R2()})` : `rgba(255,255,255,${0.05 * R2()})`; g.fillRect(R2() * w, R2() * h, 1.5, 1.5); }
         for (let fl = 0; fl < 4; fl++) {
-          const y0 = fl * 64; g.fillStyle = st.band; g.fillRect(0, y0 + 60, w, 4);   // the floor slab's edge
+          const y0 = fl * 64; g.fillStyle = st.band; g.fillRect(0, y0 + 60, w, 4); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, y0 + 63.2, w, 0.8);   // the floor slab's edge
+          if (st.curtain) { g.fillStyle = '#1e262e'; g.fillRect(0, y0 + 46, w, 14); }   // spandrel panels
           for (let b = 0; b < 8; b++) {
-            const x = b * 32 + (32 - st.w) / 2, y = y0 + (st.curtain ? 4 : 14), on = R2() < 0.32;
-            g.fillStyle = st.frame; g.fillRect(x - 2, y - 2, st.w + 4, st.h + 4);
-            const gr = g.createLinearGradient(0, y, 0, y + st.h); gr.addColorStop(0, '#3a4654'); gr.addColorStop(1, st.win); g.fillStyle = gr; g.fillRect(x, y, st.w, st.h);
-            if (st.curtain) { g.fillStyle = st.frame; g.fillRect(x, y + st.h * 0.7, st.w, 2); }
-            if (on) lit.push([x, y, st.w, st.h, R2()]);
+            const x = b * 32 + (32 - st.w) / 2, y = y0 + (st.curtain ? 4 : 14), on = R2() < 0.32, ww = st.w, hh = st.curtain ? 40 : st.h;
+            g.fillStyle = st.frame; g.fillRect(x - 2, y - 2, ww + 4, hh + 4);
+            const sky = 0.6 + R2() * 0.5, gr = g.createLinearGradient(0, y, 0, y + hh); gr.addColorStop(0, `rgb(${70 * sky | 0},${92 * sky | 0},${112 * sky | 0})`); gr.addColorStop(0.45, '#2c3846'); gr.addColorStop(1, st.win); g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+            g.fillStyle = 'rgba(255,255,255,0.10)'; g.beginPath(); g.moveTo(x + ww * 0.2, y); g.lineTo(x + ww * 0.45, y); g.lineTo(x + ww * 0.1, y + hh); g.lineTo(x, y + hh); g.lineTo(x, y + hh * 0.6); g.closePath(); g.fill();   // a sky glint
+            const bl = R2(); if (bl < 0.45) { g.fillStyle = bl < 0.2 ? 'rgba(220,214,196,0.85)' : 'rgba(180,170,150,0.8)'; g.fillRect(x, y, ww, hh * (0.15 + R2() * 0.6)); for (let q = y + 2; q < y + hh * 0.5; q += 2.5) { g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(x, q, ww, 0.6); } }   // blinds
+            else if (bl < 0.55) { g.fillStyle = ['rgba(150,60,50,0.8)', 'rgba(60,90,120,0.8)', 'rgba(200,180,120,0.8)'][Math.floor(R2() * 3)]; g.fillRect(x, y, ww * 0.3, hh); g.fillRect(x + ww * 0.7, y, ww * 0.3, hh); }   // curtains
+            g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, y, ww, 3); g.fillRect(x, y, 2, hh);   // the reveal's shadow
+            if (!st.curtain) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x - 3, y + hh + 2, ww + 6, 2); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x - 3, y + hh + 4, ww + 6, 1); }   // the sill
+            g.fillStyle = st.frame; if (st.curtain) { g.fillRect(x + ww / 2 - 0.6, y, 1.2, hh); g.fillRect(x, y + hh * 0.7, ww, 2); } else if (ww > 20) g.fillRect(x + ww / 2 - 0.7, y, 1.4, hh);
+            if (!st.curtain && R2() < 0.08) { g.fillStyle = '#c8c8c2'; g.fillRect(x + 2, y + hh + 4, ww - 4, 8); g.fillStyle = '#7a7a76'; for (let q = 0; q < 4; q++) g.fillRect(x + 4 + q * (ww - 8) / 4, y + hh + 6, 2, 4); }   // an AC box under the sill
+            if (on) lit.push([x, y, ww, hh, R2()]);
           }
         }
-        for (let k = 0; k < 6; k++) { const x = R2() * w; const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(30,25,20,0)'); gr.addColorStop(1, 'rgba(30,25,20,0.12)'); g.fillStyle = gr; g.fillRect(x, 0, 4, h); }   // weather streaks
+        for (let k = 0; k < 10; k++) { const x = R2() * w, y = R2() * h * 0.5; const gr = g.createLinearGradient(0, y, 0, h); gr.addColorStop(0, 'rgba(30,25,20,0)'); gr.addColorStop(0.3, 'rgba(30,25,20,0.14)'); gr.addColorStop(1, 'rgba(30,25,20,0.04)'); g.fillStyle = gr; g.fillRect(x, y, 2 + R2() * 4, h - y); }   // weather streaks
       }, [1, 1]);
-      const em = K.ctex(256, 256, (g, w, h) => {
-        g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      const em = K.ctex(TR, TR, (g, w, h) => {
+        g.scale(k2, k2);
+        g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
         for (const [x, y, ww, hh, t] of lit) { g.fillStyle = t < 0.7 ? `rgb(${230 + t * 30 | 0},${190 + t * 50 | 0},${120 + t * 60 | 0})` : '#a8c4ff'; g.fillRect(x, y, ww, hh); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y + hh * 0.55, ww, hh * 0.45); }   // (blinds half down)
       }, [1, 1]);
       add('sdTower' + si, std({ map, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 0, roughness: st.curtain ? 0.25 : 0.8, metalness: st.curtain ? 0.4 : 0 }), 14);
@@ -1099,12 +1143,17 @@ export function buildMap(K) {
       const a = k / 26 * Math.PI * 2 + R2() * 0.1, d = 135 + R2() * 25; let x = Math.cos(a) * d, z = Math.sin(a) * d;
       const hw = 7 + R2() * 9, hd = 7 + R2() * 9, h = Math.round((14 + R2() * 46) / 3.5) * 3.5, m = 'sdTower' + (k % 4);
       { const need = 112 + Math.hypot(hw + 0.4, hd + 0.4), mm = Math.max(Math.abs(x), Math.abs(z)); if (mm < need) { x *= need / mm; z *= need / mm; } }   // [hit] the ring is round, the map is square: on the diagonals the towers stood inside the fence with no box — push every one out past the bounds
-      K.box(x, 0, z, hw, h, hd, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : m);
-      K.box(x, h, z, hw + 0.25, h + 1.1, hd + 0.25, a, f => f === 'bot' ? null : 'sdTowerCap');   // the parapet
-      K.box(x + Math.cos(a) * hw * 0.3, h + 1.1, z - Math.sin(a) * hw * 0.3, hw * 0.3, h + 3.6, hd * 0.35, a, f => f === 'bot' ? null : 'sdTowerCap');   // the plant room on the roof
+      /* [design] massing: a tall tower steps back for its top floors, the masonry ones get corner piers and a cornice */
+      const step = h > 35 && k % 2 === 0, hb = step ? Math.round(h * 0.72 / 3.5) * 3.5 : h, ca = Math.cos(a), sa = Math.sin(a);
+      K.box(x, 0, z, hw, hb, hd, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : m);
+      if (step) { K.box(x, hb, z, hw + 0.2, hb + 0.6, hd + 0.2, a, f => f === 'bot' ? null : 'sdTowerCap'); K.box(x, hb, z, hw * 0.72, h, hd * 0.72, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : m); }
+      if (k % 4 !== 1) for (const [px, pz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const lx = px * (hw - 0.2), lz = pz * (hd - 0.2); K.box(x + lx * ca + lz * sa, 4.2, z - lx * sa + lz * ca, 0.45, hb, 0.45, a, f => f === 'bot' ? null : 'sdTowerCap'); }
+      const hw2 = step ? hw * 0.72 : hw, hd2 = step ? hd * 0.72 : hd;
+      K.box(x, h, z, hw2 + 0.25, h + 1.1, hd2 + 0.25, a, f => f === 'bot' ? null : 'sdTowerCap');   // the parapet
+      K.box(x + Math.cos(a) * hw2 * 0.3, h + 1.1, z - Math.sin(a) * hw2 * 0.3, hw2 * 0.3, h + 3.6, hd2 * 0.35, a, f => f === 'bot' ? null : 'sdTowerCap');   // the plant room on the roof
       K.box(x, 0, z, hw + 0.12, 4.2, hd + 0.12, a, f => f === 'top' ? 'sdTowerCap' : f === 'bot' ? null : 'sdShop');   // [fix100] the shopfronts
-      { const tx = x - Math.cos(a) * hw * 0.45, tz = z + Math.sin(a) * hw * 0.45; K.WX(G.cyl, MAT.alu, tx, h + 2.9, tz, 0, 2.6, 2.4, 2.6); K.WX(G.cyl, MAT.darkMetal, tx, h + 4.15, tz, 0, 2.7, 0.12, 2.7);   // [fix100] a water tank, AC units, an aerial
-        for (const q of [-0.5, 0.5]) K.WX(G.box, MAT.alu, x + Math.sin(a) * hd * q, h + 1.6, z + Math.cos(a) * hd * q, a, 1.6, 1.0, 1.1);
+      { const tx = x - Math.cos(a) * hw2 * 0.45, tz = z + Math.sin(a) * hw2 * 0.45; K.WX(G.cyl, MAT.alu, tx, h + 2.9, tz, 0, 2.6, 2.4, 2.6); K.WX(G.cyl, MAT.darkMetal, tx, h + 4.15, tz, 0, 2.7, 0.12, 2.7);   // [fix100] a water tank, AC units, an aerial
+        for (const q of [-0.5, 0.5]) K.WX(G.box, MAT.alu, x + Math.sin(a) * hd2 * q, h + 1.6, z + Math.cos(a) * hd2 * q, a, 1.6, 1.0, 1.1);
         if (k % 3 === 0) K.WX(G.cyl, MAT.darkMetal, x, h + 3.6 + 4, z, 0, 0.12, 8, 0.12); }
     }
   }
@@ -1167,7 +1216,7 @@ export function buildMap(K) {
     Sph(0.022, 4, 3).scale(0.6, 1, 0.8).translate(-0.088, y, z), Sph(0.022, 4, 3).scale(0.6, 1, 0.8).translate(0.088, y, z)];
   const hairK = (y, z) => [Sph(0.106, 9, 4, 0, Math.PI * 0.5).scale(0.9, 1.08, 1.02).translate(0, y + 0.012, z - 0.006), Sph(0.104, 8, 3, Math.PI * 0.5, Math.PI * 0.22).scale(0.9, 1.08, 1.0).translate(0, y + 0.012, z - 0.012)];
   const C3o = (rt, rb, h, seg) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, true);   // (open-ended: the ends are hidden anyway)
-  const ARM_SEG = LT ? 4 : 6;   // [realism] (round arms on desktop, not square tubes; phones keep 4 sides)
+  const ARM_SEG = LT ? 4 : 6;   /* [design] now used: the limbs were 4-sided on every device */   // [realism] (round arms on desktop, not square tubes; phones keep 4 sides)
   // [push] far figures shaped like the real people they hand over to: a waisted chest with rounded shoulders, arms
   // jointed at the elbow (sat: hands on the thighs, as the baked pose; stood: hanging by the sides), hands, a neck, a
   // head with eye sockets, brows, nose, mouth and ears (dark vertex shading in the skin), hair over the top AND the back
@@ -1208,14 +1257,14 @@ export function buildMap(K) {
     // hers: fuller over the back and sides, and down past the nape to the shoulders
     [new THREE.LatheGeometry((LQ ? [[0.0, 0.122], [0.09, 0.08], [0.106, 0.0], [0.097, -0.1], [0.112, -0.205]] : [[0.0, 0.122], [0.055, 0.112], [0.09, 0.08], [0.108, 0.03], [0.104, -0.03], [0.097, -0.09], [0.1, -0.15], [0.112, -0.205]]).map(([r, h]) => new THREE.Vector2(r, h)), FS + 1, Math.PI * 0.36, Math.PI * 1.28)
       .scale(0.93, 1, 0.94).translate(0, y + 0.004, z - 0.012), 1, 1]];   // (one smooth shell, crown to shoulders, round the back and sides)
-  const arms = (sh, el, wr, k, sex) => [0, 1].flatMap(i => [...(LT > 1 ? [] : [[ball(0.06 * k, sh[i], 1, 1, 1, LQ ? 4 : 5, LQ ? 3 : 4), 1, sex]]), [limb(sh[i], el[i], 0.056 * k, 0.047 * k), 1, sex], ...(LQ ? [] : [[ball(0.047 * k, el[i]), 1, sex]]), [limb(el[i], wr[i], 0.046 * k, 0.036 * k), 1, sex]]);   // (tablets / phones: no elbow caps; phones: no shoulder caps either — the chest's own shoulders are round)   // [push] (his in sleeves, hers bare)
+  const arms = (sh, el, wr, k, sex) => [0, 1].flatMap(i => [...(LT > 1 ? [] : [[ball(0.06 * k, sh[i], 1, 1, 1, LQ ? 4 : 5, LQ ? 3 : 4), 1, sex]]), [limb(sh[i], el[i], 0.056 * k, 0.047 * k, ARM_SEG), 1, sex], ...(LQ ? [] : [[ball(0.047 * k, el[i]), 1, sex]]), [limb(el[i], wr[i], 0.046 * k, 0.036 * k, ARM_SEG), 1, sex]]);   // (tablets / phones: no elbow caps; phones: no shoulder caps either — the chest's own shoulders are round)   // [push] (his in sleeves, hers bare)
   const SEAT = (() => {   // sat: hips on the seat pan (0.5 up), thighs forward, hands on the thighs (as bakePerson's 'sit')
     const sh = [-1, 1].map(k => v3(k * 0.2, 1.0, -0.075)), el = [-1, 1].map(k => v3(k * 0.225, 0.77, -0.02)), wr = [-1, 1].map(k => v3(k * 0.175, 0.66, 0.25));
     const hp = [-1, 1].map(k => v3(k * 0.095, 0.53, -0.01)), kn = [-1, 1].map(k => v3(k * 0.105, 0.54, 0.42)), an = [-1, 1].map(k => v3(k * 0.11, 0.09, 0.47));
     return {
       top: mergeF([chest(0.56, -0.06, -0.05), ...arms(sh, el, wr, 1, -1)]),
       legs: mergeF([new THREE.CylinderGeometry(0.16, 0.15, 0.17, FS, 1, true).scale(1, 1, 0.72).translate(0, 0.56, -0.03), Sph(0.16, FS, 2, Math.PI * 0.5, Math.PI * 0.5).scale(1, 0.4, 0.72).translate(0, 0.475, -0.03),
-        ...[0, 1].flatMap(i => [limb(hp[i], kn[i], 0.088, 0.068), ball(0.066, kn[i]), limb(kn[i], an[i], 0.062, 0.045), [new THREE.BoxGeometry(0.095, 0.075, 0.24).translate(an[i].x, 0.04, an[i].z + 0.06), 0.8]])]),
+        ...[0, 1].flatMap(i => [limb(hp[i], kn[i], 0.088, 0.068, ARM_SEG), ball(0.066, kn[i]), limb(kn[i], an[i], 0.062, 0.045, ARM_SEG), [new THREE.BoxGeometry(0.095, 0.075, 0.24).translate(an[i].x, 0.04, an[i].z + 0.06), 0.8]])]),
       head: mergeF([...head(1.27, -0.045), ...[0, 1].map(i => ball(0.042, v3(wr[i].x * 0.97, 0.645, 0.3), 0.85, 0.55, 1.45)), ...arms(sh, el, wr, 0.86, 1)]),
       hair: mergeF(hair(1.27, -0.045)),
     };
@@ -1226,7 +1275,7 @@ export function buildMap(K) {
     return {
       top: mergeF([chest(0.95, 0), ...arms(sh, el, wr, 1, -1)]),
       legs: mergeF([new THREE.CylinderGeometry(0.158, 0.152, 0.16, FS, 1, true).scale(1, 1, 0.68).translate(0, 0.96, 0), Sph(0.158, FS, 2, Math.PI * 0.5, Math.PI * 0.5).scale(1, 0.4, 0.68).translate(0, 0.88, 0),
-        ...[0, 1].flatMap(i => [limb(hp[i], kn[i], 0.086, 0.062), ball(0.06, kn[i]), limb(kn[i], an[i], 0.058, 0.043), [new THREE.BoxGeometry(0.1, 0.075, 0.26).translate(an[i].x, 0.037, 0.045), 0.8]])]),
+        ...[0, 1].flatMap(i => [limb(hp[i], kn[i], 0.086, 0.062, ARM_SEG), ball(0.06, kn[i]), limb(kn[i], an[i], 0.058, 0.043, ARM_SEG), [new THREE.BoxGeometry(0.1, 0.075, 0.26).translate(an[i].x, 0.037, 0.045), 0.8]])]),
       head: mergeF([...head(1.63, 0.01), ...[0, 1].map(i => ball(0.042, v3(wr[i].x, 0.845, 0.04), 0.7, 1.35, 0.6)), ...arms(sh, el, wr, 0.86, 1)]),
       hair: mergeF(hair(1.63, 0.01)),
     };
@@ -1269,13 +1318,85 @@ export function buildMap(K) {
   };
   // 60% fewer fans everywhere (seats and the standing crowd), and fewer again on phones / tablets; an even spread,
   // picked without touching the layout's random sequence
-  const keep = 0.4 * (LT > 1 ? 0.2 : LT ? 0.4 : 1) /* [mob] half again on phones / tablets */, thin = l => l.filter((f, i) => (i * 0.6180339887) % 1 < keep);
+  const keep = 0.4 * (LT > 1 ? 0.16 : LT ? 0.4 : 1) /* [mob] half again on phones / tablets */ /* [design] phones 0.2 → 0.16: the painted cards (CARDS) fill the stands for less */, thin = l => l.filter((f, i) => (i * 0.6180339887) % 1 < keep);
   // (nobody standing inside a wall, a van, a coach, a hut or a crowd barrier)
   const clear = ([x, z]) => !W.boxes.some(b => !b.fan && b.y0 < 1.5 && b.y1 > 0.2 && Math.abs((x - b.x) * b.c - (z - b.z) * b.s) < b.hx + 0.3 && Math.abs((x - b.x) * b.s + (z - b.z) * b.c) < b.hz + 0.3);
   const farSeat = people(dress(thin(fans), true), SEAT, true), farStand = people(dress(thin(standers).filter(clear), false), STAND, false);
   // the seated fans on their feet (the evacuation): the same people standing — and walking out (stadium.evac.js moves them)
   const farUp = people(farSeat.list, STAND, false, true);
   for (const im of farUp.parts) { im.visible = false; im.frustumCulled = false; }
+  /* [design] the full house: every seated fan the 3D crowd leaves out (60% on a Mac, ~92% on a phone — the stands looked
+     half empty) is a painted card instead — a seated fan in his shirt, front or back (whichever way you're looking at
+     him from), turned to face you about the vertical (no thin edges from along a stand), lit like the seats, thinning
+     and leaving with the rest (cKeep / eT), and dithered out inside ~18 m where the 3D crowd and the real people are.
+     One draw, 2 triangles a fan (~15k across the ground), one small atlas: cheaper than a hundred 3D figures. */
+  const CARDS = (() => {
+    const left = fans.filter((f, i) => !((i * 0.6180339887) % 1 < keep)); if (!left.length || Q_HAS('nocards')) return null;
+    const cw = LT > 1 ? 16 : 32, ch = cw * 2, COLS = 16, NS = SHIRT.length, cv = document.createElement('canvas');
+    cv.width = cw * COLS; cv.height = ch * NS * 2; const g = cv.getContext('2d'), RC = rng(4242), hx = c => '#' + c.getHexString();
+    const looks = Array.from({ length: COLS }, (_, i) => ({ skin: hx(SKIN[i % SKIN.length]), hair: hx(HAIR[(i * 3 + 1) % HAIR.length]), fem: i % 3 === 2, cap: i % 5 === 1 }));
+    const shade = (c, k) => { const o = new THREE.Color(c).multiplyScalar(k); return hx(o); };
+    for (let si = 0; si < NS; si++) for (let back = 0; back < 2; back++) for (let ci = 0; ci < COLS; ci++) {
+      const L = looks[ci], shirt = hx(SHIRT[si]), legs = hx(JEANS[(ci * 5 + si) % JEANS.length]), x0 = ci * cw, y0 = (si * 2 + back) * ch;
+      g.setTransform(cw / 0.6, 0, 0, -ch / 1.4, x0 + cw / 2, y0 + ch);   // metres: 0.6 wide, 1.4 tall, origin bottom-middle, y up
+      const rr = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+      const el = (x, y, rx, ry, c, a0 = 0, a1 = Math.PI * 2) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry, 0, a0, a1); g.fill(); };
+      const sw = L.fem ? 0.185 : 0.215;
+      if (!back) { for (const s of [-1, 1]) { rr(s * 0.1 - 0.05, 0.08, 0.1, 0.44, legs); rr(s * 0.1 - 0.06, 0.0, 0.12, 0.09, '#1c1a18'); } rr(-0.17, 0.47, 0.34, 0.13, shade(legs, 1.15)); }
+      // the torso: waist to rounded shoulders, darker at the sides (a lit front, turning away)
+      g.fillStyle = shirt; g.beginPath(); g.moveTo(-0.15, 0.56); g.lineTo(0.15, 0.56); g.lineTo(sw, 0.95); g.quadraticCurveTo(sw, 1.04, sw - 0.06, 1.05); g.lineTo(-sw + 0.06, 1.05); g.quadraticCurveTo(-sw, 1.04, -sw, 0.95); g.closePath(); g.fill();
+      const gr = g.createLinearGradient(-sw, 0, sw, 0); gr.addColorStop(0, 'rgba(0,0,0,0.32)'); gr.addColorStop(0.3, 'rgba(0,0,0,0)'); gr.addColorStop(0.7, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.32)'); g.fillStyle = gr; g.fill();
+      // the arms: sleeves down the sides, forearms in to the lap (front) / by the sides (back), hands
+      for (const s of [-1, 1]) { g.fillStyle = shade(shirt, 0.82); g.beginPath(); g.moveTo(s * (sw - 0.01), 1.0); g.lineTo(s * (sw + 0.045), 0.93); g.lineTo(s * (sw + 0.03), 0.66); g.lineTo(s * (sw - 0.05), 0.66); g.closePath(); g.fill();
+        if (!back) { rr(Math.min(s * 0.13, s * (sw - 0.03)), 0.6, Math.abs(sw - 0.16), 0.07, shade(shirt, 0.75)); el(s * 0.13, 0.62, 0.035, 0.03, L.skin); } else el(s * (sw + 0.01), 0.64, 0.032, 0.035, L.skin); }
+      if (!back && si !== 5) rr(-0.035, 0.98, 0.07, 0.07, shade(shirt, 0.6));   // (a collar's shadow)
+      rr(-0.04, 1.03, 0.08, 0.1, shade(L.skin, 0.8));   // the neck
+      el(0, 1.25, 0.085, 0.105, L.skin);   // the head
+      if (!back) {
+        el(0, 1.3, 0.09, 0.08, L.cap ? shirt : L.hair, Math.PI * 0.02, Math.PI * 0.98);   // hair (or a club cap) over the top
+        if (L.fem) for (const s of [-1, 1]) rr(s * 0.08 - 0.03, 1.08, 0.06, 0.22, L.hair);
+        rr(-0.05, 1.255, 0.03, 0.015, 'rgba(30,20,15,0.6)'); rr(0.02, 1.255, 0.03, 0.015, 'rgba(30,20,15,0.6)'); rr(-0.025, 1.19, 0.05, 0.012, 'rgba(90,40,30,0.55)');
+      } else {
+        el(0, 1.255, 0.09, 0.1, L.cap ? shirt : L.hair); if (L.fem) rr(-0.09, 1.06, 0.18, 0.2, L.hair);
+        if (RC() < 0.5 && si < 3) rr(-0.07, 0.72, 0.14, 0.16, shade(shirt, si === 0 ? 2.2 : 0.5));   // a number on the back of a replica shirt
+      }
+      const og = g.createLinearGradient(0, 0, 0, 1.4); og.addColorStop(0, 'rgba(0,0,0,0.35)'); og.addColorStop(0.45, 'rgba(0,0,0,0)'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = og; g.fillRect(-0.3, 0, 0.6, 1.4); g.globalCompositeOperation = 'source-over';
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 2; tex.generateMipmaps = true;
+    const n = left.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), info = new Float32Array(n * 16), col = new Float32Array(n * 12), idx = new (n * 4 > 65535 ? Uint32Array : Uint16Array)(n * 6);
+    const CK = rng(5151);
+    left.forEach((f, i) => {
+      const [x, y, z, yaw, ci] = f, si = CK() < 0.2 ? 3 + Math.floor(CK() * 3) : ci, cc = Math.floor(CK() * COLS), rank = CK(), go = 0.6 + CK() * 8.5, b = 0.8 + CK() * 0.3;
+      for (let k = 0; k < 4; k++) {
+        const j = i * 4 + k, cx = k & 1, cy = k >> 1;
+        pos.set([x, y, z], j * 3); uv.set([cx, cy], j * 2); col.set([b, b, b], j * 3);
+        info.set([(cc + cx) / COLS, (si * 2 + 1 - cy) / (NS * 2), yaw, Math.floor(rank * 100) * 100 + go], j * 4);   // (the cell's corner; the fan's yaw; rank and when he goes, packed)
+      }
+      const q = i * 4; idx.set([q, q + 1, q + 2, q + 2, q + 1, q + 3], i * 6);
+    });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('aCard', new THREE.BufferAttribute(info, 4)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingSphere(); geo.boundingSphere.radius += 2;
+    const m = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.9, alphaTest: 0.45 });
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, crowdUni);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+uniform float cT, cCheer, cKeep, eT; attribute vec4 aCard; varying float vCF;`).replace('#include <beginnormal_vertex>', `vec2 cTo = cameraPosition.xz - position.xz; float cD = length(cTo); cTo /= max(cD, 1e-3);
+        vec2 cFw = vec2(sin(aCard.z), cos(aCard.z)); float cBk = step(dot(cTo, cFw), 0.0);
+        vec3 objectNormal = normalize(vec3(cFw.x, 0.6, cFw.y) * (1.0 - 2.0 * cBk) + vec3(0.0, 0.9, 0.0));`).replace('#include <begin_vertex>', `float cRk = floor(aCard.w / 100.0) / 100.0, cGo = aCard.w - floor(aCard.w / 100.0) * 100.0;
+        float cOn = step(cRk, cKeep) * step(eT, cGo);
+        float cBob = max(0.0, sin(cT * 7.0 + cGo * 9.0)) * cCheer * 0.07;
+        vec3 transformed = position + (vec3(cTo.y, 0.0, -cTo.x) * (uv.x - 0.5) * 0.6 + vec3(0.0, uv.y * 1.4 + cBob, 0.0)) * cOn;
+        vCF = cOn * smoothstep(15.0, 19.0, cD) * clamp((cGo - eT) / 0.6, 0.0, 1.0);
+        vMapUv = vec2(aCard.x, 1.0 - (aCard.y + cBk / ${(NS * 2).toFixed(1)}));`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCF;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      { ${IGN} if (cIgn >= vCF) discard; }`);
+    };
+    m.customProgramCacheKey = () => 'sdCards1';
+    const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.castShadow = false; crowd.add(mesh);
+    return { mesh, n };
+  })();
 
   // ---- real people up close: the nearest few dozen fans are the game's own character models (posed and baked once:
   // standing in the idle, or sat down), each recoloured to that fan's shirt, trousers, skin and hair. The far figure
@@ -1349,7 +1470,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
   // The pool is built a body at a time after the bakes; a hand-over is at most two new people a tick.
   const SOL = { per: LT > 1 ? 1 : LT ? 2 : 4, pool: [], fail: 0 };   // [mob] (phones: one rigged body per kind)
   STADIUM.sol = SOL;   // (test hook)
-  STADIUM.crowdT = { farSeat, farStand, farUp, REAL, NEAR, KIND_IDS };   // [push] (test hook: the crowd's lists)
+  STADIUM.crowdT = { farSeat, farStand, farUp, REAL, NEAR, KIND_IDS, CARDS };   /* [design] CARDS */   // [push] (test hook: the crowd's lists)
   const ckey = (far, i) => 'sdcrowd:' + (far.seated ? 's' : 'p') + i;
   const hx = c => { tmpCol.copy(c); return tmpCol.getHex(); }, tmpCol = new THREE.Color();
   const nearIdx = (list, hex, rgbOf) => { const r = hex >> 16 & 255, g = hex >> 8 & 255, b = hex & 255; let bi = 0, bd = 1e9; list.forEach((c, k) => { const [r2, g2, b2] = rgbOf(c), d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2; if (d < bd) { bd = d; bi = k; } }); return bi; };
@@ -1654,6 +1775,7 @@ uniform float cT, cCheer, cKeep; attribute float aRank; attribute vec3 iShirt, i
     lz: { x: 0, z: 0, yaw: Math.PI / 2 },
     lzName: 'the centre circle',
     spawns, bounds: W.bounds, preset: 'stadium', ambient: 'city',
+    sky: { day: { zen: 0x4c6888, hor: 0xc2baa8, fog: 0xa2a2a0 }, cloud: 0.42, overcast: false, night: { hor: 0x3a2a22 }, mood: 'city-floodlit' },   /* [design] info.sky (see prison.js) */
     names: { lz: 'the centre circle', town: 'Harbor City', stadium: 'Harbor City Stadium', home: HOME.name, away: AWAY.name, switch: 'the floodlight switch room' },
     notes, spots: SPOTS,
   };

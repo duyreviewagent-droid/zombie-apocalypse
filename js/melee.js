@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { boneMap } from './rig.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
-import { weld } from './weapons.js';   // [realism]
+import { weld, fpWeight, fpEye } from './weapons.js';   // [realism] [design] fpWeight/fpEye: first person framing
 
 export const MELEE = {
   fists: { id: 'fists', name: 'FISTS', dmg: 13, reach: 1.1, stam: 6, anims: ['Punch_Jab', 'Punch_Cross'], rate: 1.25, blunt: true, knock: 0.35, dur: Infinity, head: 1.8 },
@@ -242,6 +242,37 @@ const qS = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), UPV = new TH
 const dampK = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 // these captured swings wind up slowly for a long time: start them a beat before the blow, so every swing has the same rhythm
 const LEAD = { Sword_Regular_C: 0.42, Sword_Attack: 0.5 };
+const fF = new THREE.Vector3(), fU = new THREE.Vector3(), fR = new THREE.Vector3();   // [design]
+// [design] first-person swings: hand position p and the weapon's pointing axis s (x right, y up, z ahead of the eye) at
+// the ready (R), the top of the wind-up (W), the blow (H) and the end of the follow-through (F); m = which way the edge
+// travels at the blow. Picked per weapon and per swing of the combo.
+const FPK = {   // (hand points kept inside the arm's reach from the right shoulder, ~0.5 m: a stretched arm fills the screen)
+  ready: { R: [[0.16, -0.22, 0.36], [-0.38, 0.62, 0.72]] },
+  ready2: { R: [[0.13, -0.25, 0.36], [-0.38, 0.62, 0.72]] },
+  swing: { W: [[0.3, 0.0, 0.18], [0.6, 0.75, -0.25]], H: [[0.08, -0.3, 0.3], [-0.85, 0.3, 0.45]], F: [[-0.16, -0.36, 0.2], [-0.6, 0.0, -0.8]], m: [-1, 0, 0.25] },
+  back: { W: [[-0.06, -0.12, 0.24], [-0.75, 0.6, -0.2]], H: [[0.0, -0.3, 0.3], [0.78, 0.42, 0.46]], F: [[0.36, -0.36, 0.14], [0.6, 0.0, -0.75]], m: [1, 0, 0.25] },
+  chop: { W: [[0.1, 0.02, 0.22], [0.05, 0.6, -0.8]], H: [[0.08, -0.3, 0.3], [-0.05, 0.1, 1]], F: [[0.06, -0.44, 0.2], [0, -0.7, 0.7]], m: [0, -1, 0.3] },
+  slash: { W: [[0.28, 0.04, 0.16], [0.45, 0.85, -0.2]], H: [[0.07, -0.28, 0.3], [-0.7, 0.15, 0.7]], F: [[-0.16, -0.4, 0.18], [-0.6, -0.6, 0.4]], m: [-0.8, -0.6, 0.2] },
+  slashB: { W: [[-0.06, 0.0, 0.22], [-0.5, 0.82, -0.2]], H: [[0.02, -0.28, 0.3], [0.66, 0.3, 0.7]], F: [[0.36, -0.4, 0.14], [0.6, -0.6, 0.4]], m: [0.8, -0.6, 0.2] },
+  stab: { W: [[0.17, -0.28, 0.16], [0, 0.15, 1]], H: [[0.07, -0.2, 0.34], [0, 0.05, 1]], F: [[0.09, -0.22, 0.3], [0, 0.05, 1]], m: [0, 0, 1], stab: true },
+};
+const _k = { p: [0, 0, 0], s: [0, 0, 0], m: [0, 0, 1], stab: false };
+const _ease = (a, b, t) => { const k = Math.max(0, Math.min(1, (t - a) / Math.max(1e-4, b - a))); return k * k * (3 - 2 * k); };
+const _mix = (A, B, k, o) => { for (let i = 0; i < 3; i++) o[i] = A[i] + (B[i] - A[i]) * k; return o; };
+function fpKeys(W, S, combo, two) {
+  const R = (two ? FPK.ready2 : FPK.ready).R;
+  if (!S) { _k.p = R[0]; _k.s = R[1]; _k.m = [0, 0, 1]; _k.stab = false; return _k; }
+  const n = (combo + 1) % 2, nm = S.name || '';
+  const st = W.id === 'knife' ? (nm.startsWith('Punch') ? FPK.stab : FPK.slash) : W.heavy ? FPK.chop : W.blunt ? (n ? FPK.back : FPK.swing) : (n ? FPK.slashB : FPK.slash);
+  // times: the wind-up peaks a little before the blow, the follow-through runs on to ~45 % of what's left, then home
+  const t = S.t, h = Math.max(0.12, S.hitAt), w = h * 0.72, f = h + (S.end - h) * 0.45, e = S.end;
+  const p = [0, 0, 0], s = [0, 0, 0];
+  if (t < w) { const k = _ease(0, w, t); _mix(R[0], st.W[0], k, p); _mix(R[1], st.W[1], k, s); }
+  else if (t < h) { const k = _ease(w, h, t); _mix(st.W[0], st.H[0], k, p); _mix(st.W[1], st.H[1], k, s); }
+  else if (t < f) { const k = _ease(h, f, t); _mix(st.H[0], st.F[0], k, p); _mix(st.H[1], st.F[1], k, s); }
+  else { const k = _ease(f, e, t); _mix(st.F[0], R[0], k, p); _mix(st.F[1], R[1], k, s); }
+  _k.p = p; _k.s = s; _k.m = st.m; _k.stab = !!st.stab && t > w * 0.5 && t < f; return _k;
+}
 export class Melee {
   constructor(sol, scene, swings) {
     this.sol = sol; this.scene = scene; this.swings = swings;
@@ -314,16 +345,33 @@ export class Melee {
   pose(visible) {
     const id = this.cur;
     for (const k in this.meshes) if (k !== id) this.meshes[k].visible = false;
-    if (id === 'fists') { this.fist(); return; }
+    if (id === 'fists') { this.fpFists(visible); this.fist(); return; }   // [design]
     const sol = this.sol, show = visible && sol.visible;
     // resting on the shoulder: the right hand comes up in front of the shoulder, the handle laid back over it
-    if (show && this.restW > 0.01 && !this.busy[1] && this.meshes[id]) {
+    // [design] first person: between swings the weapon is held up at the ready, low right in your view (the swings
+    // themselves are the animation's); it never goes up on the shoulder out of sight
+    const fw = show ? fpWeight(sol) : 0;
+    this.fpW = (this.fpW || 0) + (fw * (this.busy[1] || (this.swing && this.swing.push) ? 0 : 1) - (this.fpW || 0)) * 0.3;   // [design] (swings too: they're keyed below)
+    const restW = this.restW * (1 - fw);
+    if (show && restW > 0.01 && !this.busy[1] && this.meshes[id]) {
       const yaw = sol.yaw + (sol.twist || 0), fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw);
       const T = this.TR, sh = sol.B.RightArm.getWorldPosition(tA);
       T.p.set(sh.x + fx * 0.2 + lx * 0.07, sh.y - 0.2, sh.z + fz * 0.2 + lz * 0.07);
       T.s.set(-fx * 0.6 - lx * 0.12, 0.8, -fz * 0.6 - lz * 0.12).normalize();
       T.f.set(lx, 0, lz).addScaledVector(T.s, -(lx * T.s.x + lz * T.s.z)).normalize();
-      sol.reach(1, T, this.restW);
+      sol.reach(1, T, restW);
+    }
+    if (show && this.fpW > 0.01 && this.meshes[id]) {   // [design]
+      const y = sol.aimYaw ?? sol.yaw, pt = Math.max(-0.7, Math.min(0.6, sol.aimPitch || 0)), two = !!this.W.twoHand, T = this.TR;
+      fF.set(Math.sin(y) * Math.cos(pt), Math.sin(pt), Math.cos(y) * Math.cos(pt)); fU.set(-Math.sin(y) * Math.sin(pt), Math.cos(pt), -Math.cos(y) * Math.sin(pt)); fR.crossVectors(fF, fU);
+      // the weapon's own swing, keyed in view space: wind-up, the blow through the middle of the screen, the follow-through
+      // and back to the ready (a knife stabs, a bat swings flat and back-hands, an axe chops down, a blade cuts across)
+      const S = this.swing, K = fpKeys(this.W, S, this.combo, two);
+      const v = (a, out) => out.set(0, 0, 0).addScaledVector(fR, a[0]).addScaledVector(fU, a[1]).addScaledVector(fF, a[2]);
+      fpEye(sol, T.p).add(v(K.p, tA)); v(K.s, T.s).normalize();
+      if (K.stab) { T.f.copy(fF); T.s.copy(fU); }
+      else { v(K.m, T.f); T.f.addScaledVector(T.s, -T.f.dot(T.s)); if (T.f.lengthSq() < 1e-4) T.f.copy(fF).addScaledVector(fR, -0.4); T.f.addScaledVector(T.s, -T.f.dot(T.s)).normalize(); }
+      sol.reach(1, T, this.fpW);
     }
     if (!this.place(visible)) return;
     // curl the fingers round it (reach to where the hand already is: only the curl changes) — unless the hand is
@@ -365,6 +413,24 @@ export class Melee {
     return true;
   }
   // empty hands make fists — but not a hand that's reaching for something, holding something, or on the backpack
+  // [design] first person, bare-handed: both fists up in a guard in the lower part of the view; a jab drives the lead
+  // (left) fist out and back, a cross the right, each with a little wind-up and a snap back to the guard
+  fpFists(visible) {
+    const sol = this.sol, fw = visible && sol.visible ? fpWeight(sol) : 0, S = this.swing;
+    this.fpW = (this.fpW || 0) + (fw * (S && S.push ? 0 : 1) - (this.fpW || 0)) * 0.3;
+    if (this.fpW < 0.01) return;
+    const y = sol.aimYaw ?? sol.yaw, pt = Math.max(-0.7, Math.min(0.6, sol.aimPitch || 0));
+    fF.set(Math.sin(y) * Math.cos(pt), Math.sin(pt), Math.cos(y) * Math.cos(pt)); fU.set(-Math.sin(y) * Math.sin(pt), Math.cos(pt), -Math.cos(y) * Math.sin(pt)); fR.crossVectors(fF, fU);
+    const t = S ? S.t : 0, h = S ? Math.max(0.1, S.hitAt) : 1, e = S ? S.end : 1;
+    const out = !S ? 0 : t < h * 0.35 ? -0.25 * _ease(0, h * 0.35, t) : t < h ? -0.25 + 1.25 * _ease(h * 0.35, h, t) : 1 - _ease(h, e, t);   // wind back, punch, return
+    const cross = S && /Cross/.test(S.name || ''), bob = Math.sin(performance.now() / 260) * 0.004;
+    for (const side of [1, -1]) {
+      const T = side > 0 ? this.TR : this.TL, act = S && (cross ? side > 0 : side < 0) ? out : 0;
+      fpEye(sol, T.p).addScaledVector(fR, side > 0 ? 0.13 - act * 0.08 : -0.12 + act * 0.1).addScaledVector(fU, -0.13 + act * 0.06 + bob).addScaledVector(fF, 0.3 + act * 0.12);
+      T.f.copy(fF).addScaledVector(fU, 0.1 - act * 0.1).normalize(); T.s.copy(fR).multiplyScalar(side > 0 ? -1 : 1).addScaledVector(fU, 0.35).normalize();   /* knuckles forward, thumbs in and up */ T.s.addScaledVector(T.f, -T.s.dot(T.f)).normalize();
+      const c0 = T.curl; T.curl = 1; if (!this.busy[side]) sol.reach(side, T, this.fpW); T.curl = c0;
+    }
+  }
   fist() { if (!this.busy[1]) this.sol.curlFingers(1, 1.05, 1); if (!this.busy[-1]) this.sol.curlFingers(-1, 1.05, 1); }
   tip(out) { const m = this.meshes[this.cur]; if (!m) return this.sol.B.RightHand.getWorldPosition(out); return out.set(0, m.userData.tip, 0).applyQuaternion(m.quaternion).add(m.position); }
   hideAll() { for (const k in this.meshes) this.meshes[k].visible = false; }

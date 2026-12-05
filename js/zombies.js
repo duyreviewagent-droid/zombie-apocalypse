@@ -37,7 +37,7 @@ function zombify(src, slot, variant, mouthY = 1.57, amt = null) {
   const LK = lkOf(src);   // a look's dye (looks.js): the dead wear the same clothes and skin, dyed the same way first
   m.metalness = 0; m.metalnessMap = null;
   const v = variant;
-  m.roughness = slot === 'skin' ? 0.62 : slot === 'eye' ? 0.15 : slot === 'mixed' ? 0.8 : 0.95;
+  m.roughness = slot === 'skin' ? 0.74 : slot === 'eye' ? 0.15 : slot === 'mixed' ? 0.8 : 0.95;
   const U = {
     zSlot: { value: SLOTN[slot] }, zSeed: { value: v * 7.31 + 1.7 },
     zTint: { value: new THREE.Color([0x92a08c, 0x9ea094, 0x889a94, 0xa4a69a][v % 4]) },   // [extra] cooler grey-green
@@ -86,16 +86,17 @@ ${LK ? LK.decl : ''}
         float blood = 0.0, hairW = 0.0;
         // blood from the mouth down the chin, neck and front of the shirt
         float front = smoothstep(0.0, 0.08, vBind.z);
-        float mouth = smoothstep(0.07, 0.0, abs(vBind.y - zMouthY)) * smoothstep(0.06, 0.0, abs(vBind.x)) * front;
+        float mouth = smoothstep(0.05, 0.0, abs(vBind.y - zMouthY + 0.01)) * smoothstep(0.045, 0.0, abs(vBind.x)) * front;   // [design] round the lips and down the chin, not a red blush over both cheeks
         float drip = smoothstep(zMouthY + 0.05, zMouthY - 0.47, vBind.y) * smoothstep(zMouthY - 0.62, zMouthY - 0.37, vBind.y + zf(vec3(vBind.x * 30.0, 0.0, zSeed)) * 0.4) * smoothstep(0.16, 0.0, abs(vBind.x + (zf(vec3(vBind.y * 6.0, zSeed, 1.0)) - 0.5) * 0.25)) * front;
         // splashes run downward (stretched tall), never round polka dots
         float splat = smoothstep(0.66, 0.72, zf(vec3(P.x * 0.7, P.y * 0.25, P.z * 0.7) + 11.0)) * zBlood;
         // --- dead skin: corpse-grey (dark skin lifted toward the same grey), veins, bruising
         vec3 dead = mix(vec3(L), vec3(0.45), 0.35) * zTint * min(zPale, 1.0);   // [extra] no 1.25 boost: grey, not glowing
         vec3 cs = mix(c, dead, 0.82);
-        float vein = 1.0 - smoothstep(0.0, 0.035, abs(zf(P * 1.6) - 0.5));
-        cs = mix(cs, vec3(0.22, 0.2, 0.28), vein * 0.45);
-        float bruise = smoothstep(0.55, 0.75, zf(P * 0.5 + 5.0));
+        float zbn = zf(P * 0.5 + 5.0);   // [design] one blotch noise: the bruises, and where the veins show (in patches, not a net of glossy worms all over)
+        float vein = (1.0 - smoothstep(0.0, 0.022, abs(zf(P * 1.6) - 0.5))) * smoothstep(0.4, 0.62, zbn);
+        cs = mix(cs, vec3(0.2, 0.17, 0.24), vein * 0.32);
+        float bruise = smoothstep(0.55, 0.75, zbn);
         cs = mix(cs, vec3(0.35, 0.28, 0.3), bruise * 0.45);
         cs *= 0.85 + zf(P * 3.0) * 0.25;
         cs *= 1.0 - pow(1.0 - abs(zn(P * 22.0) * 2.0 - 1.0), 8.0) * 0.06 * smoothstep(1.3, 1.5, vBind.y);   // [extra-i] fine short wrinkles on the face/neck only (the old contour-line creases looked like worms)
@@ -111,7 +112,7 @@ ${LK ? LK.decl : ''}
         vec3 meat = mix(vec3(0.36, 0.05, 0.035), vec3(0.07, 0.008, 0.006), smoothstep(wT + 0.02, wT + 0.09, wn));
         meat = mix(meat, vec3(0.62, 0.48, 0.3), smoothstep(wT + 0.01, wT + 0.025, wn) * (1.0 - smoothstep(wT + 0.025, wT + 0.045, wn)) * 0.55);
         cs = mix(cs, meat, wound);
-        float zRS = (-wound * smoothstep(wT, wT + 0.1, wn) * 0.006 + wRim * 0.0018 + vein * 0.0007) * (1.0 - mouth);
+        float zRS = (-wound * smoothstep(wT, wT + 0.1, wn) * 0.006 + wRim * 0.0018 + vein * 0.0003) * (1.0 - mouth);
         float bs = max(mouth * 1.2, max(drip * 0.8 * zBlood, splat * 0.6));
         // --- clothes: another colour, filthy, torn, whites gone yellow-grey, soaked down the front, mud on the shoes
         vec3 cc = zhue(c, zHue);
@@ -140,7 +141,7 @@ ${LK ? LK.decl : ''}
         float clothW = 0.0;   // [extra] blood soaks INTO cloth (multiply): white goes maroon, never pink
         if (zSlot < 0.5) { c = cs; blood = bs; zRel = zRS; zWet = wound; }
         else if (zSlot < 1.5) { c = cc; blood = bc; zRel = zRC; clothW = 1.0; }
-        else if (zSlot < 2.5) { c = mix(c, vec3(0.78, 0.76, 0.66), 0.85); }      // eyes: milky, clouded over
+        else if (zSlot < 2.5) { c = mix(c, vec3(0.7, 0.69, 0.6), 0.74); }      // eyes: milky, clouded over ([design] a ghost of the iris left: not blank white ovals)
         else if (zSlot < 3.5) { c = c * vec3(0.8, 0.68, 0.45); blood = 0.5; }     // teeth: yellow-brown, bloody
         else if (zSlot < 4.5) { c = ch; hairW = 1.0; }
         else {   // one mesh for everything (skin, clothes, hair): sort the texels by colour
@@ -166,8 +167,8 @@ ${LK ? LK.decl : ''}
         diffuseColor.rgb *= c;
         diffuseColor.a *= texel.a;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.32, blood * 0.8 * (1.0 - zDry * 0.7) * zAmt);   // fresh blood is wet
-        roughnessFactor = mix(roughnessFactor, 0.22, zWet * zAmt);   // [zReal] wet blood and open flesh glisten
+        roughnessFactor = mix(roughnessFactor, 0.4, blood * 0.8 * (1.0 - zDry * 0.7) * zAmt);   // fresh blood is wet
+        roughnessFactor = mix(roughnessFactor, 0.36, zWet * zAmt);   // [zReal] wet blood and open flesh glisten ([design] a sheen, not a mirror: 0.22 flared in full sun)
         roughnessFactor = mix(roughnessFactor, 0.9, hairW * zAmt);`)
       // [zReal] relief: the height above (metres) tilts the lighting normal (screen-space bump, scale-independent)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -182,7 +183,7 @@ ${LK ? LK.decl : ''}
         }
         #endif`);
     // [gfx] the finish: a cold rim on dead skin, fuzz on the rags, the hair's highlight dulled; eyes and teeth left out
-    chFinish(sh, { skin: '(step(zSlot, 0.5) + step(4.5, zSlot) * max(0.0, 1.0 - clothW - hairW))', cloth: 'clothW', hair: 'hairW * 0.05', tint: 'mix(vec3(1.0), vec3(0.8, 1.0, 0.9), zAmt)' });   // [gfx-i] dead hair stays matte (no satin strand sheen in sun)
+    chFinish(sh, { skin: '(step(zSlot, 0.5) + step(4.5, zSlot) * max(0.0, 1.0 - clothW - hairW)) * (1.0 - min(1.0, zWet * 1.5))', cloth: 'clothW', hair: 'hairW * 0.05', tint: 'mix(vec3(1.0), vec3(0.8, 1.0, 0.9), zAmt)' });   // [gfx-i] dead hair stays matte (no satin strand sheen in sun)
     // [gfx] wet flesh and fresh blood: a sharp, bright glint off the wound
     sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight *= 1.0 - zWet * zAmt * 0.18 * (1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))));
       #include <opaque_fragment>`);
@@ -451,6 +452,7 @@ export function wake(u, x, z, opts = {}) {
   u.specT = sp;
   applyBoss(u, bt);
   applySpec(u, sp, opts);   // [content]
+  bossLook(u);   // [design] each boss its own silhouette and mutations (after the spec, which resets the shape)
   if (!Z.list.includes(u)) Z.list.push(u);
   if (u.bossT && BOSSH.rolled) BOSSH.rolled(u, rolled);
   return u;
@@ -463,7 +465,7 @@ const BULK = ['Spine', 'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulde
 const bq = new THREE.Matrix3(), bm4 = new THREE.Matrix4();
 const BIG = { s1: [1.12, 1, 1.1], s2: [1.08, 1.02, 1.06], neck: [1.08, 1, 1.08], arm: [1.1, 1.1, 1.1], upLeg: [1.14, 1, 1.14], leg: [1.06 / 1.14, 1, 1.06 / 1.14] };
 export const SHAPES = {   // [content]
-  bloater: { sp: [1.3, 1, 1.42], s1: [1.2, 1, 1.28], s2: [1.06, 1.01, 1.08], neck: [1.1, 1, 1.1], arm: [1.14, 1.02, 1.14], upLeg: [1.18, 1, 1.18], leg: [1.08 / 1.18, 1, 1.08 / 1.18] },
+  bloater: { sp: [1.42, 1.02, 1.62], s1: [1.26, 1, 1.36], s2: [1.08, 1.01, 1.1], neck: [1.1, 1, 1.1], arm: [1.14, 1.02, 1.14], upLeg: [1.18, 1, 1.18], leg: [1.08 / 1.18, 1, 1.08 / 1.18] },
   screamer: { s1: [0.9, 1.03, 0.86], s2: [0.94, 1.02, 0.92], neck: [0.92, 1.12, 0.92], arm: [0.86, 1.02, 0.86], upLeg: [0.88, 1.02, 0.88], leg: [0.94 / 0.88, 1, 0.94 / 0.88] },
   crawler: { leg: [0.05, 0.05, 0.05] },
 };
@@ -666,6 +668,67 @@ function stumps(S) {
     out.push([side + 'UpLeg', merge(P), M.flesh]);
   }
   return out;
+}
+// ---------------------------------------------------------------- [design] the bosses, each its own creature
+// They were all the same: an ordinary dead man scaled up. Now (cheap: one merged mesh per boss, on one bone, phones
+// get the low-detail version; shapes are bone scales):
+//  MINI BOSS  the brute: one arm swollen to twice the other, bone spurs bursting out of that forearm, a tumour on the
+//             other shoulder — lopsided, top-heavy;
+//  BOSS       the hulk: a massive chest and bull neck, both arms like legs, a ridge of bone spikes erupting from the
+//             shoulders and back through a mound of grown-over flesh;
+//  THE ZOMBIE the tower: long thin arms that hang to its knees, a gaunt frame, the spine standing out of its back in
+//             a row of bare vertebrae, ribs showing through torn flesh on one side.
+const BOSS_SHAPES = {
+  mini: { s1: [1.1, 1, 1.08], s2: [1.12, 1.02, 1.08], neck: [1.15, 0.95, 1.15], arm: [1.08, 1.02, 1.08], upLeg: [1.08, 1, 1.08] },
+  boss: { sp: [1.16, 1, 1.18], s1: [1.26, 1.02, 1.22], s2: [1.3, 1.04, 1.2], neck: [1.45, 0.86, 1.4], arm: [1.32, 1.02, 1.32], upLeg: [1.2, 1, 1.2], leg: [1.12 / 1.2, 1, 1.12 / 1.2] },
+  giant: { s1: [0.9, 1.06, 0.88], s2: [0.94, 1.06, 0.9], neck: [0.9, 1.2, 0.9], arm: [0.9, 1.14, 0.9], upLeg: [0.92, 1.04, 0.92] },
+};
+const BOSSGEAR = new Map();
+function bossGearFor(S, type) {
+  const key = ((S.kind && S.kind.root && S.kind.root.uuid) || 'x') + type + (C.mobile ? 'm' : '');
+  if (BOSSGEAR.has(key)) return BOSSGEAR.get(key);
+  const mob = !!C.mobile, det = mob ? 0 : 1, P = [], BONE = 0xcfc3a4, BONE2 = 0xa8987a, MEAT = 0x5c1712, ROT = 0x6b5a44;
+  const spike = (a, dir, L, r, col = BONE) => { const g = new THREE.ConeGeometry(r, L, mob ? 5 : 7, 1); g.translate(0, L / 2, 0); const b = V().copy(a).addScaledVector(dir.clone().normalize(), L); P.push([g, col, new THREE.Matrix4().compose(a, new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), V().subVectors(b, a).normalize()), V(1, 1, 1))]); P.push([lumpy(r * 1.5, 0, 31 + P.length, 0.35), MEAT, mT(a.x, a.y, a.z, 0, 0, 0, 1, 0.6, 1)]); };
+  let bone = 'Spine2';
+  const s2 = bindP(S, 'Spine2'), s1 = bindP(S, 'Spine1'), sp = bindP(S, 'Spine'), nk = bindP(S, 'Neck');
+  if (!s2 || !s1 || !sp || !nk) { BOSSGEAR.set(key, []); return []; }
+  if (type === 'mini') {
+    bone = 'RightForeArm';
+    const e = bindP(S, 'RightForeArm'), h = bindP(S, 'RightHand'); if (!e || !h) { BOSSGEAR.set(key, []); return []; }
+    const d = V().subVectors(h, e), side = V(0, 0, -1), out = V().crossVectors(d, V(0, 1, 0)).normalize();
+    for (const [t, L, r, a] of [[0.22, 0.2, 0.026, 0.3], [0.45, 0.26, 0.03, -0.25], [0.68, 0.17, 0.022, 0.65], [0.85, 0.11, 0.016, -0.6]]) { const at = V().copy(e).addScaledVector(d, t), dir = V().copy(out).multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)).add(V(0, 0.25, 0)); spike(at, dir, L, r, t > 0.6 ? BONE2 : BONE); }
+    if (!mob) P.push([lumpy(0.05, det, 5, 0.3), ROT, along(V().copy(e).addScaledVector(d, 0.15), V().copy(e).addScaledVector(d, 0.6), 1.25, 1.1).multiply(mT(0, 0, 0, 0, 0, 0, 1, 3.5, 1))]);   // the swollen, split flesh along it
+  } else if (type === 'boss') {
+    const back = -0.1, ys = [nk.y - 0.02, s2.y + 0.04, s2.y - 0.06, s1.y + 0.02];
+    P.push([lumpy(0.13, det, 7, 0.32), ROT, mT(0, s2.y + 0.05, back - 0.04, 0, 0, 0, 1.45, 0.8, 0.7)]);   // the grown-over mound
+    ys.forEach((y, i) => { spike(V(0.0, y, back - 0.07), V((i % 2 ? 0.15 : -0.15), 0.35, -1), 0.13 - i * 0.015, 0.024); });
+    for (const sx of [-1, 1]) { spike(V(sx * 0.13, nk.y - 0.04, back + 0.02), V(sx * 0.6, 0.8, -0.4), 0.12, 0.022); if (!mob) spike(V(sx * 0.17, s2.y + 0.02, back + 0.03), V(sx * 0.9, 0.3, -0.5), 0.09, 0.018, BONE2); }
+  } else if (type === 'giant') {
+    bone = 'Spine1';
+    const back = -0.115, top = nk.y - 0.03, bot = sp.y - 0.05, n = mob ? 5 : 9;
+    for (let i = 0; i < n; i++) { const y = top + (bot - top) * i / (n - 1), r = 0.022 - i * 0.0008; P.push([lumpy(r * 1.4, 0, 40 + i, 0.2), BONE, mT(0, y, back - 0.012, 0, 0, 0, 1.2, 0.8, 1)]); if (!mob) P.push([new THREE.ConeGeometry(r * 0.8, 0.04, 5).rotateX(-Math.PI / 2), BONE2, mT(0, y, back - 0.04)]); }
+    P.push([lumpy(0.075, det, 9, 0.25), MEAT, mT(0.12, s1.y + 0.02, 0.06, 0, 0.3, 0, 0.55, 1.4, 0.7)]);   // the torn flank
+    for (let i = 0; i < (mob ? 2 : 4); i++) P.push([new THREE.TorusGeometry(0.11, 0.008, 4, 10, 1.3), BONE, mT(0.02, s1.y + 0.08 - i * 0.045, 0.0, 0, 0, -0.35, 1, 0.75, 1)]);   // ribs showing through
+  }
+  const r = P.length ? [[bone, merge(P), MATS().gear]] : [];
+  if (type === 'mini' && !mob) {   // and a tumour swelling up the other side of its neck and shoulder
+    const sh = bindP(S, 'LeftShoulder') || nk; r.push(['Spine2', merge([[lumpy(0.09, 1, 13, 0.34), ROT, mT(sh.x + 0.02, sh.y + 0.02, -0.01, 0, 0, 0.3, 1.2, 0.9, 1)], [lumpy(0.05, 1, 17, 0.4), MEAT, mT(sh.x - 0.03, sh.y + 0.07, 0.03)]]), MATS().gear]);
+  }
+  BOSSGEAR.set(key, r); return r;
+}
+function bossLook(u) {
+  const S = u.s;
+  if (u.bossM) { for (const m of u.bossM) m.removeFromParent(); u.bossM = null; }
+  if (!u.bossT || !BOSS_SHAPES[u.bossT]) return;
+  shape(S, BOSS_SHAPES[u.bossT]);
+  if (u.bossT === 'mini') { const b = S.B.RightArm; if (b) b.scale.set(b.scale.x * 1.5, b.scale.y * 1.07, b.scale.z * 1.5); }   // lopsided: one arm swollen huge
+  u.bossM = [];
+  for (const [bone, geo, mat] of bossGearFor(S, u.bossT)) {
+    const b = S.B[bone]; if (!b) continue; const i = bindIdx(S, b); if (i < 0) continue;
+    const m = new THREE.Mesh(geo, mat); bm4.copy(skinOf(S).skeleton.boneInverses[i]); bm4.decompose(m.position, m.quaternion, m.scale);
+    m.castShadow = !C.mobile; m.userData.noShadow = C.mobile; m.userData.lkKeep = true; m.userData.specGear = true;
+    b.add(m); u.bossM.push(m);
+  }
 }
 // a bloater's skin: boils and blisters swelling out of the gut and back, glistening yellow-grey
 function boils(S) {
@@ -1138,7 +1201,7 @@ export function zombiePose(u, P, dt) {
     if (u.puppet) { Zb.scream.t += dt; if (Zb.scream.t > 2.6) { Zb.scream = null; return; } }
     const t = Zb.scream.t, w = clamp(t / 0.35, 0, 1) * clamp((2.6 - t) / 0.4, 0, 1), e = w * w * (3 - 2 * w), sh = t > 0.35 ? Math.sin(t * 38) * 0.05 : 0;
     addTurn(B.Spine1, lft, -0.16 * e); if (B.Spine2) addTurn(B.Spine2, lft, -0.14 * e); addTurn(B.Neck, lft, -0.4 * e); addTurn(B.Head, lft, -0.3 * e); addTurn(B.Head, UPV, sh * e); addTurn(B.Head, tv2, sh * 0.6 * e);
-    for (const side of ['Left', 'Right']) { if (!B[side + 'Arm']) continue; const sg = side === 'Left' ? 1 : -1; fwd.set(lft.x * sg * 0.9 - tv2.x * 0.35, -0.25, lft.z * sg * 0.9 - tv2.z * 0.35).normalize(); aimBone(B[side + 'Arm'], B[side + 'ForeArm'], fwd, 0.85 * e, true); fwd.y += 0.2; aimBone(B[side + 'ForeArm'], B[side + 'Hand'], fwd, 0.6 * e, true); S.curlFingers(sg, 0.7, e); }
+    for (const side of ['Left', 'Right']) { if (!B[side + 'Arm']) continue; const sg = side === 'Left' ? 1 : -1; fwd.set(lft.x * sg * 0.72 - tv2.x * 0.5, -0.55, lft.z * sg * 0.72 - tv2.z * 0.5).normalize(); aimBone(B[side + 'Arm'], B[side + 'ForeArm'], fwd, 0.85 * e, true); fwd.y += 0.55; fwd.addScaledVector(tv2, 0.25).normalize();   /* [design] flung down and back, elbows bent, claws up: it read as a T-pose */ aimBone(B[side + 'ForeArm'], B[side + 'Hand'], fwd, 0.6 * e, true); S.curlFingers(sg, 0.7, e); }
     S.setMorph(['jawOpen', 'mouthOpen'], 0.3 + 0.7 * e);
     return;
   }

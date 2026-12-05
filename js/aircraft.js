@@ -596,7 +596,9 @@ function downwash(V, dt) {
     V.dustAcc -= 1;
     const a = Math.random() * Math.PI * 2, r = rnd(1.5, 6.5) * (1 + agl / 12);
     const x = V.x + Math.cos(a) * r, z = V.z + Math.sin(a) * r, gy = wet ? (waterY(x, z) ?? V.gy) : W().groundY(x, z, (V.gy || 0) + 0.5, false);
-    tv.set(x, gy + 0.05, z); E.fx.dust(tv, 1, [col[0] * lit, col[1] * lit, col[2] * lit], rnd(1.4, 2.6) * (0.6 + k * 0.6));
+    tv.set(x, gy + 0.05, z); const c3 = [col[0] * lit, col[1] * lit, col[2] * lit], out = rnd(3, 7) * k * (1.4 - r / 10);
+    if (E.fx.blow) { E.fx.blow(tv, Math.cos(a) * out, Math.sin(a) * out, c3, rnd(1.0, 1.8) * (0.6 + k * 0.6)); if (wet && E.fx.splash && Math.random() < 0.5) E.fx.splash(tv, Math.cos(a) * out * 0.6, 1.5, Math.sin(a) * out * 0.6, 3, 1); }   // [design] blown OUT from under the rotor (a ring of spray over water)
+    else E.fx.dust(tv, 1, c3, rnd(1.4, 2.6) * (0.6 + k * 0.6));
   }
 }
 
@@ -654,7 +656,9 @@ function wakeStep(V, dt) {
   if (Wk.P.length && sp > 0.6) { const q = Wk.P[0]; if (t - q.t < 0.4) { q.x = st.x; q.z = st.z; q.yaw = V.yaw; } }
   Wk.draw(t, 4.5, BOAT.water + 0.04);
   // spray off the bow when she's going
-  if (sp > 6.5 && E.fx && E.fx.dust && Math.random() < dt * (mobile() ? 5 : 12)) { const b = toWorld(V, (Math.random() < 0.5 ? 1 : -1) * 0.8, 1.6); tv.set(b.x, BOAT.water + 0.15, b.z); E.fx.dust(tv, 1, [0.85, 0.88, 0.9], 0.9); }
+  if (sp > 3.5 && E.fx && E.fx.dust && Math.random() < dt * (mobile() ? 5 : 12) * Math.min(1, sp / 8)) { const sd = Math.random() < 0.5 ? 1 : -1, b = toWorld(V, sd * 0.8, 1.6); tv.set(b.x, BOAT.water + 0.15, b.z);
+    if (E.fx.splash) { const c = Math.cos(V.yaw), s = Math.sin(V.yaw); E.fx.splash(tv, sd * c * sp * 0.25, 1.2 + sp * 0.12, -sd * s * sp * 0.25, mobile() ? 3 : 5, 1); } else E.fx.dust(tv, 1, [0.85, 0.88, 0.9], 0.9); }   // [design] the bow wave thrown out to the side
+  if (sp > 1.5 && E.fx && E.fx.splash && Math.random() < dt * (mobile() ? 3 : 7)) { const st2 = toWorld(V, (Math.random() - 0.5) * 0.6, -2.5); tv.set(st2.x, BOAT.water + 0.05, st2.z); E.fx.splash(tv, 0, 0.6 + sp * 0.05, 0, 2, 0.8); }   // [design] the prop churning white at the stern
 }
 
 // ---------------------------------------------------------------- sound: the rotor (a recorded turbine, chopped by the blades), the outboard

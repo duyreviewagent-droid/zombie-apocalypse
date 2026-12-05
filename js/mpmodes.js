@@ -94,7 +94,7 @@ export function init(ctx) {
   let last = 0, err = 0;
   const loop = t => { requestAnimationFrame(loop); const dt = Math.min(0.1, last ? (t - last) / 1000 : 0.016); last = t; try { tick(dt); } catch (e) { if (err++ < 3) console.error('[mpmodes]', e); } };
   requestAnimationFrame(loop);
-  if (window.ZA) window.ZA.MODES = { M, tick, modeNow, MODES, showEnd, teamOf, NM, NMC, useAbil, pickCls, nmSpawn, hordeAt };   /* (tests) */
+  if (window.ZA) window.ZA.MODES = { M, tick, modeNow, MODES, showEnd, teamOf, NM, NMC, useAbil, pickCls, nmSpawn, hordeAt, pickUI };   /* (tests) */
   NET.tagHook.foe = id => {   /* [content] a mode with sides: only the other side's names are red */
     const m = modeNow(), me = NET.localId;
     if (M.on && (m === 'nightmare' || m === 'infect')) return M.inf.has(id) !== M.inf.has(me);
@@ -1063,6 +1063,11 @@ function nmCss() {
   #nmPick .nmCard small { font: 300 12px/1.3 'Oswald', sans-serif; color: #d8c4bc; }
   #nmPick .nmAbs { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; } #nmPick .nmAbs i { font-style: normal; font-size: 11px; letter-spacing: .1em; color: #ffb59c; display: flex; align-items: center; gap: 5px; } #nmPick .nmAbs svg { width: 14px; height: 14px; }
   #nmPick .nmCard em { font-style: normal; font-size: 10.5px; letter-spacing: .18em; color: #a8948c; margin-top: 2px; }
+  #nmPick .nmHd { background: var(--grain, none), linear-gradient(180deg, rgba(40,10,8,.95), rgba(18,6,5,.92)); border-radius: 3px 3px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.4); }   /* [content] design pass */
+  #nmPick .nmCards { border-radius: 0 0 3px 3px; background: var(--grain, none), rgba(10,4,3,.88); }
+  #nmPick .nmCard { transition: border-color .15s, transform .12s, background .15s; } #nmPick .nmCard:hover { transform: translateY(-2px); }
+  #nmPick .nmCard.on .nmBig { filter: drop-shadow(0 0 6px rgba(255,90,50,.7)); color: #ffb08a; }
+  #nmBar .nmAb { box-shadow: 0 6px 18px rgba(0,0,0,.4); } #nmBar.touch .nmAb { box-shadow: 0 4px 14px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.4); }
   @media (max-height: 500px) { #nmPick .nmCard small, #nmPick .nmCard em { display: none; } #nmPick .nmCard { padding: 6px 8px; } #nmPick .nmBig { width: 24px; height: 24px; } #nmPick .nmCard b { font-size: 19px; } #nmPick .nmHd b { font-size: 20px; } #nmPick .nmHd { padding: 4px 10px; } #nmPick .nmHd small { display: none; } #nmPick { width: min(560px, calc(100vw - 24px)); } }
   `;
   document.head.appendChild(st);
@@ -1693,6 +1698,28 @@ function css() {
   #mmEnd .mmB { background: rgba(14,13,12,.8); border: 1px solid rgba(255,255,255,.25); color: #ece6d8; font: 14px 'Oswald', sans-serif; letter-spacing: .18em; padding: 11px 18px; min-height: 44px; border-radius: 3px; cursor: pointer; touch-action: manipulation; }
   #mmEnd .mmB:hover { border-color: #d8c27a; } #mmEnd .mmB.go { border-color: #c62a1e; background: rgba(198,42,30,.6); }
   @media (max-height: 460px) { #mmEnd h2 { font-size: 34px; } #mmEnd .mmCard { padding: 12px 16px; } #mmEnd p { margin: 4px 0 8px; } #mmEnd .mmRowE { padding: 4px 10px; } }
+  /* [content] design pass: grained glass, medals for the top three, the winner's row glowing */
+  #mmHud { background: var(--grain, none), linear-gradient(180deg, rgba(20,18,16,.84), rgba(12,11,10,.6)); box-shadow: 0 8px 22px rgba(0,0,0,.35); border-left: 1px solid rgba(255,255,255,.06); border-right: 1px solid rgba(255,255,255,.06); }
+  #mmHud b { text-shadow: 0 2px 0 rgba(0,0,0,.45), 0 0 18px rgba(0,0,0,.4); }
+  #mmHud em { font-variant-numeric: tabular-nums; }
+  #mmEnd { animation: mmFade .35s ease-out; } @keyframes mmFade { from { opacity: 0; } }
+  #mmEnd .mmCard { background: var(--grain, none), linear-gradient(180deg, rgba(26,23,20,.97), rgba(12,11,10,.97)); border: 1px solid rgba(255,255,255,.08); border-top: 3px solid #a8221a; border-radius: 3px; animation: mmRise .45s cubic-bezier(.2,.8,.2,1); }
+  @keyframes mmRise { from { transform: translateY(14px) scale(.985); opacity: 0; } }
+  #mmEnd .mmCard.won { border-top-color: #e8b04a; box-shadow: 0 20px 60px rgba(0,0,0,.6), 0 0 60px rgba(232,176,74,.12); }
+  #mmEnd small { letter-spacing: .34em; color: #c62a1e; } #mmEnd .mmCard.won > small { color: #e8b04a; }
+  #mmEnd .mmYou { display: inline-block; margin-top: 6px; padding: 3px 12px 1px; border: 1px solid rgba(255,255,255,.14); border-radius: 2px; font-size: 18px; letter-spacing: .26em; }
+  #mmEnd .mmCard.won .mmYou { border-color: rgba(232,176,74,.6); background: rgba(232,176,74,.12); }
+  #mmEnd p { font-family: 'Special Elite', 'Oswald', serif; font-size: 13.5px; color: #bdb5a5; }
+  #mmEnd .mmRows { gap: 5px; }
+  #mmEnd .mmRowE { grid-template-columns: 40px 1fr auto; border-radius: 0 2px 2px 0; border-left-width: 3px; background: linear-gradient(90deg, rgba(255,255,255,.055), rgba(255,255,255,.02)); min-height: 38px; box-sizing: border-box; }
+  #mmEnd .mmRowE i { display: grid; place-items: center; width: 34px; height: 26px; border-radius: 2px; background: rgba(255,255,255,.06); font-size: 17px; }
+  #mmEnd .mmRowE:nth-child(1) i { color: #2a1d06; background: linear-gradient(180deg, #ffe08a, #d9a531); box-shadow: 0 0 10px rgba(232,176,74,.35); }
+  #mmEnd .mmRowE:nth-child(2) i { color: #1d1f22; background: linear-gradient(180deg, #e8ecef, #a7b0b8); }
+  #mmEnd .mmRowE:nth-child(3) i { color: #24140a; background: linear-gradient(180deg, #e7b088, #a8693e); }
+  #mmEnd .mmRowE.win { background: linear-gradient(90deg, rgba(232,176,74,.2), rgba(232,176,74,.04)); }
+  #mmEnd .mmRowE.me { box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  #mmEnd .mmRowE span { font-variant-numeric: tabular-nums; }
+  #mmEnd .mmB { font-weight: 500; transition: border-color .15s, background .15s; } #mmEnd .mmB.go { background: linear-gradient(180deg, #c62a1e, #8a1810); border-color: #e0503e; } #mmEnd .mmB.go:hover { background: linear-gradient(180deg, #d83a2a, #9a2016); }
   `;
   document.head.appendChild(st);
 }

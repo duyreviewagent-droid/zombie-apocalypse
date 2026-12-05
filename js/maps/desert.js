@@ -13,6 +13,7 @@
 import { install, rng, mat4, labelTex, desertDecor } from './desert.kit.js';
 import { sandGround } from './desert.kit.js';
 import { desertExtras, camSurf } from './desert.kit.js';   // [details] camels, hulks, dishes, cactus variety, tumbleweeds   // [gfx] wind ripples + heat shimmer on the sand
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';   /* [design] the mesas, one mesh with their strata colours */
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const wadiZ = x => 52 + 5 * Math.sin(x / 23);
@@ -189,6 +190,15 @@ export function buildMap(K) {
       { const [gx, gz] = P(doorLx, zf); xadd(G.ubox, 'beam', mat4(gx, ch + 0.05, gz, yaw, 1.9, 0.14, 0.42)); K.box(gx, ch, gz, 1.1, ch + 0.55, 0.2, yaw, f => f === 'bot' ? null : pl); }
       // a lantern on the street side of the gate (lights the lane at night)
       { const lx3 = doorLx + (doorLx > 0 ? -1.05 : 1.05), [qx, qz] = P(lx3, zf + 0.32), [px3, pz3] = P(doorLx, zf + 1.5); inst(G.lantern, 'lanternOn', mat4(qx, ch - 0.05, qz), false); { const [bx3, bz3] = P(lx3, zf + 0.26); xadd(G.ubox, 'darkMetal', mat4(bx3, ch - 0.05, bz3, yaw, 0.03, 0.03, 0.16), false); } lampAt(qx, ch - 0.2, qz, { tx: px3, tz: pz3, pool: 2.4 }); }
+      { /* [design] the lane side of the courtyard walls was bare render: clay pots of geraniums on iron brackets, a blue
+           and white house-number tile by the gate, a grey electricity meter box with its cable running up to the roof */
+        const rq = rng(houseN * 331 + 7);
+        for (const sx of [-1, 1]) { if (rq() < 0.35) continue; const n = 2 + (rq() < 0.5 ? 1 : 0), zc = d / 2 + yd / 2, y = 1.55 + rq() * 0.3;
+          for (let k = 0; k < n; k++) { const lz = zc + (k - (n - 1) / 2) * 0.75, [px, pz] = P(sx * (cw + 0.2), lz), [bx3, bz3] = P(sx * (cw + 0.1), lz);
+            xadd(G.ubox, 'darkMetal', mat4(bx3, y - 0.02, bz3, yaw, 0.22, 0.025, 0.025), false); inst(G.pot, 'clay', mat4(px, y, pz, rq() * 6, 0.7, 0.75, 0.7), false); inst(G.tuft, 'crop', mat4(px, y + 0.2, pz, rq() * 6, 0.42, 0.5, 0.42), false); } }
+        { const [nx2, nz2] = P(doorLx + (doorLx > 0 ? 1.05 : -1.05), zf + ct / 2 + 0.012); xadd(G.ubox, 'tileB', mat4(nx2, 1.55, nz2, yaw, 0.2, 0.2, 0.012), false); }
+        if (rq() < 0.7) { const mx = doorLx + (doorLx > 0 ? -1.35 : 1.35), [qx, qz] = P(mx, zf + ct / 2 + 0.07), [cx3, cz3] = P(mx, zf + ct / 2 + 0.03); xadd(G.ubox, 'whiteMetal' in M ? 'whiteMetal' : 'darkMetal', mat4(qx, 1.2, qz, yaw, 0.32, 0.42, 0.12)); xadd(G.ubox, 'darkMetal', mat4(cx3, 1.62, cz3, yaw, 0.025, ch + 0.5 - 1.62, 0.025), false); }
+      }
       // paving: a tiled path from the gate to the door, packed earth either side
       { const [px, pz] = P(doorLx, d / 2 + yd / 2); K.box(px, 0, pz, 0.7, 0.025, yd / 2 - 0.1, yaw, f => f === 'top' ? 'd_tile' : null); }
       // the stair up to the roof: a solid mass of mud brick along the side wall
@@ -285,11 +295,11 @@ export function buildMap(K) {
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28 + r() * 0.4; inst(G.frond, 'frondDead', mat4(tv.x, tv.y - 0.1, tv.z, a, 0.62, 0.62, 0.62, 1.3 + r() * 0.35)); }
     K.solid(x, z, 0.24, 0.24, 0, y + 3.2, 'wood', y);
   }
-  for (const g of [G.scrub, G.tuft]) if (g) g.userData.mobHalf = true;   // [mob] phones / tablets draw half the scrub and crop tufts (world.js)
-  const scrub = (x, z, s = 1) => { inst(G.scrub, 'scrub', mat4(x, hY(x, z), z, R() * 6, s * (0.8 + R() * 0.5), s * (0.5 + R() * 0.4), s * (0.8 + R() * 0.5)), true); };
+  for (const g of [G.scrub, G.tuft, G.scrubCard]) if (g) g.userData.mobHalf = true;   /* [design] scrubCard */   // [mob] phones / tablets draw half the scrub and crop tufts (world.js)
+  const scrub = (x, z, s = 1) => { inst(G.scrubCard, 'scrubCard',   /* [design] twig cards, not a lump */ mat4(x, hY(x, z), z, R() * 6, s * (0.8 + R() * 0.5), s * (0.5 + R() * 0.4), s * (0.8 + R() * 0.5)), true); };
   // s: metres across (like K.rock). Sunk a little way so it sits IN the ground, not on it.
   const boulder = (x, z, s = 1) => {
-    const y = hY(x, z), sy = 0.55 + R() * 0.35, yaw = R() * 6.28, top = y + s * 0.5 * sy * 0.75 * 1.1 - s * 0.1;
+    const q = s * 0.42, y = Math.min(hY(x, z), hY(x + q, z), hY(x - q, z), hY(x, z + q), hY(x, z - q)), sy = 0.55 + R() * 0.35,   /* [design] seated by its lowest side: no boulders hanging off the wadi banks */ yaw = R() * 6.28, top = y + s * 0.5 * sy * 0.75 * 1.1 - s * 0.1;
     xadd(G.boulder, 'boulder', mat4(x, y - s * 0.1, z, yaw, s * 0.5, s * 0.5 * sy, s * 0.5 * (0.8 + R() * 0.4)));
     K.paint(x, z, s * 0.6, 'dirt', 0.1);
     if (s > 0.6) K.solid(x, z, s * 0.4, s * 0.4, yaw, top, 'concrete', y, top - y < 1.1 ? { vault: true } : {});
@@ -370,7 +380,7 @@ export function buildMap(K) {
   // ================================================================ the chapel and its bell tower
   {
     const cx = -6, cz = -30, cw = 14, cd = 10, ch = 5.6;
-    const H = K.room(cx, cz, cw, cd, 0, { h: ch, t: 0.5, mat: 'd_plaster6', inMat: 'd_plasterIn', floor: 'd_tileB', roof: 'flat', roofMat: 'd_earth', parapet: false,
+    const H = K.room(cx, cz, cw, cd, 0, { h: ch, t: 0.5, mat: 'd_plaster6', inMat: 'd_plasterIn', floor: 'd_tile' /* [design] terracotta, not the blue checker */, roof: 'flat', roofMat: 'd_earth', parapet: false,
       doors: [{ side: 'n', at: 0, w: 1.6, col: 0x5a3a20, dir: -1, front: true, hp: 300 }],
       windows: [{ side: 'e', at: -2.5, w: 0.9, sill: 2.2, top: 4.4 }, { side: 'e', at: 2.5, w: 0.9, sill: 2.2, top: 4.4 }, { side: 'w', at: -2.5, w: 0.9, sill: 2.2, top: 4.4 }, { side: 'w', at: 2.5, w: 0.9, sill: 2.2, top: 4.4 }],
       name: 'the chapel', home: false, inside: [[0, 2], [0, -2]] });
@@ -402,6 +412,14 @@ export function buildMap(K) {
       K.box(px, 0.1, pz - 0.42, 1.9, 0.2, 0.08, 0, 'd_fabricA');
     }
     D.face(DA, 'retablo', cx, 2.7, cz - cd / 2 + 0.27, 0, 1.6, 2.1);
+    { /* [design] the nave's walls: arched niches with a saint's candle each, a dado of blue-and-white tiles, a stone floor runner */
+      for (const sx of [-1, 1]) for (const lz of [0]) { const nx = cx + sx * (cw / 2 - 0.26), nz = cz + lz;
+        K.box(nx, 1.5, nz, 0.04, 2.6, 0.42, 0, 'd_plaster3'); K.box(nx - sx * 0.02, 1.5, nz, 0.03, 1.56, 0.46, 0, 'd_sandstone');
+        xadd(G.hemi, 'plaster3', mat4(nx, 2.6, nz, sx > 0 ? -PI / 2 : PI / 2, 0.42, 0.3, 0.04, 0), false);
+        inst(G.lantern, 'lanternOn', mat4(nx - sx * 0.08, 1.56, nz, 0, 0.6, 0.6, 0.6), false); }
+      for (const sx of [-1, 1]) K.box(cx + sx * (cw / 2 - 0.255), 0, cz, 0.012, 1.0, cd / 2 - 0.3, 0, f => f === (sx > 0 ? 'nx' : 'px') ? 'd_tileB' : null);
+      K.box(cx, 0.03, cz + 0.4, 0.9, 0.045, cd / 2 - 0.8, 0, f => f === 'top' ? 'd_sandstone' : null);
+    }
     blk(cx, 0, cz - cd / 2 + 1.1, 1.3, 1.0, 0.5, 0, f => f === 'top' ? 'd_fabricC' : 'd_sandstone', 'concrete');
     for (const sx of [-1, 1]) inst(G.lantern, 'lanternOn', mat4(cx + sx * 1.1, 1.3, cz - cd / 2 + 1.1), false);
     lampAt(cx, 1.2, cz - cd / 2 + 1.6, { tx: cx, tz: cz - cd / 2 + 2.6, pool: 2.4, gy: 0.02 });
@@ -559,7 +577,7 @@ export function buildMap(K) {
     blk(52.0, 0, 21.0, 0.35, 0.95, 1.4, 0, f => f === 'top' ? 'dzButcher' : 'd_greyWood', 'wood'); K.container('garage', 52.0, 21.0, 0.95, 'Workbench', 0, Gr);
     D.face(DA, 'tools', 51.6, 1.75, 21.0, PI / 2, 2.6, 1.3); K.box(52.0, 0.95, 21.6, 0.08, 1.1, 0.1, 0, 'd_blueWood'); K.box(51.95, 0.95, 20.4, 0.2, 1.05, 0.12, 0, 'd_red');
     D.abox(DA, { px: 'toolchest', side: 'toolchest', top: 'toolchest' }, 52.0, 0, 25.2, 0.4, 1.2, 0.4, 0); K.solid(52.0, 25.2, 0.4, 0.4, 0, 1.2, 'metal'); K.container('shed', 52.0, 25.2, 1.25, 'Tool chest', 0, Gr);   // [fix100] top of the chest
-    for (let k = 0; k < 5; k++) inst(G.tire, 'rubber', mat4(51.9, k * 0.22, 23.2, R()));
+    for (let k = 0; k < 5; k++) inst(G.tire, 'tyre', mat4(51.9, k * 0.22, 23.2, R()));
     K.solid(51.9, 23.2, 0.4, 0.4, 0, 1.1, 'metal', 0, { vault: true });   // [fix100] tyre stack
     for (let k = 0; k < 3; k++) { inst(G.barrel, k % 2 ? 'rust' : 'red', mat4(58.6, 0, 18 + k * 0.7)); }
     K.solid(58.6, 18.7, 0.32, 1.0, 0, 0.9, 'metal');
@@ -598,7 +616,7 @@ export function buildMap(K) {
       if (R() < 0.45) boulder(x + R() * 2, zc + (R() - 0.5) * 7, 0.4 + R() * 0.8);
       if (R() < 0.3) for (const sd of [-1, 1]) boulder(x + R() * 2, zc + sd * (8 + R() * 2.5), 0.7 + R() * 1.3);
       // scree: loose stones down the banks
-      for (let k = 0; k < 3; k++) { const sd = R() < 0.5 ? -1 : 1, sx = x + R() * 2.6, sz = zc + sd * (5.5 + R() * 3.5), ss = 0.25 + R() * 0.5; inst(G.stone, 'boulder', mat4(sx, hY(sx, sz) + ss * 0.08, sz, R() * 6, ss, ss * (0.5 + R() * 0.4), ss, R(), R()), false); }
+      for (let k = 0; k < 3; k++) { const sd = R() < 0.5 ? -1 : 1, sx = x + R() * 2.6, sz = zc + sd * (5.5 + R() * 3.5), ss = 0.25 + R() * 0.5; inst(G.stone, 'pebble', mat4(sx, hY(sx, sz) + ss * 0.08, sz, R() * 6, ss, ss * (0.5 + R() * 0.4), ss, R(), R()), false); }   /* [design] pebble */
       if (R() < 0.25) scrub(x + R() * 2, zc + (R() - 0.5) * 12, 0.9);
     }
     // [realism] the dry bed: a stream-sorted spread of rounded pebbles and cobbles, thickest along the old channel
@@ -606,7 +624,7 @@ export function buildMap(K) {
     { const rp = rng(5150), lowP = !!(K.TX && K.TX.isLow && K.TX.isLow());
       for (let x = -104; x <= 104; x += lowP ? 3.9 : 1.3) {
         if (Math.abs(x - HWY) < 7 || Math.abs(x + 8) < 2.4) continue;
-        for (let k = 0; k < 3; k++) { const px = x + rp() * 1.3, off = (rp() + rp() + rp() - 1.5) * 3.2, pz = wadiZ(px) + off, ps = 0.06 + rp() * rp() * 0.4; inst(G.stone, 'boulder', mat4(px, hY(px, pz) + ps * 0.04, pz, rp() * 6, ps, ps * (0.45 + rp() * 0.4), ps * (0.8 + rp() * 0.4), (rp() - 0.5) * 0.3, (rp() - 0.5) * 0.3), false); }
+        for (let k = 0; k < 3; k++) { const px = x + rp() * 1.3, off = (rp() + rp() + rp() - 1.5) * 3.2, pz = wadiZ(px) + off, ps = 0.06 + rp() * rp() * 0.4; inst(G.stone, 'pebble', mat4(px, hY(px, pz) + ps * 0.04, pz, rp() * 6, ps, ps * (0.45 + rp() * 0.4), ps * (0.8 + rp() * 0.4), (rp() - 0.5) * 0.3, (rp() - 0.5) * 0.3), false); }   /* [design] pebble */
       }
     }
     // the stone footbridge (x −8): flat deck at road level across the trench, parapets, two arches
@@ -772,7 +790,7 @@ export function buildMap(K) {
       const y = hY(x, z), P = Lf(x, z, yaw);
       xadd(XG.hulkBody, XM['hulk' + k], mat4(x, y - 0.06, z, yaw, 1, 1, 1, 0, 0.03)); xadd(XG.hulkDark, M.black, mat4(x, y - 0.06, z, yaw, 1, 1, 1, 0, 0.03), false);
       { const [sx, sz] = P(1.0, 0.3); xadd(G.hemi, 'sand', mat4(sx, y - 0.05, sz, yaw, 0.9, 0.45, 2.2)); }
-      { const [tx, tz] = P(-1.9, -1.2); inst(G.tire, 'rubber', mat4(tx, y, tz, rc() * 6, 1.25, 1.25, 1.25, 0.15)); }
+      { const [tx, tz] = P(-1.9, -1.2); inst(G.tire, 'tyre', mat4(tx, y, tz, rc() * 6, 1.25, 1.25, 1.25, 0.15)); }
       K.solid(x, z, 0.9, 2.18, yaw, y + 0.82, 'metal', y, { vault: true }); K.solid(...P(0, -0.2), 0.74, 1.05, yaw, y + 1.34, 'metal', y + 0.8);
       K.paint(x, z, 2.6, 'dirt', 0.3);
     };
@@ -821,7 +839,7 @@ export function buildMap(K) {
     {
       const herd = [[-2.4, -72.6, 0.8, 'goat0'], [-4.6, -75.2, 2.2, 'goat2'], [-1.2, -77.4, -0.6, 'goat1'], [-5.8, -71.4, 1.5, 'goat0']].slice(0, lowP ? 3 : 4);
       herd.forEach(([x, z, yaw, coat], i) => { critter('goat', x, z, yaw, { coat, graze: true, s: i === 3 ? 0.72 : 1, name: i === 1 ? 'the brown goat' : i === 2 ? 'the black goat' : i === 3 ? 'the goat kid' : 'the white goat' }); });
-      for (const [x, z] of [[-3.4, -73.6], [-2.6, -76.4], [-5.2, -73.0]]) { const s2 = 0.9 + rc() * 0.4; inst(G.scrub, 'scrub', mat4(x, hY(x, z), z, rc() * 6, s2, s2 * 0.7, s2)); }   /* the bushes they're browsing */
+      for (const [x, z] of [[-3.4, -73.6], [-2.6, -76.4], [-5.2, -73.0]]) { const s2 = 0.9 + rc() * 0.4; inst(G.scrubCard, 'scrubCard', mat4(x, hY(x, z), z, rc() * 6, s2, s2 * 0.7, s2)); }   /* the bushes they're browsing */
       const hx = -16, hz = -73, hyaw = 2.3, HP = Lf(hx, hz, hyaw), [gx, gz] = HP(0, -0.25);
       critter('goat', gx, gz, hyaw + 0.6, { exact: true, y: hY(hx, hz) + 1.28, coat: 'goat1', high: true, name: 'the goat on the car' });
     }
@@ -908,14 +926,24 @@ export function buildMap(K) {
 
   // ================================================================ the airstrip, its shack and windsock
   {
-    K.slab(STRIP - 7, -96, STRIP + 7, 36, 'd_earth', 'gravel');
-    for (let z = -94; z <= 32; z += 12) for (const sx of [-1, 1]) { inst(G.tire, 'white', mat4(STRIP + sx * 7.6, 0, z, R())); }
+    /* [design] the strip is packed earth painted into the ground (soft edges), not a flat slab with a hard seam; its edge
+       markers are old tyres, whitewashed and half sunk in the sand at a tilt */
+    K.region(STRIP - 7, -96, STRIP + 7, 36, 'dirt', 'gravel', 0.75);
+    for (let z = -98; z <= 38; z += 2.4) for (const sx of [-1, 1]) K.paint(STRIP + sx * (7.6 + R() * 1.2), z + R(), 2.6 + R(), 'dirt', 0.22);   // feathered edges, no hard seam
+    for (let z = -96; z <= 36; z += 3.2) { K.paint(STRIP - 2.2 + (R() - 0.5), z, 1.6, 'dark', 0.12); K.paint(STRIP + 2.2 + (R() - 0.5), z, 1.6, 'dark', 0.12); }   // the wheel ruts
+    for (let z = -94; z <= 32; z += 12) for (const sx of [-1, 1]) { inst(G.tire, 'tyrePaint', mat4(STRIP + sx * 7.6, -0.09, z, R() * 6, 1.1, 1.1, 1.1, (R() - 0.5) * 0.3, (R() - 0.5) * 0.3)); }
     for (const z0 of [-92, 32]) for (let k = -5; k <= 5; k += 2) K.box(STRIP + k * 0.6, 0.02, z0, 0.22, 0.035, 2.4, 0, f => f === 'top' ? 'd_paintW' : null);
     // barrels along the edge you can light (story): oil drums, rusty
     for (let z = -80; z <= 10; z += 30) for (const sx of [-1, 1]) { inst(G.barrel, 'rust', mat4(STRIP + sx * 8.4, 0, z)); K.solid(STRIP + sx * 8.4, z, 0.3, 0.3, 0, 0.88, 'metal', 0, { vault: true }); K.container('bin', STRIP + sx * 8.4, z, 0.9, 'Oil drum', 0, null, { light: true }); }
     // windsock
     xadd(G.post, 'whiteMetal', mat4(101, 0, -66, 0, 0.8, 6, 0.8)); K.solid(101, -66, 0.08, 0.08, 0, 6, 'metal');
-    xadd(new THREE.CylinderGeometry(0.35, 0.15, 2.2, 12, 1, true).rotateZ(PI / 2), 'awn0', mat4(102.1, 5.8, -66, 0.6, 1, 1, 1));
+    { /* [design] a cloth windsock: a sleeve on a hoop and swivel arm, tapering and drooping as it empties */
+      const sg = new THREE.CylinderGeometry(0.36, 0.14, 2.4, 16, 8, true).rotateZ(PI / 2).translate(1.2, 0, 0), sp = sg.attributes.position;
+      for (let k = 0; k < sp.count; k++) { const x = sp.getX(k), t = x / 2.4; sp.setY(k, sp.getY(k) - 0.55 * t * t + 0.04 * Math.sin(x * 5)); sp.setZ(k, sp.getZ(k) + 0.06 * Math.sin(x * 3.5)); }
+      sg.computeVertexNormals();
+      xadd(sg, 'awn0', mat4(101.15, 5.8, -66, 0.6, 1, 1, 1), false);
+      xadd(new THREE.TorusGeometry(0.36, 0.018, 6, 20).rotateY(PI / 2), 'darkMetal', mat4(101.15, 5.8, -66, 0.6), false);
+      xadd(G.ubox, 'darkMetal', mat4(101.0, 5.78, -66, 0.6, 0.35, 0.04, 0.04), false); xadd(G.ubox, 'darkMetal', mat4(101.0, 5.75, -66, 0, 0.1, 0.12, 0.1), false); }
     // the radio shack
     const Sh = K.room(102.5, -84, 5, 4.4, -PI / 2, { h: 2.7, t: 0.25, mat: 'd_corr', inMat: 'd_greyWood', floor: 'd_greyWood', roof: 'flat', roofMat: 'd_corrRust', parapet: false,
       doors: [{ side: 'n', at: 1.2, w: 1.1, col: 0x8a8070, dir: -1, front: true }], windows: [{ side: 'n', at: -1.0, w: 1.2, sill: 1.0, top: 2.0 }], name: 'the airstrip shack', home: false, inside: [[0, 0]] });
@@ -924,6 +952,12 @@ export function buildMap(K) {
     inst(G.ubox, 'darkMetal', mat4(104.1, 0.8, -85.2, 0, 0.45, 0.28, 0.3)); K.container('shelf', 104.1, -85.2, 0.85, 'Airstrip radio', 0, Sh, { radio: true }); note('ines', 104.1, -84.4, 0.85);
     blk(101.2, 0, -82.4, 0.3, 1.8, 0.8, 0, 'd_greyWood', 'wood'); K.container('car', 101.2, -82.4, 1.0, 'Pilot\'s locker', 0, Sh);
     xadd(G.post, 'darkMetal', mat4(103.6, 2.9, -86.0, 0, 0.3, 3.5, 0.3)); K.wbeam([103.6, 6.3, -86.0], [101.0, 2.9, -81.8], 0.008, 0.008, M.darkMetal);
+    { /* [design] dress the turning pad: freight crates and a pallet waiting for the mail plane, a hand-painted sign */
+      K.crateStack(97.2, -70.5, 0.2, 3); K.crateStack(98.8, -72.2, -0.3, 2);
+      blk(96.6, 0, -73.8, 0.6, 0.14, 0.5, 0.1, 'd_greyWood', 'wood', { vault: true });
+      for (const [jx, jz] of [[96.3, -73.9], [96.9, -73.7]]) inst(G.jerry || G.barrel, G.jerry ? 'red' : 'rust', mat4(jx, 0.14, jz, 0.2, G.jerry ? 1 : 0.5, G.jerry ? 1 : 0.5, G.jerry ? 1 : 0.5));
+      /* (a painted sign would be a draw of its own: skipped) */
+    }
     // fuel drums and a rusted bowser by the turning pad
     for (let k = 0; k < 6; k++) inst(G.barrel, k % 3 ? 'red' : 'rust', mat4(100.8 + (k % 3) * 0.65, 0, -74 + Math.floor(k / 3) * 0.65));
     K.solid(101.45, -73.7, 1.0, 0.65, 0, 0.88, 'metal');
@@ -950,14 +984,15 @@ export function buildMap(K) {
     pa(G.ubox, 'black', 0, 1.22, 0.6, 0.7, 0.06, 1.0);
     pa(G.ubox, 'glass', 0, 1.2, 1.25, 0.72, 0.4, 0.05, -0.5);
     // the undercarriage: one wheel snapped off, the other still on its leg
-    { const [wx2, wz2] = Pp(1.1, 1.8); xadd(G.ucyl, 'darkMetal', mat4(wx2, 0.1, wz2, pyaw, 0.06, 0.7, 0.06)); inst(G.tire, 'rubber', mat4(wx2, 0.45, wz2, pyaw + PI / 2, 1.2, 1.2, 1.2, 0, PI / 2)); }   // [hit] on the sand, at the leg's foot
-    { const [wx2, wz2] = Pp(-2.2, 3.6); inst(G.tire, 'rubber', mat4(wx2, 0, wz2, 0.8, 1.2, 1.2, 1.2)); }
+    { const [wx2, wz2] = Pp(1.1, 1.8); xadd(G.ucyl, 'darkMetal', mat4(wx2, 0.1, wz2, pyaw, 0.06, 0.7, 0.06)); inst(G.tire, 'tyre', mat4(wx2, 0.45, wz2, pyaw + PI / 2, 1.2, 1.2, 1.2, 0, PI / 2)); }   // [hit] on the sand, at the leg's foot
+    { const [wx2, wz2] = Pp(-2.2, 3.6); inst(G.tire, 'tyre', mat4(wx2, 0, wz2, 0.8, 1.2, 1.2, 1.2)); }
     { const [dx, dz] = Pp(0, 1.35); K.solid(...Pp(0, 0.2), 0.66, 3.45, pyaw, 1.6, 'metal', 0); K.deck(dx, dz, 5.0, 0.8, pyaw, pY(1.35) + 1.86, { draw: false, climb: true }); K.solid(dx, dz, 5.0, 0.75, pyaw, pY(1.35) + 1.86, 'metal', 1.75); }   // [hit] nose + prop covered; stand ON the level wing
   }
 
   // ================================================================ out beyond: mesas on the horizon
   {
     const mr = rng(77);
+    const mesaGs = [];
     const talusG = G.cone.clone(); { const uv = talusG.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 24, uv.getY(k) * 3); }
     for (let i = 0; i < 16; i++) {
       const a = i / 16 * PI * 2 + mr() * 0.3, d = 330 + mr() * 220;
@@ -972,11 +1007,20 @@ export function buildMap(K) {
         uv.setXY(k, (x + z) / 46, y / 70);
       }
       g.computeVertexNormals();
+      { /* [design] strata and air: bands of rust/ochre/bone down the cliff, the foot shadowed, the whole thing hazed toward the
+           sky the farther it stands (vertex colours over the rock texture: no cardboard cut-outs) */
+        const col = new Float32Array(pos.count * 3), haze = Math.min(0.5, (d - 300) / 440 + 0.15), hz = [1.3, 1.24, 1.2];
+        for (let k = 0; k < pos.count; k++) { const y = pos.getY(k), t = y / hgt, band = Math.sin(y * 0.55 + ph) * 0.5 + 0.5, b2 = Math.sin(y * 1.7 + ph * 3) * 0.5 + 0.5;
+          let r0 = 0.98 + 0.16 * band, g0 = 0.9 + 0.14 * band, b0 = 0.82 + 0.12 * band; const sh = 0.84 + 0.2 * Math.min(1, Math.max(0, t * 1.4)) - 0.05 * b2; r0 *= sh; g0 *= sh; b0 *= sh;
+          col[k * 3] = r0 + (hz[0] - r0) * haze; col[k * 3 + 1] = g0 + (hz[1] - g0) * haze; col[k * 3 + 2] = b0 + (hz[2] - b0) * haze; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
       const mx = Math.cos(a) * d, mz = Math.sin(a) * d, ry = mr() * 6;
-      xadd(g, 'rock', mat4(mx, -6, mz, ry, 1, 1, 1), false);
+      mesaGs.push(g.applyMatrix4(mat4(mx, -6, mz, ry, 1, 1, 1)));   /* [design] merged below with its strata colours (xadd drops vertex colours) */
       // the talus: a skirt of fallen rock sloping out from the cliff foot into the sand
       xadd(talusG, 'boulder', mat4(mx, -6, mz, ry, rad * 1.6 * 1.32, hgt * 0.42, rad * 1.32), false);
     }
+    { const mg = mergeGeometries(mesaGs.map(q => { for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) q.deleteAttribute(k); return q.index ? q.toNonIndexed() : q; }));
+      const mm = M.rock.clone(); mm.vertexColors = true; const me = K.mesh(mg, mm, 0, 0, 0, 0); me.castShadow = false; me.receiveShadow = false; me.matrixAutoUpdate = false; me.updateMatrix(); }
   }
 
   // ================================================================ the outbreak (chaos layer)
@@ -1028,6 +1072,7 @@ export function buildMap(K) {
     spawns: W.spawns,
     bounds: W.bounds,
     preset: 'desert',
+    sky: { day: { zen: 0x2f63b0, hor: 0xe2d2ae, fog: 0xd6c6a2 }, cloud: 0.14, overcast: false, mood: 'heat-golden' },   /* [design] info.sky (see prison.js) */
     ambient: 'desert',
     names: { lz: 'the airstrip', town: 'Arroyo Seco', store: 'Tienda Haddad', well: 'the old well', chapel: 'Capilla de San Isidro', cafe: 'Café Oasis' },
     notes,

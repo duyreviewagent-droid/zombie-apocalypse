@@ -50,10 +50,14 @@ function textures() {
   if (TEX) return TEX;
   const cv = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
   // fur: fine streaks running one way (multiplied over the coat colours)
+  // [design] finer and softer, and tiled (fur.repeat): one 128px tile stretched round a whole body was blown up into
+  // a blotchy camouflage, and its bump turned a labrador into a sheep
   const fur = cv(128, 128, (g, w, h) => {
-    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1400; i++) { const x = Math.random() * w, y = Math.random() * h, l = 3 + Math.random() * 7, v = 150 + Math.random() * 105 | 0; g.strokeStyle = `rgba(${v},${v},${v},0.55)`; g.lineWidth = 0.7 + Math.random() * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 1.5, y + l); g.stroke(); }
+    g.fillStyle = '#dadada'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) { const x = Math.random() * w, y = Math.random() * h, l = 4 + Math.random() * 8, v = 178 + Math.random() * 70 | 0; g.strokeStyle = `rgba(${v},${v},${v},0.42)`; g.lineWidth = 0.5 + Math.random() * 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 1.2, y + l); g.stroke(); }
+    for (let i = 0; i < 2200; i++) { const x = Math.random() * w, y = Math.random() * h; g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '120,120,120'},0.12)`; g.fillRect(x, y, 0.6, 2 + Math.random() * 3); }
   });
+  fur.repeat.set(4, 3);
   // chain-link: diamonds of galvanised wire on nothing
   const chain = cv(64, 64, (g, w, h) => {
     g.clearRect(0, 0, w, h); g.strokeStyle = '#e8eaec'; g.lineWidth = 3.2; g.lineCap = 'round';
@@ -101,9 +105,17 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 const hash3 = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
 function ell(rx, ry, rz, x = 0, y = 0, z = 0, seg = 14) { return new THREE.SphereGeometry(1, seg, Math.max(6, seg * 0.7 | 0)).scale(rx, ry, rz).translate(x, y, z); }
 // a tapered limb pointing DOWN from its pivot: length L, radius r0 at the top, r1 at the bottom, a ball at each end
-function limb(L, r0, r1, seg = 9) {
-  const cyl = new THREE.CylinderGeometry(r1, r0, L, seg, 1, true).translate(0, -L / 2, 0);
-  return merge([cyl, ell(r0, r0, r0, 0, 0, 0, seg), ell(r1, r1, r1, 0, -L, 0, seg)]);
+// [design] one smooth lathed shape (was a cylinder with a ball at each end: legs like stacked capsules): rounded
+// into the joint above, a muscle belly a third of the way down, slimming to the joint below, a little flat side to side
+function limb(L, r0, r1, seg = 9, belly = 0.16) {
+  const P = [], N = 9;
+  P.push(new THREE.Vector2(0.0001, r0 * 0.72));
+  for (const a of [0.35, 0.7]) P.push(new THREE.Vector2(r0 * Math.sin(a * Math.PI / 1.4), r0 * 0.72 * Math.cos(a * Math.PI / 1.4)));
+  for (let k = 0; k <= N; k++) { const t = k / N, base = r0 + (r1 - r0) * (t * t * (3 - 2 * t)), b = 1 + belly * Math.exp(-(((t - 0.3) / 0.2) ** 2)) - 0.06 * Math.exp(-(((t - 0.86) / 0.1) ** 2)); P.push(new THREE.Vector2(base * b, -L * t)); }
+  for (const a of [0.45, 0.8]) P.push(new THREE.Vector2(r1 * Math.cos(a * Math.PI / 2), -L - r1 * 0.8 * Math.sin(a * Math.PI / 2)));
+  P.push(new THREE.Vector2(0.0001, -L - r1 * 0.8));
+  P.reverse();   // (lathe faces outward when the profile runs bottom to top)
+  return new THREE.LatheGeometry(P, seg).scale(0.86, 1, 1);
 }
 function merge(list) {
   const out = list.map(g => { if (!g.index) return g; const n = g.toNonIndexed(); g.dispose(); return n; });
@@ -140,7 +152,7 @@ class DogModel {
     this.sc = B.scale || 1;
     this.root = new THREE.Group(); this.root.name = B.sp || 'dog'; this.root.scale.setScalar(this.sc);
     const fur = this.fur = new THREE.MeshStandardMaterial({ vertexColors: true, map: T.fur, roughness: 0.92, metalness: 0 });
-    if (!lo) { fur.bumpMap = T.fur; fur.bumpScale = 0.035; }
+    if (!lo) { fur.bumpMap = T.fur; fur.bumpScale = 0.012; }
     const dark = new THREE.MeshStandardMaterial({ color: 0x0b0a0a, roughness: 0.25, metalness: 0.05 });
     const pink = new THREE.MeshStandardMaterial({ color: 0xc85a68, roughness: 0.45 });
     const coll = new THREE.MeshStandardMaterial({ color: B.collar || 0x3a2a1c, roughness: 0.6 });
@@ -248,9 +260,9 @@ class DogModel {
       const ug = front ? merge([limb(D.L1, 0.046 * lr, 0.034 * lr, 9), ell(0.05 * lr, 0.1, 0.06, 0, -0.07, 0.005, 9)]) : merge([limb(D.L1, 0.058 * lr, 0.036 * lr, 9), ell(0.062 * lr, 0.11, 0.085, 0, -0.06, -0.005, 9)]);
       paint(ug, legCol(front, 0)); mk(ug, fur, up);
       const mid = new THREE.Group(); mid.position.y = -D.L1; up.add(mid);
-      const mg = limb(D.L2, (front ? 0.03 : 0.034) * lr, 0.024 * lr, 8); paint(mg, legCol(front, 1)); mk(mg, fur, mid);
+      const mg = limb(D.L2, (front ? 0.03 : 0.034) * lr, 0.024 * lr, 8, 0.1); paint(mg, legCol(front, 1)); mk(mg, fur, mid);
       const dist = new THREE.Group(); dist.position.y = -D.L2; mid.add(dist);
-      const dg2 = limb(D.L3, 0.023 * lr, 0.021 * lr, 7); paint(dg2, legCol(front, 2)); mk(dg2, fur, dist);
+      const dg2 = limb(D.L3, 0.023 * lr, 0.021 * lr, 7, 0); paint(dg2, legCol(front, 2)); mk(dg2, fur, dist);
       const paw = new THREE.Group(); paw.position.y = -D.L3; dist.add(paw);
       if (deer) { const hv = merge([ell(0.02, 0.026, 0.03, 0, 0.004, 0.012, 8), ell(0.012, 0.01, 0.012, 0, 0.03, -0.015, 6)]); mk(hv, dark, paw); }   /* a split black hoof (and the dew claw) */
       else { const pg = merge([ell(0.03, 0.02, 0.042, 0, 0.0, 0.016, 9), ...[-1, 0, 1].map(t => ell(0.011, 0.012, 0.014, t * 0.016, -0.004, 0.05, 6))]);

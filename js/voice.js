@@ -25,6 +25,7 @@ const LS = 'zapoc.voice';
 const NEAR = 3, FAR = 40;            // metres: full volume within NEAR, silent beyond FAR
 const SPEAK_ON = 0.018, HOLD = 0.3;  // RMS level that counts as talking, and how long the icon lingers
 const RADIO_LEVEL = 0.85;
+const PHONE = (() => { try { const u = navigator.userAgent || ''; return /iPhone|iPod/.test(u) || (/Android/i.test(u) && /Mobile/.test(u)); } catch { return false; } })();   // [sound]
 
 // ---------------------------------------------------------------- pure logic (unit-tested)
 export const falloff = d => d <= NEAR ? 1 : d >= FAR ? 0 : Math.pow(1 - (d - NEAR) / (FAR - NEAR), 1.6);
@@ -53,7 +54,9 @@ function audio() {
 }
 function rebuildAudio(ctx, isOwn) {
   const old = ac; ac = ctx; own = isOwn;
-  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(ac.destination);
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+  // [sound] on the game's context, voices join its master (after the pause duck, before its limiter): one mix, never clipping
+  const gv = !isOwn && C.audio && C.audio(); comp.connect(gv && gv.voiceOut && gv.ctx === ac ? gv.voiceOut : ac.destination);
   bus = ac.createGain(); bus.gain.value = S.vol; bus.connect(comp);
   noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   curve = radioCurve();
@@ -66,35 +69,40 @@ function rebuildAudio(ctx, isOwn) {
 const CSS = `
 #zvHud { position: fixed; right: 22px; bottom: var(--zv-bottom, 236px); z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; font: 500 12px/1.2 Oswald, 'Helvetica Neue', Arial, sans-serif; color: #e9e4d8; pointer-events: none; }
 #zvHud.hidden { display: none; }
-#zvHud .mic { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 8px; background: rgba(8,8,7,.62); border-right: 2px solid #6f6a62; cursor: pointer; user-select: none; }
-#zvHud .mic:hover { background: rgba(8,8,7,.85); }
-#zvHud .mic svg { width: 18px; height: 18px; flex: none; }
-#zvHud .mic .lbl { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: #bdb7aa; white-space: nowrap; }
-#zvHud .mic .lv { width: 4px; height: 18px; background: rgba(255,255,255,.12); position: relative; }
-#zvHud .mic .lv i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: #9be07a; }
-#zvHud.live .mic { border-right-color: #9be07a; } #zvHud.live .mic svg { color: #9be07a; }
-#zvHud.radio .mic { border-right-color: #e8b04a; } #zvHud.radio .mic svg { color: #e8b04a; }
-#zvHud.muted .mic svg { color: #ff8a7a; }
-#zvHud .who { display: flex; align-items: center; gap: 6px; max-width: min(240px, 40vw); overflow-wrap: break-word; padding: 3px 9px; background: rgba(8,8,7,.55); text-shadow: 0 1px 2px #000; }
-#zvHud .who svg { width: 12px; height: 12px; color: #9be07a; } #zvHud .who.r svg { color: #e8b04a; }
-#zvPanel { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); font: 400 14px/1.4 Oswald, 'Helvetica Neue', Arial, sans-serif; color: #e9e4d8; }
+/* [content] design pass: the mic badge as a pill — a round icon disc, the label, a 5-bar level meter */
+#zvHud .mic { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 4px 11px 4px 4px; background: var(--grain, none), linear-gradient(180deg, rgba(24,22,19,.86), rgba(11,10,9,.82)); border: 1px solid rgba(255,255,255,.12); border-radius: 22px; cursor: pointer; user-select: none; -webkit-user-select: none; box-shadow: 0 4px 14px rgba(0,0,0,.35); touch-action: manipulation; transition: border-color .2s, background .2s; }
+#zvHud .mic:hover { border-color: rgba(232,176,74,.5); }
+#zvHud .mic .ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); color: #bdb7aa; transition: background .2s, border-color .2s, color .2s; }
+#zvHud .mic svg { width: 16px; height: 16px; flex: none; }
+#zvHud .mic .lbl { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: #d6cfbe; white-space: nowrap; }
+#zvHud .mic .lv { order: 3; width: 4px; height: 16px; background: rgba(255,255,255,.1); position: relative; border-radius: 2px; overflow: hidden; }
+#zvHud .mic .lv i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(0deg, #6fd04a, #c8f0a0); }
+#zvHud:not(.live):not(.radio) .mic .lv { display: none; }
+#zvHud.live .mic { border-color: rgba(155,224,122,.55); } #zvHud.live .mic .ic { color: #10200a; background: #8fd66e; border-color: #b8ec9c; box-shadow: 0 0 10px rgba(143,214,110,.45); }
+#zvHud.radio .mic { border-color: rgba(232,176,74,.6); } #zvHud.radio .mic .ic { color: #1a1408; background: #e8b04a; border-color: #f4cf86; box-shadow: 0 0 10px rgba(232,176,74,.45); }
+#zvHud.muted .mic .ic { color: #ff8a7a; border-color: rgba(255,138,122,.45); background: rgba(198,42,30,.18); }
+#zvHud .who { display: flex; align-items: center; gap: 6px; max-width: min(240px, 40vw); overflow-wrap: break-word; padding: 3px 10px 3px 7px; background: rgba(10,9,8,.72); border: 1px solid rgba(155,224,122,.3); border-radius: 12px; text-shadow: 0 1px 2px #000; font-size: 12px; letter-spacing: .04em; }
+#zvHud .who svg { width: 12px; height: 12px; color: #9be07a; flex: none; animation: zvTalk .7s ease-in-out infinite alternate; } #zvHud .who.r { border-color: rgba(232,176,74,.4); } #zvHud .who.r svg { color: #e8b04a; }
+@keyframes zvTalk { from { opacity: .55; } to { opacity: 1; } }
+/* the settings card */
+#zvPanel { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(0,0,0,.45), rgba(0,0,0,.75)); font: 400 14px/1.4 Oswald, 'Helvetica Neue', Arial, sans-serif; color: #e9e4d8; }
 #zvPanel.show { display: flex; }
-#zvPanel .box { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; background: #12110f; border: 1px solid #3a362f; border-left: 3px solid #e8b04a; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.7); }
-#zvPanel h3 { margin: 0 0 12px; font: 400 26px 'Bebas Neue', Oswald, sans-serif; letter-spacing: .08em; }
-#zvPanel h4 { margin: 16px 0 6px; font-size: 10px; letter-spacing: .25em; text-transform: uppercase; color: #8d877b; font-weight: 500; }
-#zvPanel .r { display: flex; align-items: center; gap: 10px; margin: 7px 0; flex-wrap: wrap; }
-#zvPanel .r > span:first-child { flex: 1; min-width: 120px; }
-#zvPanel button { font: 500 12px Oswald, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #e9e4d8; background: #24221e; border: 1px solid #4a453c; padding: 6px 12px; cursor: pointer; }
-#zvPanel button:hover { background: #33302a; } #zvPanel button.on { background: #e8b04a; color: #14130f; border-color: #e8b04a; }
-#zvPanel select, #zvPanel input[type=range] { background: #24221e; color: #e9e4d8; border: 1px solid #4a453c; font: inherit; max-width: 100%; }
-#zvPanel select { padding: 4px; min-width: 0; flex: 1; }
-#zvPanel input[type=range] { flex: 1; min-width: 100px; accent-color: #e8b04a; }
-#zvPanel .meter { flex: 1; height: 8px; background: #24221e; position: relative; min-width: 100px; } #zvPanel .meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #9be07a; }
-#zvPanel .err { color: #ff8a7a; font-size: 13px; margin: 6px 0; } #zvPanel .note { color: #8d877b; font-size: 12px; }
-#zvPanel .key { min-width: 86px; }
-#zvPanel .pl { display: flex; align-items: center; gap: 8px; margin: 6px 0; } #zvPanel .pl b { flex: 1 1 110px; min-width: 0; font-weight: 500; overflow-wrap: break-word; line-height: 1.2; }
-#zvPanel .pl .spk { width: 8px; height: 8px; border-radius: 50%; background: #3a362f; flex: none; } #zvPanel .pl .spk.on { background: #9be07a; }
-#zvPanel .close { margin-top: 16px; width: 100%; }
+#zvPanel .box { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; background: var(--grain, none), linear-gradient(180deg, rgba(24,22,19,.98), rgba(12,11,10,.98)); border: 1px solid rgba(232,176,74,.3); border-top: 3px solid #e8b04a; border-radius: 3px; padding: 16px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.7); -webkit-overflow-scrolling: touch; }
+#zvPanel h3 { margin: 0 0 8px; font: 400 30px/1 'Bebas Neue', Oswald, sans-serif; letter-spacing: .1em; color: #f2ecdf; }
+#zvPanel h4 { margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.07); font-size: 10px; letter-spacing: .28em; text-transform: uppercase; color: #e8b04a; font-weight: 500; }
+#zvPanel .r { display: flex; align-items: center; gap: 8px 10px; margin: 0; padding: 7px 0; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.04); }
+#zvPanel .r > span:first-child { flex: 1; min-width: 120px; color: #d6cfbe; font-size: 13.5px; }
+#zvPanel button { font: 500 12px Oswald, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #e9e4d8; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.16); padding: 7px 12px; min-height: 36px; cursor: pointer; border-radius: 2px; touch-action: manipulation; transition: border-color .12s, background .12s; }
+#zvPanel button:hover { border-color: rgba(216,194,122,.6); } #zvPanel button.on { background: rgba(216,194,122,.18); color: #fff; border-color: #d8c27a; box-shadow: inset 0 0 0 1px #d8c27a; }
+#zvPanel select, #zvPanel input[type=range] { background: #1a1816; color: #e9e4d8; border: 1px solid rgba(255,255,255,.16); font: inherit; max-width: 100%; border-radius: 2px; }
+#zvPanel select { padding: 6px; min-width: 0; flex: 1; }
+#zvPanel input[type=range] { flex: 1; min-width: 100px; accent-color: #e8b04a; background: none; border: 0; }
+#zvPanel .meter { flex: 1; height: 8px; background: rgba(0,0,0,.5); position: relative; min-width: 100px; border-radius: 4px; overflow: hidden; box-shadow: inset 0 1px 3px rgba(0,0,0,.6); } #zvPanel .meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #5fae3c, #c8f0a0); }
+#zvPanel .err { color: #ff8a7a; font-size: 13px; margin: 6px 0; } #zvPanel .err:empty { display: none; } #zvPanel .note { color: #8d877b; font-size: 12px; margin-top: 8px; line-height: 1.5; }
+#zvPanel .key { min-width: 86px; font-family: Oswald, sans-serif; border-bottom-width: 2px; }
+#zvPanel .pl { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.04); } #zvPanel .pl b { flex: 1 1 110px; min-width: 0; font-weight: 500; overflow-wrap: break-word; line-height: 1.2; }
+#zvPanel .pl .spk { width: 8px; height: 8px; border-radius: 50%; background: #3a362f; flex: none; } #zvPanel .pl .spk.on { background: #9be07a; box-shadow: 0 0 6px #9be07a; }
+#zvPanel .close { margin-top: 16px; width: 100%; min-height: 44px; background: linear-gradient(180deg, #c62a1e, #8a1810); border-color: #e0503e; color: #fff; }
 `;
 const ICON_MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>';
 const ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M3 3l18 18"/></svg>';
@@ -348,7 +356,7 @@ function buildGraph(p) {
   // proximity path
   g.lp = a.createBiquadFilter(); g.lp.type = 'lowpass'; g.lp.frequency.value = 20000; g.lp.Q.value = 0.5;
   g.dg = a.createGain(); g.dg.gain.value = 0;
-  g.pan = a.createPanner(); g.pan.panningModel = 'HRTF'; g.pan.distanceModel = 'inverse'; g.pan.refDistance = 1; g.pan.rolloffFactor = 0; // we do the falloff ourselves
+  g.pan = a.createPanner(); g.pan.panningModel = PHONE ? 'equalpower' : 'HRTF';   // [sound] phones: cheap panning g.pan.distanceModel = 'inverse'; g.pan.refDistance = 1; g.pan.rolloffFactor = 0; // we do the falloff ourselves
   g.src.connect(g.lp).connect(g.dg).connect(g.pan).connect(g.pv);
   // radio path
   g.hp = a.createBiquadFilter(); g.hp.type = 'highpass'; g.hp.frequency.value = 420; g.hp.Q.value = 0.9;
@@ -401,6 +409,7 @@ export function update(dt) {
   meHold = sending && lv > SPEAK_ON ? HOLD : Math.max(0, meHold - dt);
   // every friend's voice: where it comes from, how loud, how muffled
   const ear = earPos(), t = a.currentTime;
+  let talk = 0;   // [sound] the loudest friend talking right now (as heard): the game ducks a little under it
   for (const p of peers.values()) {
     const g = p.g;
     // a link that dropped, or an offer that never got an answer, is redialled by the initiator
@@ -418,9 +427,11 @@ export function update(dt) {
     g.dg.gain.setTargetAtTime(gain, t, 0.08);
     g.lp.frequency.setTargetAtTime(mf.freq, t, 0.1);
     g.rg.gain.setTargetAtTime(p.radio ? RADIO_LEVEL : 0, t, 0.02);
+    if (p.hold > 0 && !S.peerMute[p.id]) talk = Math.max(talk, p.radio ? 1 : gain);   // [sound]
     // random crackle bursts while their radio is keyed
     if (p.radio && Math.random() < dt * 6) { g.crk.gain.cancelScheduledValues(t); g.crk.gain.setValueAtTime(0.25 + Math.random() * 0.35, t); g.crk.gain.exponentialRampToValueAtTime(0.001, t + 0.02 + Math.random() * 0.05); }
   }
+  if (!own) { const r = C.audio && C.audio(); if (r && r.talkDuck) r.talkDuck(talk); }   // [sound]
   drawHud();
 }
 let hudKey = '';

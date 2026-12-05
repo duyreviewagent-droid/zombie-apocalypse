@@ -1,0 +1,4 @@
+Footsteps on snow and gravel (sounds/steps/crunch_*.mp3) — CC0 (public domain).
+"42 snow and gravel footsteps" by Corsica_S (submitted by qubodup) — https://opengameart.org/content/42-snow-and-gravel-footsteps — CC0
+  18 single steps cut from the montage, high-passed at 80 Hz, faded, mono MP3, peak-normalised to -3 dBFS.
+(The concrete/grass footsteps in sounds/step0-4.wav are Kenney "Impact Sounds", CC0 — see sounds/LICENSE.txt.)

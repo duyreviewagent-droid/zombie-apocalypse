@@ -662,7 +662,7 @@ function injectCSS() {
 .pg-li:hover:not(:disabled) { border-color: rgba(198,42,30,.6); transform: translateY(-1px); } .pg-li .pgArt { width: 80px; height: 60px; }
 .pg-li b { font-size: 13.5px; font-weight: 500; letter-spacing: .04em; text-align: center; line-height: 1.15; } .pg-li small { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #8a8478; display: inline-flex; align-items: center; gap: 4px; }
 .pg-li.on { border-color: #c62a1e; background: linear-gradient(180deg, rgba(198,42,30,.2), rgba(198,42,30,.04)); box-shadow: inset 0 0 0 1px rgba(198,42,30,.4); } .pg-li.on small { color: #ff8a70; } .pg-li .ic { width: 12px; height: 12px; }
-.pg-li.lock { cursor: default; } .pg-li.lock .pgArt { filter: grayscale(1) brightness(.45); } .pg-li.lock b { color: #8a8478; }
+.pg-li.lock { cursor: default; } .pg-li.lock .pgArt { filter: saturate(.85) brightness(.9); opacity: .42; } .pg-li.lock b { color: #a39d90; }   /* [design] locked looks keep their real colour, dimmed (was all the same grey) */
 .pg-li.lock::after { content: ''; position: absolute; top: 7px; right: 7px; width: 12px; height: 10px; border: 2px solid #6e685e; border-radius: 2px; box-sizing: border-box; }
 .pg-li.lock::before { content: ''; position: absolute; top: 2px; right: 9px; width: 8px; height: 7px; border: 2px solid #6e685e; border-bottom: 0; border-radius: 5px 5px 0 0; box-sizing: border-box; }
 .pg-dtop { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; } .pg-dtop p { margin: 0; max-width: 560px; }
@@ -690,6 +690,28 @@ function injectCSS() {
   .pg-tabs button { min-height: 38px; padding: 6px 12px 5px; } .pg-panel footer { padding: 4px 12px 5px; } .pg-btn { min-height: 38px; padding: 6px 16px; } .pg-hero p { margin-bottom: 8px; } .pg-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } .pg-st { padding: 6px 8px; column-gap: 6px; } .pg-st b { font-size: 20px; } .pg-st small { font-size: 9px; letter-spacing: .08em; } .pg-st .ic { width: 16px; height: 16px; }
   .pg-perk { padding: 6px 8px 6px 6px; margin-bottom: 5px; } .pg-perk .pgBd { width: 38px; height: 38px; } .pg-pt small { font-size: 11.5px; } .pg-pt .pg-nx { display: none; } .pg-plus { width: 44px; height: 44px; } .pg-li .pgArt { width: 64px; height: 48px; } .pg-lgrid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; } }
 @media (max-width: 420px) { .pg-sum > div { display: none; } .pg-hero { flex-direction: column; text-align: center; } .pg-acts { justify-content: center; } .pg-lgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pg-li .pgArt { width: 100%; max-width: 72px; height: auto; } .pg-rw { min-width: 56px; } .pg-dc .pgBd { width: 40px; height: 40px; } }
+/* [design] the PROFILE panel wears the same corner brackets + grain as every menu; the XP pop never floats over a menu */
+.pg-panel { background: var(--corners, none), var(--grain, none), radial-gradient(120% 50% at 50% 0%, rgba(198,42,30,.07), rgba(0,0,0,0) 60%), linear-gradient(165deg, rgba(29,26,24,.97), rgba(10,9,8,.98)) !important; box-shadow: 0 40px 120px rgba(0,0,0,.78), 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05) !important; }
+.pg-panel h2 { text-shadow: 0 2px 22px rgba(0,0,0,.65); }
+.pg-btn, .pg-tabs button, .pg-plus, .pg-li { transition: background .18s, border-color .18s, color .18s, transform .1s, filter .18s; }
+.pg-btn:active, .pg-plus:not(:disabled):active, .pg-li:not(:disabled):active { transform: scale(.97); filter: brightness(1.2); }
+.pg-btn:focus-visible, .pg-tabs button:focus-visible, .pg-plus:focus-visible, .pg-li:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }
+body:has(:is(#result, #pause, #shop, #prog, #stats, #title).show) #pgPop { opacity: 0 !important; }
+/* [design] perk trees read as trees: a link runs badge to badge down each column, lit where you've put points */
+.pg-perk { position: relative; }
+.pg-perk + .pg-perk::before { content: ''; position: absolute; left: 30px; top: -9px; width: 2px; height: 11px; background: color-mix(in srgb, var(--tc) 30%, rgba(255,255,255,.08)); }
+.pg-perk.got + .pg-perk.got::before { background: var(--tc); box-shadow: 0 0 8px var(--tc); }
+.pg-tree h3 + .pg-perk::before { content: ''; position: absolute; left: 30px; top: -11px; width: 2px; height: 11px; background: color-mix(in srgb, var(--tc) 45%, transparent); }
+.pg-perk.got .pgBd { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tc) 55%, transparent)); }
+.pg-pips i { transition: background .2s, box-shadow .2s; }
+/* [design] the Daily tab: the panel shrinks to its content (was 60% empty) */
+.pg-panel:has(.pg-dlist) { height: auto !important; }
+.pg-li small { color: #a39d90; } .pg-pt small { color: #b9b0a3; }
+/* [design] daily bars: deeper track, a lit striped fill, a glow at the tip */
+.pg-pb { height: 7px !important; background: rgba(0,0,0,.45) !important; box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.04); }
+.pg-pb i { position: relative; min-width: 3px; background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.14) 0 6px, rgba(255,255,255,0) 6px 12px), linear-gradient(90deg, #a8701c, #f0b84a) !important; box-shadow: 0 0 10px rgba(240,184,74,.45); }
+.pg-dc.done .pg-pb i { background-image: linear-gradient(90deg, #4f8a36, #8fd06a) !important; box-shadow: 0 0 10px rgba(143,208,106,.45); }
+.pg-dc { transition: border-color .2s, background .2s; } .pg-dc:hover { background: rgba(255,255,255,.045); }
 `;
   document.head.appendChild(s);
 }

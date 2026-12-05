@@ -254,7 +254,7 @@ export function makeWorld(scene, renderer) {
     floorCarpet: std({ map: TX.carpetTexture([120, 108, 92], 7), roughness: 1 }),
     floorCarpet2: std({ map: TX.carpetTexture([84, 92, 104], 8), roughness: 1 }),
     floorTile: std({ map: TX.tileTexture('#d8d4cc', '#c8c2b8', 9), roughness: 0.35 }),
-    floorTile2: std({ map: TX.tileTexture('#e6e6e6', '#2a2a2a', 10), roughness: 0.35 }),
+    floorTile2: std({ map: TX.tileTexture('#e2d9c4', '#7e8a96', 10), roughness: 0.4 }),   // [design] a muted cream and grey-blue checker (was stark black and white)
     plank: std({ map: TX.plankTexture(), roughness: 0.85 }),
     fence: std({ map: TX.plankTexture(), color: 0xb7a58c, roughness: 0.9 }),
     picket: std({ color: 0xdedad0, roughness: 0.7 }),
@@ -274,7 +274,8 @@ export function makeWorld(scene, renderer) {
     case0: std({ color: 0x2a3a5a, roughness: 0.5 }), case1: std({ color: 0x5a2a22, roughness: 0.5 }), case2: std({ color: 0x1c1c1c, roughness: 0.45 }),
     hedge: std({ map: TX.leafTexture(7, 'hedge'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }),
     needles: std({ map: TX.leafTexture(9, 'pine'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }),
-    leafCore: std({ color: 0x1e2a14, roughness: 1 }),
+    leafCore: std({ map: TX.leafCoreTexture([52, 70, 40]), roughness: 1 }),   // [design] the dark inside of a crown: shaded leaves (opaque, mottled), deep green not black (it read as burnt holes)
+    leafCoreFall: std({ map: TX.leafCoreTexture([112, 76, 36]), roughness: 1 }),   // [design] the same inside an autumn crown: shaded russet
     // house window glass: clear, faintly blue-green, catching the sky (not a dark mirror)
     glass: new THREE.MeshStandardMaterial({ color: 0xb8c6cc, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.24, depthWrite: false, envMapIntensity: 1.4 }),
     glassLit: new THREE.MeshStandardMaterial({ color: 0xb8c6cc, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.24, depthWrite: false, envMapIntensity: 1.4, emissive: 0xffb866, emissiveIntensity: 0 }),
@@ -300,7 +301,7 @@ export function makeWorld(scene, renderer) {
     cabinet: std({ map: TX.cabinetTexture([226, 214, 190], 13), roughness: 0.6 }),
     darkWood: std({ map: TX.cabinetTexture([128, 92, 64], 14), roughness: 0.5 }),
     mattress: std({ color: 0xe0dcd2, roughness: 0.95 }),
-    ceiling: std({ color: 0xf0ede6, roughness: 0.95 }),   // flat painted drywall
+    ceiling: std({ color: 0xfbf9f4, map: TX.ceilingTexture(), roughness: 0.95 }),   // flat painted drywall  [design] (orange-peel texture, its own map)
     porcelain: std({ color: 0xf0eeea, roughness: 0.2, metalness: 0.05 }),
     shelfMetal: std({ color: 0xb8b8b4, roughness: 0.5, metalness: 0.6 }),
     redPaint: std({ color: 0xa3221a, roughness: 0.45, metalness: 0 }),
@@ -1141,7 +1142,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       const sc = (0.95 + rnd() * 0.6) * s, minY = i < 2 ? 2.3 : 3.1;
       const yy = py < minY ? minY + (py - minY) * 0.25 + rnd() * 0.3 : py;   // a soft floor: no flat-bottomed crowns
       inst(GEO.clump, lm, mat4(px, yy, pz, rnd() * 6, sc * 1.1, sc * 0.85, sc * 1.1));
-      if (i % 2 === 0) inst(GEO.clumpIn, MAT.leafCore, mat4(px, yy, pz, 0, sc, sc * 0.8, sc), false);
+      if (i % 2 === 0) inst(GEO.clumpIn, lm === FALL.m ? MAT.leafCoreFall : MAT.leafCore, mat4(px, yy, pz, 0, sc, sc * 0.8, sc), false);   // [design] (autumn crowns: a warm core)
     }
     { const r2 = TX.rng((Math.round(x * 31.7) * 92821 + Math.round(z * 17.3) * 68917 + 7) | 0);   // [gfx] leaf sprays on the limb ends (own dice: the map's stream is untouched)
       for (const [t, big] of tips) { const k = big && !LOW ? 2 : 1;
@@ -1997,6 +1998,16 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       // fascia boards along the eaves, barge boards up the rakes (one mesh)
       { const fl = [new THREE.BoxGeometry(RX * 2, 0.2, 0.04).translate(0, y0 - 0.06, RZ), new THREE.BoxGeometry(RX * 2, 0.2, 0.04).translate(0, y0 - 0.06, -RZ)], sl = Math.hypot(RZ, y1 - y0), ang = Math.atan2(y1 - y0, RZ);
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) fl.push(new THREE.BoxGeometry(0.04, 0.2, sl).rotateX(sz * ang).translate(sx * (RX + 0.02), (y0 + y1) / 2 - 0.1, sz * RZ / 2));
+        // [design] K-style gutters along both eaves (a lip on the outer edge), and a downspout at each back corner: an
+        // offset elbow in to the wall, the pipe down it with two straps, a kick-out at the foot (same mesh, same paint)
+        for (const sz of [-1, 1]) { fl.push(new THREE.BoxGeometry(RX * 2 + 0.06, 0.1, 0.11).translate(0, y0 - 0.1, sz * (RZ + 0.075)), new THREE.BoxGeometry(RX * 2 + 0.06, 0.025, 0.02).translate(0, y0 - 0.045, sz * (RZ + 0.135)));
+          for (const sx of [-1, 1]) fl.push(new THREE.BoxGeometry(0.02, 0.1, 0.12).translate(sx * (RX + 0.04), y0 - 0.1, sz * (RZ + 0.075))); }
+        { const wz = -(Dp / 2 + T / 2 + 0.05), gz = -(RZ + 0.075);
+          for (const sx of [-1, 1]) { const x = sx * (RX - 0.35);
+            fl.push(new THREE.BoxGeometry(0.075, 0.3, Math.abs(gz - wz) + 0.075).rotateX(-0.6).translate(x, y0 - 0.3, (gz + wz) / 2));
+            fl.push(new THREE.BoxGeometry(0.075, y0 - 0.55, 0.06).translate(x, (y0 - 0.45) / 2 + 0.05, wz));
+            for (const yy of [0.9, y0 - 0.9]) fl.push(new THREE.BoxGeometry(0.1, 0.03, 0.075).translate(x, yy, wz + 0.005));
+            fl.push(new THREE.BoxGeometry(0.075, 0.07, 0.3).rotateX(-0.35).translate(x, 0.08, wz - 0.13)); } }
         const fb = new THREE.Mesh(mergeGeometries(fl.map(q => q.toNonIndexed())), MAT.trim); fb.position.set(hx, 0, hz); fb.rotation.y = yaw; fb.castShadow = true; rg.add(fb); }
       // gable ends: siding outside, bare boards inside, and a small dusty window in each (the attic's daylight)
       const gs = new THREE.Shape(); gs.moveTo(-Dp / 2, WH); gs.lineTo(Dp / 2, WH); gs.lineTo(0, WH + rise - 0.1); gs.closePath();
@@ -2232,7 +2243,9 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
             for (let k = 0; k < 7; k++) { const a = r3() * 6.28, q = sc * (0.4 + r3() * 0.55), [qx, qz] = P(lx + Math.cos(a) * q, lz + Math.sin(a) * q); inst(K.bloom, fmat, mat4(qx, 0.05 + sc * (1.35 + r3() * 0.35) - q * 0.6, qz, r3() * 6, 1, 0.6, 1), false); }
             if (!LOW) { const rb = TX.rng((Math.round(px * 53.1) * 7349 + Math.round(pz * 29.3) * 1931) | 0);   // [gfx] desktop: a fuller bed — more blooms (own dice: the house's stay put)
               for (let k = 0; k < 8; k++) { const a = rb() * 6.28, q = sc * (0.3 + rb() * 0.75), qx = px + Math.cos(a) * q, qz = pz + Math.sin(a) * q; inst(K.bloom, rb() < 0.8 ? fmat : f1, mat4(qx, 0.05 + sc * (1.2 + rb() * 0.5) - q * 0.45, qz, rb() * 6, 0.8 + rb() * 0.5, 0.6, 0.8 + rb() * 0.5), false); } }
-          } }
+          }
+          // [design] the rest of the strip along the front wall: a boxwood and a clump of hostas at each end (it was bare mud)
+          for (const lx of [-5.25, -4.75, 5.0, 5.45]) { const sc = 0.26 + r3() * 0.08, [px, pz] = P(lx, 5.55); inst(GEO.clump, MAT.hedge, mat4(px, 0.05 + sc * 0.75, pz, r3() * 6, sc * 1.2, sc * 0.95, sc * 1.2), false); if (!LOW) for (let k = 0; k < 5; k++) { const a = r3() * 6.28, q = sc * 0.6, [qx, qz] = P(lx + Math.cos(a) * q, 5.55 + Math.sin(a) * q); inst(K.bloom, f2, mat4(qx, 0.05 + sc * 1.3, qz, r3() * 6, 0.9, 0.6, 0.9), false); } } }
         // the AC condenser on the drive side, round the back corner: a concrete pad, the louvred cabinet, the fan
         // guard on top, the copper line set into the wall (low enough to vault)
         { const gar = hx === -92 && hz === -17, ax = gar ? 4.7 : 6.52, az = gar ? -5.58 : -3.6;   // (behind the house where the detached garage stands)
@@ -2364,7 +2377,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     for (let k = -5; k <= 5; k += 1.25) if (Math.abs(k - frontDoorX) > 1.6) paint(...P(k, 5.65), 0.6, 'mud', 0.55);
     { let s7 = seed * 4111 + 77; const r7 = () => ((s7 = (s7 * 9301 + 49297) % 233280) / 233280);   // [maple-out] (own dice)
       // nobody's watered or mown in weeks: thin, browned patches in the front lawn, a bare strip along the sidewalk edge
-      const np = 1 + Math.floor(r7() * 3); for (let k = 0; k < np; k++) paint(...P(-5.5 + r7() * 11, 6.6 + r7() * 3.6), 0.7 + r7() * 1.3, 'dirt', 0.16 + r7() * 0.22);
+      const np = 1 + Math.floor(r7() * 3); for (let k = 0; k < np; k++) paint(...P(-5.5 + r7() * 11, 6.6 + r7() * 3.6), 0.7 + r7() * 1.3, 'dirt', 0.09 + r7() * 0.12);   // [design] browned grass, not bare soil
       if (r7() < 0.5) for (let k = -5.5; k <= 5.5; k += 1.1) paint(...P(k, 10.75), 0.45, 'dirt', 0.12 + r7() * 0.1);
     }
     { let s8 = seed * 6271 + 13; const r8 = () => ((s8 = (s8 * 9301 + 49297) % 233280) / 233280);   // [push] (own dice)
@@ -2917,6 +2930,22 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       if (r8() < 0.7) { const jx = 3.8 + r8() * 0.4, ja = r8() * 1.5; hm(IK.geo('jeans', 'denim', () => RB(0.3, 0.035, 0.26, 0.016)), A, jx, 0.72, 2.4, ja, 1, 1, 1, 0, 0, false); hm(IK.geo('jeans', 'denim', () => RB(0.3, 0.035, 0.26, 0.016)), A, jx + 0.01, 0.75, 2.41, ja + 0.06, 0.96, 1, 0.96, 0, 0, false); }
       if (!LOWH && r8() < 0.75) { const fa = MAT['fabric' + Math.floor(r8() * 5)], fb = MAT['fabric' + Math.floor(r8() * 5)]; hm(IK.pile, fa, 2.1 + r8() * 0.3, 0.035, 3.0, r8() * 6, 1, 1, 1, 0, 0, true); hm(IK.pile, fb, 2.3, 0.06, 3.1, r8() * 6, 0.7, 0.9, 0.6, 0.1, 0, false); }
       if (r8() < 0.7) for (const o of [-0.06, 0.07]) AG('shoe', pick(['sneaker', 'sneaker', 'rubber']), IK.shoe, 3.0 + o, 0.03, 2.15 + o * 2, 0.9 + (r8() - 0.5) * 0.8, 1, 0, 0, false);
+      // ---- [design] the rooms dressed a step further (all merged into this house's inside group: no new draw calls
+      // beyond the shared materials): a rug under the bed, a pendant over the kitchen table, framed prints on the bare
+      // kitchen and bathroom walls, a towel ring, a tall plant in the living-room corner and a herb pot by the sink ----
+      hm(GEO.ubox, MAT[RUG === 'rugPersian' ? 'rugModern' : 'rugPersian'], 4.2, 0.034, 2.35, 0, 2.2, 0.008, 2.3, 0, 0, false);
+      { hm(GEO.ucyl, MAT.black, -2.2, 2.32, -1.6, 0, 0.012, 0.72, 0.012, 0, 0, false); hm(GEO.ucyl, MAT.darkMetal, -2.2, WH - 0.13, -1.6, 0, 0.1, 0.03, 0.1, 0, 0, false);
+        hm(GEO.shade, MAT.lampShade, -2.2, 1.86, -1.6, 0, 1.15, 0.8, 1.15, 0, 0, false); }
+      const print = (lx, ly, lz, ry, w, h, fm) => { hm(GEO.ubox, fm, lx, ly, lz, ry, w + 0.07, h + 0.07, 0.028, 0, 0, false); hm(GEO.ubox, MAT.white, lx + Math.sin(ry) * 0.006, ly, lz + Math.cos(ry) * 0.006, ry, w + 0.01, h + 0.01, 0.02, 0, 0, false); hm(GEO.uplane, MAT['art' + Math.floor(r8() * 4)], lx + Math.sin(ry) * 0.017, ly, lz + Math.cos(ry) * 0.017, ry, w * 0.78, h * 0.78, 1, 0, 0, false); };
+      print(2.386, 1.6, -2.4, -Math.PI / 2, 0.62, 0.46, MAT.black);   // the kitchen's blank wall
+      if (r8() < 0.6) print(2.386, 1.55, -1.45, -Math.PI / 2, 0.3, 0.4, MAT.walnut);
+      print(2.614, 1.62, -2.6, Math.PI / 2, 0.4, 0.52, MAT.white);    // the bathroom, over the tiles
+      { hm(GEO.ucyl, MAT.chrome, 2.63, 1.22, -1.35, 0, 0.05, 0.03, 0.05, 0, Math.PI / 2, false); hm(RB(0.04, 0.5, 0.36, 0.015), MAT['fabric' + Math.floor(r8() * 5)], 2.66, 0.98, -1.35, 0, 1, 1, 1, 0, 0, false); }
+      if (!LOWH) { const PK = curKit(), gl = PK.glaze[Math.floor(r8() * 3)];
+        hm(PK.pot, gl, 0.5, 0, 0.88, r8() * 6, 1.9, 1.7, 1.9); AC('leather', 0.5, 0.3, 0.88, 0.13, 0.012);
+        for (let k = 0; k < 14; k++) { const a = k * 2.4 + r8() * 0.4; AG('leafF', 'greenP', PK.leaf, 0.5 + Math.sin(a) * 0.04, 0.3 + (k % 3) * 0.12, 0.88 + Math.cos(a) * 0.04, a, 1.6 + r8() * 0.9, 0.08 + r8() * 0.35); }
+        solid(...P(0.5, 0.88), 0.22, 0.22, yaw, 0.6, 'plastic');
+        hm(PK.pot, gl, 0.15, 0.905, -4.8, 0, 0.6, 0.6, 0.6); for (let k = 0; k < 6; k++) { const a = k * 2.4; AG('leafF', 'greenP', PK.leaf, 0.15, 0.99, -4.8, a, 0.4 + r8() * 0.2, 0.2 + r8() * 0.4); } }
     }
     if (inS) { const g = subEnd(inS); H.inG = g; g.userData.perfIn = true; g.traverse(o => { if (o.isMesh) o.castShadow = false; }); }   // [mob]
     // ---- the occupants are long gone (or not): a blood trail, sometimes ----
@@ -3352,11 +3381,11 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         g.fillStyle = 'rgba(26,26,28,0.3)'; g.fill(); for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(${70 + rnd() * 60 | 0},${70 + rnd() * 60 | 0},${70 + rnd() * 60 | 0},0.2)`; g.fillRect(22 + rnd() * 212, 24 + rnd() * 210, 1.5, 1.5); }
         g.strokeStyle = 'rgba(8,8,8,0.5)'; g.lineWidth = 6; g.stroke(); g.restore(); }
       // 1: crack sealant: black branching squiggles
-      { g.save(); g.translate(256, 0); g.strokeStyle = 'rgba(10,10,10,0.9)'; g.lineCap = 'round';
+      { g.save(); g.translate(256, 0); g.strokeStyle = 'rgba(30,28,26,0.5)'; g.lineCap = 'round';   // [design] dull, thin sealant (it read as black scribbles)
         const crack = (x, y, a, len, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(x, y); for (let i = 0; i < len; i++) { a += (rnd() - 0.5) * 0.7; x += Math.cos(a) * 6; y += Math.sin(a) * 6; g.lineTo(x, y); if (rnd() < 0.07 && w > 2) { g.stroke(); crack(x, y, a + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd() * 0.6), len * 0.4 | 0, w * 0.6); g.beginPath(); g.moveTo(x, y); } } g.stroke(); };
-        crack(10, 120, 0.1, 40, 4.5); crack(128, 10, 1.5, 36, 3.5); g.restore(); }
+        crack(10, 120, 0.1, 40, 2.2); crack(128, 10, 1.5, 36, 1.7); g.restore(); }
       // 2: an oil stain: a dark soak, darker heart, a faint rainbow rim
-      { g.save(); g.translate(128, 384); for (let k = 0; k < 14; k++) { const r2 = 30 + rnd() * 80, x = (rnd() - 0.5) * 60, y = (rnd() - 0.5) * 50; const gr = g.createRadialGradient(x, y, 0, x, y, r2); gr.addColorStop(0, 'rgba(6,5,4,0.32)'); gr.addColorStop(0.7, 'rgba(10,8,6,0.15)'); gr.addColorStop(1, 'rgba(10,8,6,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r2, r2 * (0.6 + rnd() * 0.4), rnd() * 3, 0, 7); g.fill(); }
+      { g.save(); g.translate(128, 384); for (let k = 0; k < 14; k++) { const r2 = 30 + rnd() * 80, x = (rnd() - 0.5) * 60, y = (rnd() - 0.5) * 50; const gr = g.createRadialGradient(x, y, 0, x, y, r2); gr.addColorStop(0, 'rgba(40,30,20,0.2)'); gr.addColorStop(0.7, 'rgba(44,34,24,0.09)'); gr.addColorStop(1, 'rgba(44,34,24,0)');   /* [design] a soft brown soak, not a black disc */ g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r2, r2 * (0.6 + rnd() * 0.4), rnd() * 3, 0, 7); g.fill(); }
         g.strokeStyle = 'rgba(90,70,120,0.12)'; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 92, 70, 0.3, 0, 7); g.stroke(); g.restore(); }
       // 3: skid marks: two long rubber streaks, wavering
       { g.save(); g.translate(256, 256); for (const x0 of [70, 180]) { for (let y = 0; y < 256; y += 2) { const w2 = 22 + Math.sin(y * 0.05 + x0) * 4, a = 0.32 * Math.sin(Math.PI * y / 256) + 0.06; g.fillStyle = `rgba(12,12,12,${a})`; g.fillRect(x0 - w2 / 2 + Math.sin(y * 0.02) * 6, y, w2, 2); } } g.restore(); }
@@ -3416,6 +3445,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
       });
       wpTex.wrapS = THREE.ClampToEdgeWrapping; wpTex.wrapT = THREE.RepeatWrapping; wpTex.anisotropy = LOW ? 2 : 8;
       const wpMat = std({ map: wpTex, transparent: true, depthWrite: false, roughness: 0.78, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); wpMat.userData.mo = 1;
+      (W.snowDecals ||= []).push(wpMat, D.wearMat);   // [design] snow lies over the road's wear marks (weather.js fades them)
       const parts = [], E2 = 112, J = 8.6, WD = 3.6, REP = 16;
       for (const main of [true, false]) for (const sd of [-1, 1]) for (const [a0, a1] of [[-E2, -J], [J, E2]]) {
         const L = a1 - a0, pg = new THREE.PlaneGeometry(WD, L).rotateX(-Math.PI / 2), uv = pg.attributes.uv, pos = pg.attributes.position;
@@ -3508,7 +3538,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
           for (let k = 0; k < 2; k++) fb(F0 + FW * (0.2 + R() * 0.6), h * (0.2 + R() * 0.6), 16 + R() * 10, '112,78,36', 0.28); }   // a dried spill
       });
       atl.wrapS = THREE.ClampToEdgeWrapping; atl.wrapT = THREE.RepeatWrapping; atl.anisotropy = LOW ? 2 : 8;
-      const atM = std({ map: atl, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); atM.userData.mo = 1; atM.userData.noDetail = true;   // [push]
+      const atM = std({ map: atl, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); atM.userData.mo = 1; atM.userData.noDetail = true; (W.snowDecals ||= []).push(atM);   /* [design] the leaves and stains go under the snow too */   // [push]
       const PP = [], UU = [];
       const quad = (q, uv, y) => {   // [push] four ground corners (any order round the edge), their uvs; faces up
         const t = (a, b, c) => { const cr = (q[b][0] - q[a][0]) * (q[c][1] - q[a][1]) - (q[b][1] - q[a][1]) * (q[c][0] - q[a][0]); const o = cr > 0 ? [a, c, b] : [a, b, c]; for (const i of o) { PP.push(q[i][0], y, q[i][1]); UU.push(uv[i][0], uv[i][1]); } };
@@ -4107,7 +4137,14 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
         chaos(gx, gz, () => {
           // the back wall still up, one side wall leaning, the roof down across a crushed car, the door folded on the drive
           gm(GEO.ubox, sidM, 0, 1.0, -2.8, 0, 3.4, 2.0, 0.15); gm(GEO.ubox, sidM, -1.95, 0.95, -0.3, 0, 0.15, 1.9, 5.0, 0, 0.42);
-          gm(GEO.ubox, rfM, 0.15, 1.35, -0.2, 0.08, 3.9, 0.1, 6.1, -0.38, 0.12); gm(GEO.ubox, rfM, 0.9, 0.7, 1.4, -0.1, 2.2, 0.1, 3.0, -0.18, -0.35);
+          { // [design] the fallen roof reads as a roof: shingles tiled at their real size on top, the plywood sheathing under it,
+            // rafters showing along the underside (it was one black slab, a kite leaning on the house)
+            const slab = (w, d) => { const g = new THREE.BoxGeometry(w, 1, d), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 1.4, uv.getY(i) * d / 1.4); return g; };
+            const S1 = slab(3.9, 6.1), S2 = slab(2.2, 3.0), shM = atticKit().sheath;
+            for (const [G2, x, y, z, ry, sx, rx, rz] of [[S1, 0.15, 1.35, -0.2, 0.08, 3.9, -0.38, 0.12], [S2, 0.9, 0.7, 1.4, -0.1, 2.2, -0.18, -0.35]]) {
+              gm(G2, rfM, x, y + 0.03, z, ry, 1, 0.05, 1, rx, rz); gm(G2, shM, x, y - 0.025, z, ry, 1, 0.05, 1, rx, rz);
+              const SM2 = GM.clone().multiply(mat4(x, y, z, ry, 1, 1, 1, rx, rz));
+              for (let k = 0; k < Math.round(sx / 0.6); k++) xadd(GEO.ubox, AK.pine, SM2.clone().multiply(mat4(-sx / 2 + 0.3 + k * 0.6, -0.12, 0, 0, 0.05, 0.14, G2 === S1 ? 5.9 : 2.8)), true); } }
           for (let k = 0; k < 7; k++) gm(GEO.ubox, MAT.white, -0.4 + k * 0.08, 0.06 + k * 0.05, 3.6 + k * 0.1, 0.2 + k * 0.05, 2.38, 0.28, 0.04, Math.PI / 2 * 0.9, 0.1 * k);
           for (let k = 0; k < 12; k++) gm(towerKit().beam, AK.pine, (Math.random() - 0.5) * 3, 0.15 + Math.random() * 1.0, (Math.random() - 0.5) * 5, Math.random() * 6, 0.045, 0.09, 1 + Math.random() * 1.8, (Math.random() - 0.5) * 0.9, 0);
           for (let k = 0; k < 16; k++) gm(GEO.blob0, MAT.concrete, (Math.random() - 0.5) * 3.2, 0.08, (Math.random() - 0.5) * 5.2, Math.random() * 6, 0.15 + Math.random() * 0.2, 0.1 + Math.random() * 0.12, 0.15 + Math.random() * 0.2);
@@ -4474,6 +4511,10 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     { const SIGNS = ['SNACKS & CHIPS', 'CANNED GOODS', 'CEREAL · PASTA'];
       [-4.5, 0, 4.5].forEach((lx2, i) => { const sg4 = std({ map: fitLab([SIGNS[i]], '#1a4a8a', '#ffffff', 512, 96, 'bold 50px Helvetica'), roughness: 0.5 }); for (const f of [0, Math.PI]) sm(GEO.uplane, sg4, lx2 + Math.sin(f + Math.PI / 2) * 0.006, 2.55, -0.8, f + Math.PI / 2, 1.4, 0.26, 1, 0, 0, false); for (const oz of [-0.5, 0.5]) sm(GEO.ucyl, MAT.darkMetal, lx2, 3.05, -0.8 + oz, 0, 0.01, 0.84, 0.01, 0, 0, false); });
       sm(GEO.mirrorDome, MAT.mirror, 7.55, 2.7, -5.55, -Math.PI / 4, 1, 1, 1, 0.25, 0);
+      if (!LOW) {   // [design] promo banners high on the side walls (the walls over the shelves were bare white)
+        const bn = std({ map: ctex(1024, 256, (g, w, h) => { for (const [x0, bg, fg, t1, t2] of [[0, '#c8241c', '#fff6e0', 'ICE COLD', '2 FOR $3'], [w / 2, '#1a4a8a', '#ffd23a', 'FRESH COFFEE', 'ANY SIZE 99¢']]) { g.fillStyle = bg; g.fillRect(x0, 0, w / 2, h); g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x0, 10, w / 2, 6); g.fillRect(x0, h - 16, w / 2, 6); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 74px Helvetica'; g.fillText(t1, x0 + w / 4, h * 0.38, w / 2 - 30); g.font = 'bold 54px Helvetica'; g.fillStyle = '#ffffff'; g.fillText(t2, x0 + w / 4, h * 0.74, w / 2 - 30); } }), roughness: 0.6 });
+        const half = (u0) => { const g2 = new THREE.PlaneGeometry(1, 1), uv = g2.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) * 0.5); return g2; };
+        sm(half(0), bn, -Wd / 2 + T / 2 + 0.015, 3.0, -1.5, Math.PI / 2, 2.6, 0.62, 1, 0, 0, false); sm(half(0.5), bn, Wd / 2 - T / 2 - 0.015, 3.0, -1.5, -Math.PI / 2, 2.6, 0.62, 1, 0, 0, false); }
       sm(GEO.clock, MAT.white, 0, 2.7, -Dp / 2 + 0.17, 0, 1.3, 1.3, 1); sm(GEO.uplane, MAT.clockFace, 0, 2.7, -Dp / 2 + 0.19, 0, 0.34, 0.34, 1, 0, 0, false);
       sbox(-0.9, 0.03, Dp / 2 - 1.3, 0.9, 0.04, Dp / 2 - 0.2, MAT.rubber, false);
       sm(GEO.uplane, std({ map: fitLab(['NO SHIRT', 'NO SHOES', 'NO SERVICE'], '#f4f2ea', '#1a1a1a', 256, 192, 'bold 40px Helvetica'), roughness: 0.6 }), 1.5, 1.6, Dp / 2 - 0.03, Math.PI, 0.3, 0.22, 1, 0, 0, false);
@@ -4606,7 +4647,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     const fascia = new THREE.MeshStandardMaterial({ map: (() => { const t = fitLab(['GAS & GO'], '#e9e6de', '#b8241c', 2048, 128, 'bold 84px Helvetica'); return t; })(), roughness: 0.5 });
     const stripe = new THREE.MeshStandardMaterial({ color: 0xb8241c, roughness: 0.45 });
     for (const [lx, lz] of [[-5, 0.5], [5, 0.5], [-5, 5.5], [5, 5.5]]) {
-      add(rbx(0.55, 4.5, 0.55, 0.08), MAT.cladding || (MAT.cladding = std({ map: TX.brushedSteelTexture(32, true), color: 0xf4f4f2, roughness: 0.35, metalness: 0.35 })), lx, 2.25, lz);   // brushed aluminium cladding
+      add(rbx(0.55, 4.5, 0.55, 0.08), MAT.cladding || (MAT.cladding = std({ map: ctex(128, 1024, (g, w, h, R) => { g.fillStyle = '#e4e6e6'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x++) { g.fillStyle = `rgba(${R() < 0.5 ? '255,255,255' : '120,124,128'},${0.04 + R() * 0.05})`; g.fillRect(x, 0, 1, h); } const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(0,0,0,0.16)'); gr.addColorStop(0.18, 'rgba(255,255,255,0.12)'); gr.addColorStop(0.5, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.14)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); for (const y of [0.22, 0.46, 0.7, 0.9]) { g.fillStyle = 'rgba(40,42,46,0.55)'; g.fillRect(0, y * h, w, 3); g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(0, y * h + 3, w, 1); for (const x of [8, w - 10]) { g.fillStyle = 'rgba(60,60,60,0.6)'; g.beginPath(); g.arc(x, y * h + 10, 2.2, 0, 7); g.fill(); } } const gg = g.createLinearGradient(0, h * 0.75, 0, h); gg.addColorStop(0, 'rgba(90,80,64,0)'); gg.addColorStop(1, 'rgba(90,80,64,0.28)'); g.fillStyle = gg; g.fillRect(0, h * 0.75, w, h * 0.25); for (let k = 0; k < 30; k++) { g.fillStyle = `rgba(70,60,50,${0.05 + R() * 0.08})`; g.fillRect(R() * w, h * (0.8 + R() * 0.2), 1 + R() * 2, 4 + R() * 30); } }), roughness: 0.38, metalness: 0.4 }))   /* [design] panelled aluminium: seams and rivets every metre, grime splashed up the foot (was a plain streaked bar) */, lx, 2.25, lz);   // brushed aluminium cladding
       add(rbx(0.8, 0.35, 0.8, 0.05), MAT.concrete, lx, 0.17, lz);
       add(new THREE.BoxGeometry(0.57, 0.15, 0.57), stripe, lx, 1.2, lz);
       solid(...P(lx, lz), 0.29, 0.29, yaw, 4.6, 'metal'); solid(...P(lx, lz), 0.4, 0.4, yaw, 0.36, 'concrete');
@@ -5624,8 +5665,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
   const KEYS = [   // hour, sun elevation helper, zenith, horizon, sun colour, sun intensity, hemi, fog colour, fog density, env
     [0, C(0x05070c), C(0x0c1018), C(0x6a7a9a), 0.0, 0.07, C(0x0a0d14), 0.02, 0.05],
     [4.5, C(0x070a10), C(0x101420), C(0x6a7a9a), 0.0, 0.08, C(0x0e1118), 0.02, 0.06],
-    [6, C(0x3a4658), C(0xb88a6a), C(0xffa060), 0.8, 0.5, C(0x6a6058), 0.016, 0.4],
-    [8, C(0x55657a), C(0xb4b0a4), C(0xffe0b8), 2.2, 0.6, C(0xa4a29a), 0.011, 0.5],
+    [6, C(0x3a4658), C(0xb88a6a), C(0xffa060), 0.8, 0.5, C(0x6a6058), 0.013, 0.4],   // [design] (a clearer dawn: less milk in the air)
+    [8, C(0x55657a), C(0xb4b0a4), C(0xffe0b8), 2.2, 0.6, C(0xa2a6a4), 0.0085, 0.5],   // [design] a calm, clear morning
     [13, C(0x5b6a7a), C(0xb9b4a8), C(0xffead0), 2.6, 0.65, C(0xa8a69e), 0.010, 0.55],
     [17.5, C(0x56606e), C(0xb8a890), C(0xffd0a0), 2.0, 0.55, C(0xa09888), 0.011, 0.45],
     [18.75, C(0x46506a), C(0xd09a6a), C(0xffb070), 1.4, 0.5, C(0x8a7468), 0.012, 0.42],   // golden hour
@@ -5660,6 +5701,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     // the cloud cover: heavy overcast after the outbreak, black in rain, nearly clear on the sunny Saturday
     uni.cloud.value = (W.preset && W.preset.cloud != null ? W.preset.cloud : 0.6) + k * 0.4;
     if (sk > 0.001) uni.cloud.value = lerp(uni.cloud.value, 0.12, sk);
+    // [design] the afternoons cloud over (after the outbreak): a heavier, lower sky from midday to dusk, so the light softens and the mood drops
+    uni.cloud.value += 0.16 * smooth(11.5, 15, h) * (1 - smooth(18, 19.5, h)) * (1 - (W.sunny || 0)) * (1 - k);
     const cov = uni.cloud.value, over = smooth(0.35, 1.0, cov);
     // the key light crossfades: the sun fades out as it sets, then the (weak, blue) moon fades in — the switch of
     // direction happens while both are near zero, so no shadow ever jumps across the street
@@ -5680,7 +5723,7 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     hemi.color.copy(uni.zen.value).lerp(tc.set(0xb8c4d4), 0.5); if (W.daylight < 0.4) hemi.color.lerp(uni.hor.value, (0.4 - W.daylight) * 1.5);
     hemi.groundColor.set(0x4a4436).multiplyScalar(0.3 + W.daylight * 0.7);
     // the moonlit sky: a cool blue fill at night so shapes read in the dark (silhouettes, roads, walls)
-    if (night > 0.01) { hemi.color.lerp(tc.set(0x7a8cb0), night * 0.75); hemi.groundColor.lerp(tc.set(0x2a2c34), night * 0.6); hemi.intensity += night * (0.25 + 0.15 * moonL); }
+    if (night > 0.01) { hemi.color.lerp(tc.set(0x7a8cb0), night * 0.75); hemi.groundColor.lerp(tc.set(0x2a2c34), night * 0.6); hemi.intensity += night * (0.3 + 0.17 * moonL); }   // [design] (a touch more moonlit fill: shapes read, blacks aren't crushed)
     sun.shadow.radius = 1 + cov * 5;
     scene.fog.color.copy(a[6]).lerp(b[6], t); scene.fog.density = lerp(a[7], b[7], t);
     if (night > 0.01) { scene.fog.color.lerp(uni.hor.value, night * (0.35 + 0.4 * moonL)); scene.fog.density *= 1 - night * 0.18; }   // moonlit haze, the colour of the sky low down: far shapes stand out dark against it, no band where the fog meets the sky
@@ -5690,7 +5733,8 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     if (W.preset) applyPreset(W.preset, k);
     if (W.hills && W.hills.userData.far) W.hills.userData.far.material.color.copy(W.hills.material.color).lerp(scene.fog.color, 0.5);   // the far ridge: paler, into the haze
     // rain: thicker air, dark glossy wet streets and roofs
-    if (k > 0.001) scene.fog.density *= 1 + k * 0.7;
+    if (k > 0.001) { scene.fog.density *= 1 + k * 0.7; if (W.preset) scene.fog.density = Math.min(scene.fog.density, lerp(scene.fog.density, 0.0165, k));   // [design] rain on the thick-air maps (jungle, stadium) thins the view, it doesn't white it out
+      scene.fog.color.lerp(tc.set(0x8a949e).multiplyScalar(0.35 + 0.65 * W.daylight), k * 0.75); hemi.color.lerp(tc.set(0xa8b4c0), k * 0.45); uni.hor.value.lerp(tc.set(0x98a2ac).multiplyScalar(0.3 + 0.7 * W.daylight), k * 0.6); uni.zen.value.lerp(tc.set(0x56606a).multiplyScalar(0.3 + 0.7 * W.daylight), k * 0.45); }   // [design] rain: cool blue-grey air, not a sickly yellow
     if (Math.abs(k - (W._wetK ?? -1)) > 0.01) {
       W._wetK = k;
       for (const [m, r0, c0] of WET) { m.roughness = r0 * (1 - k * 0.62); m.color.copy(c0).multiplyScalar(1 - k * 0.28); m.envMapIntensity = 1 + k * 1.2; }
@@ -6088,11 +6132,11 @@ varying vec3 vGW; uniform vec4 uHouse[${NH}]; uniform int uHN; uniform float uNT
     desert: { zen: 0x2f63b0, hor: 0xe2d2ae, fog: 0xd6c6a2, fogMul: 0.55, cloud: 0.14, full: true, hills: 0x9a7250, hillH: 1.9, ground: 'sand', grassK: 0, grass: false, step: 'gravel', ambient: 'desert' },
     // humid green gloom: thick low haze, heavy cloud, a dark wall of canopy round the edge; a muddy leaf-litter floor
     // with grass only in the clearings. At night the haze keeps a little green-grey light so you can still see
-    jungle: { zen: 0x56706a, hor: 0xb4c0a6, fog: 0x7c8e78, fogMul: 1.6, cloud: 0.72, hills: 0x172812, hillH: 1.5, ground: 'mud', grassK: 0.35, step: 'grass', ambient: 'jungle', nightHemi: 0.32, nightHemiCol: 0x6a8478, nightFog: 0x1a2420 },   // [fix100] nightHemi 0.32: the jungle night reads
+    jungle: { zen: 0x56706a, hor: 0xb4c0a6, fog: 0x7c8e78, fogMul: 1.6, cloud: 0.72, hills: 0x172812, hillH: 1.5, ground: 'mud', grassK: 0.35, step: 'grass', ambient: 'jungle', nightHemi: 0.5, nightHemiCol: 0x6a8a90, nightFog: 0x24323a },   // [design] (moonlit green-grey: silhouettes read, not pure black)   // [fix100] nightHemi 0.32: the jungle night reads
     // grey concrete overcast, flat light, scrubby yard dirt; at night the sodium lights glow orange under the cloud
-    prison: { zen: 0x56606c, hor: 0xa4a6a6, fog: 0x989a9a, fogMul: 1.0, cloud: 0.82, hills: 0x363c32, hillH: 0.9, ground: 'dirt', grassK: 0.3, step: 'concrete', ambient: 'prison', nightGlow: 0x3a2e22, nightGlowK: 0.18, nightHor: 0x4a3a2c },
+    prison: { zen: 0x56606c, hor: 0xa4a6a6, fog: 0x989a9a, fogMul: 1.0, cloud: 0.82, hills: 0x363c32, hillH: 0.9, ground: 'dirt', grassK: 0.3, step: 'concrete', ambient: 'prison', nightGlow: 0x3a2e22, nightGlowK: 0.18, nightHor: 0x4a3a2c, nightHemi: 0.32, nightHemiCol: 0x7a8aac },   // [design] + a moonlit fill
     // city edge: hazy, a skyline of grey blocks instead of trees; the city lights the night sky low down
-    stadium: { zen: 0x4c6888, hor: 0xc2baa8, fog: 0xa2a2a0, fogMul: 0.8, cloud: 0.42, hills: 0x4a4e54, hillH: 1.6, ground: 'grass', grassK: 0.55, step: 'concrete', ambient: 'city', nightHor: 0x3a2a22 },
+    stadium: { zen: 0x4c6888, hor: 0xc2baa8, fog: 0xa2a2a0, fogMul: 0.8, cloud: 0.42, hills: 0x4a4e54, hillH: 1.6, ground: 'grass', grassK: 0.55, step: 'concrete', ambient: 'city', nightHor: 0x3a2a22, nightHemi: 0.2, nightHemiCol: 0x7a8aac },   // [design] + a moonlit fill
   };
   W.PRESETS = PRESETS;
   const ptc = new THREE.Color();

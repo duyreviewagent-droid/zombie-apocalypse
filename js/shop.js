@@ -238,7 +238,8 @@ function injectUI() {
   .zshop .sub { color: #c8c2b6; font-size: 13px; line-height: 1.4; margin: 2px 0 8px; }
   .zsWallet { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; padding: 8px 12px; background: rgba(232,200,96,.08); border: 1px solid rgba(232,200,96,.35); border-radius: 2px; font-family: 'Oswald', sans-serif; font-size: 15px; letter-spacing: .04em; color: #f0e6c8; }
   .zsWallet .ic { width: 22px; height: 22px; color: #e8c860; }
-  .zl { white-space: nowrap; font-variant-numeric: tabular-nums; } .zl b { color: #f0d27a; font-weight: 700; } .zl b:last-child { font-style: italic; font-family: Georgia, serif; }
+  .zl { white-space: nowrap; font-variant-numeric: tabular-nums; } .zl b { color: #f0d27a; font-weight: 700; } .zl b:last-child { font-family: 'Oswald', 'Arial Narrow', sans-serif; font-weight: 500; font-size: .72em; letter-spacing: .08em; text-transform: uppercase; color: #d8bd72; }   /* [design] no italic serif: the game's own fonts */
+  .zl { display: inline-flex; align-items: center; gap: .18em; font-family: 'Oswald', 'Arial Narrow', sans-serif; font-weight: 600; } .zl b:first-child { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; margin-right: .12em; border-radius: 50%; font: 400 .78em/1 'Bebas Neue', Oswald, sans-serif; color: #2a1d05; background: radial-gradient(circle at 35% 30%, #fff1b8, #f0d27a 40%, #b8862a 100%); box-shadow: inset 0 0 0 1.5px rgba(120,80,10,.6), 0 1px 2px rgba(0,0,0,.5); }   /* [design] the Z is a gold coin */
   .zsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 8px; }
   .zsIt { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); border-radius: 3px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; font-family: 'Oswald', sans-serif; font-size: 13px; min-width: 0; }
   .zsIt.no { opacity: .55; }
@@ -271,10 +272,28 @@ function injectUI() {
   .zsIt.no { opacity: .62; } .zsIt.no .zsPrice { filter: grayscale(.6); }
   .zsIt button:not([disabled]) { background: linear-gradient(180deg, rgba(232,200,96,.28), rgba(232,200,96,.12)); font-weight: 600; }
   html.touch .zsIt button { min-height: 38px; }
+  /* [design] the store panel: corner brackets + grain like every menu, Close is a quiet button (buying is the gold action), item cards with a lit icon tile and a press */
+  #shop .zshop { background: var(--corners, none), var(--grain), radial-gradient(120% 50% at 50% 0%, rgba(232,200,96,.08), rgba(0,0,0,0) 60%), linear-gradient(165deg, #1d1b18, #0b0a09) !important; }
+  .zsTop .ic { color: #f0d27a !important; background: radial-gradient(circle at 50% 30%, rgba(232,200,96,.18), rgba(0,0,0,.4)) !important; border-color: rgba(232,200,96,.25) !important; }
+  .zsIt { box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 4px 14px rgba(0,0,0,.3); }
+  .zsIt button { transition: background .15s, transform .1s, filter .15s; } .zsIt button:not([disabled]):active { transform: scale(.97); filter: brightness(1.25); }
+  .zsIt button:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }
+  .zsPrice .zl { font-size: 17px; }
+  /* [design] round 3: bigger cards (3 a row on desktop), 32px icons, readable descriptions */
+  @media (min-width: 900px) and (min-height: 600px) { #shop .zshop { width: min(900px, calc(100vw - 16px)) !important; } .zsGrid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 12px !important; } .zsIt { padding: 14px 14px 12px !important; gap: 8px !important; } .zsTop .ic { width: 40px !important; height: 40px !important; padding: 6px !important; } .zsNm { font-size: 17px !important; } .zsD { font-size: 13px !important; color: #b9b0a3 !important; } .zsPrice .zl { font-size: 22px; } .zsIt button { min-height: 40px; font-size: 12px !important; } }
+  #vitals .zlxHud .zl b:first-child, #bagSub .zlxChip .zl b:first-child { display: none; }   /* [design] those already show a coin icon */
+  .zsD { color: #a9a094 !important; } .zsStock { font-size: 12px !important; }
+  .zsIt { position: relative; }
+  .zsIt.zsBought { animation: zsBuy .6s cubic-bezier(.2,.9,.3,1); border-color: rgba(232,200,96,.7) !important; }
+  .zsIt.zsBought::after { content: 'BOUGHT ' attr(data-got); position: absolute; top: -9px; right: -6px; z-index: 2; padding: 3px 8px 2px; font: 600 11px Oswald, sans-serif; letter-spacing: .2em; color: #15110a; background: #e8c860; border-radius: 2px; box-shadow: 0 0 14px rgba(232,200,96,.6); transform: rotate(4deg); animation: zsStamp .45s cubic-bezier(.2,1.6,.4,1) both; pointer-events: none; }
+  @keyframes zsBuy { 30% { transform: scale(1.03); box-shadow: 0 0 30px rgba(232,200,96,.45); } }
+  @keyframes zsStamp { from { transform: scale(2.2) rotate(-8deg); opacity: 0; } }
+  .zsWallet.zsTick .zl { display: inline-block; animation: zsTick .5s ease; } @keyframes zsTick { 30% { transform: scale(1.18); color: #fff; } }
+  .zsIt.no button[disabled] { font-size: 10px; letter-spacing: .14em; }
   `;
   document.head.appendChild(css);
   const d = document.createElement('div'); d.className = 'screen'; d.id = 'shop';
-  d.innerHTML = `<div class="center-panel zshop"><div class="eyebrow" id="zsEye"></div><h2 id="zsTitle"></h2><div class="sub" id="zsSub"></div><div class="zsWallet" id="zsWallet"></div><div class="zsGrid" id="zsGrid"></div><div class="btns sticky"><button class="m go" id="zsClose">Close</button></div></div>`;
+  d.innerHTML = `<div class="center-panel zshop"><div class="eyebrow" id="zsEye"></div><h2 id="zsTitle"></h2><div class="sub" id="zsSub"></div><div class="zsWallet" id="zsWallet"></div><div class="zsGrid" id="zsGrid"></div><div class="btns sticky"><button class="m" id="zsClose">Close</button></div></div>`;
   (document.getElementById('result') || document.body.lastElementChild).after(d);
   $('zsClose').onclick = () => close();
   d.addEventListener('pointerdown', e => { if (e.target === d) close(); });
@@ -325,8 +344,11 @@ function buy(i) {
   const r = E.addItem(it.id, it.n);
   E.toast(`Bought ${I.name}${it.n > 1 ? ' ×' + it.n : ''}${r === 'repair' ? ' (fresh one)' : r === 'ammo' ? ' (took the ammo)' : ''} — Z ${it.price} Lux`, I.cat === 'gun' || I.cat === 'melee' ? 'gold' : 'good', ITEM_ICON[it.id]);
   if (E.SND && E.SND.pickup) E.SND.pickup(I.cat === 'melee' || I.cat === 'gun' ? 'weapon' : I.cat === 'ammo' ? 'ammo' : 'item');
+  try { E.SND && E.SND.ui && E.SND.ui('buy'); } catch (e) { }   /* [content] [sound] the till */
   if (E.STATS && E.STATS.event) try { E.STATS.event('buy', { id: it.id, price: it.price }); } catch (e) { }
   render(); hud(true);
+  /* [design] the confirmation shows in the store itself (the HUD toast is hidden under it): the card stamps BOUGHT, the wallet ticks */
+  try { const b = $('zsGrid').querySelector(`[data-buy="${i}"]`), c = b && b.closest('.zsIt'), w = $('zsWallet'); if (c) { c.dataset.got = `+${it.n > 1 ? it.n : 1}`; c.classList.add('zsBought'); } if (w) { w.classList.remove('zsTick'); void w.offsetWidth; w.classList.add('zsTick'); } } catch (e) { }
 }
 export function close() {
   if (!open) return;

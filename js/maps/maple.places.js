@@ -29,8 +29,8 @@ let BUILT = false;
 function ctexR(K, w, h, fn) { const t = K.ctex(w, h, fn); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
 function mats(K) {
   const M = K.MAT, T = K.TILE, std = K.std, add = (k, m, t = 1) => { if (!M[k]) { M[k] = m; T[k] = t; } return M[k]; };
-  // vinyl composition tile (school): 30 cm squares, off-white with chips, the odd blue / grey tile, wax sheen
-  add('mhVCT', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(21), n = 8, s = w / n; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = r(), c = k < 0.05 ? [150, 166, 186] : k < 0.16 ? [196, 196, 188] : [230, 226, 214]; g.fillStyle = rgb(c, 0.96 + r() * 0.06); g.fillRect(i * s, j * s, s, s); S.speck(g, i * s, j * s, s, s, 60, [rgb(c, 0.8, 0.6), rgb(c, 1.12, 0.6)], r, 1.6); g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(i * s, j * s, s, 1); g.fillRect(i * s, j * s, 1, s); } }), roughness: 0.32 }), 2.4);
+  // vinyl composition tile (school): 30 cm squares, off-white with chips, a muted accent tile on a regular grid, wax sheen  [design] (no random blue scatter)
+  add('mhVCT', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(21), n = 8, s = w / n; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = r(), c = (i % 4 === 0 && j % 4 === 0) ? [168, 150, 128] : k < 0.1 ? [214, 210, 198] : [228, 222, 208]; g.fillStyle = rgb(c, 0.96 + r() * 0.06); g.fillRect(i * s, j * s, s, s); S.speck(g, i * s, j * s, s, s, 60, [rgb(c, 0.8, 0.6), rgb(c, 1.12, 0.6)], r, 1.6); g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(i * s, j * s, s, 1); g.fillRect(i * s, j * s, 1, s); } }), roughness: 0.32 }), 2.4);
   // hospital sheet vinyl: pale blue-grey, fine speckle, a welded seam every 2 m
   add('mhVinyl', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(22); g.fillStyle = '#c4ccd0'; g.fillRect(0, 0, w, h); S.speck(g, 0, 0, w, h, 5000, ['rgba(90,104,112,0.35)', 'rgba(240,244,246,0.5)', 'rgba(150,160,168,0.4)'], r, 1.4); g.fillStyle = 'rgba(80,90,96,0.35)'; g.fillRect(0, 0, w, 1.5); }), roughness: 0.28 }), 2);
   // terrazzo (police lobby): chips of stone in a grey matrix, brass divider strips
@@ -39,11 +39,29 @@ function mats(K) {
   add('mhGym', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(24), n = 16, s = h / n; for (let j = 0; j < n; j++) { let x = -r() * 120; while (x < w) { const L = 60 + r() * 110; g.fillStyle = rgb([206, 164, 112], 0.9 + r() * 0.16); g.fillRect(x, j * s, L, s); g.fillStyle = 'rgba(80,50,20,0.25)'; g.fillRect(x, j * s, 1, s); x += L; } g.fillStyle = 'rgba(70,44,20,0.3)'; g.fillRect(0, j * s, w, 1); } for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(120,80,40,${0.05 + r() * 0.06})`; g.fillRect(r() * w, r() * h, 6 + r() * 30, 1); } }), roughness: 0.25 }), 2.2);
   // painted concrete block (interiors): 40 × 20 cm blocks, glossy paint over the bond
   const block = (base, seed) => ctexR(K, 256, 256, (g, w, h) => { const r = rng(seed); g.fillStyle = rgb(base, 0.86); g.fillRect(0, 0, w, h); const bw = w / 3, bh = h / 6; for (let j = 0; j < 6; j++) for (let i = -1; i < 4; i++) { const x = i * bw + (j % 2 ? bw / 2 : 0); g.fillStyle = rgb(base, 0.97 + r() * 0.05); g.fillRect(x + 2, j * bh + 2, bw - 4, bh - 4); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 2, j * bh + 2, bw - 4, 2); } S.speck(g, 0, 0, w, h, 900, [rgb(base, 0.88, 0.4), rgb(base, 1.08, 0.4)], r, 1.2); });
-  add('mhCinder', std({ map: block([222, 216, 200], 25), roughness: 0.5 }), 1.2);
-  add('mhCinderB', std({ map: block([196, 210, 220], 26), roughness: 0.5 }), 1.2);
+  // [design] painted block for the big rooms, one texture = 4.8 m of wall (world-UV from the floor up): warm off-white
+  // 40 x 20 cm block with soft, shallow joints, a dark rubber cove base at the floor, a painted stripe at 1.05-1.2 m,
+  // a faint grime band low down (it read as glossy bathroom tile). The pattern repeats above 4.8 m only in the gym.
+  const room = (base, stripe, seed) => ctexR(K, 1024, 1024, (g, w, h) => { const r = rng(seed), px = h / 4.8, yy = m => h - m * px;   // (canvas y from the top: the floor is at the bottom edge)
+    g.fillStyle = rgb(base, 0.9); g.fillRect(0, 0, w, h); const bw = w / 12, bh = h / 24;
+    for (let j = 0; j < 24; j++) for (let i = -1; i < 13; i++) { const x = i * bw + (j % 2 ? bw / 2 : 0), y = j * bh; g.fillStyle = rgb(base, 0.985 + r() * 0.03); g.fillRect(x + 2, y + 2, bw - 3, bh - 3); g.fillStyle = 'rgba(0,0,0,0.035)'; g.fillRect(x + 2, y + bh - 3, bw - 3, 1.5); }
+    S.speck(g, 0, 0, w, h, 9000, [rgb(base, 0.9, 0.35), rgb(base, 1.05, 0.35)], r, 1.4);
+    { const gr = g.createLinearGradient(0, yy(0.9), 0, yy(0)); gr.addColorStop(0, 'rgba(90,80,64,0)'); gr.addColorStop(1, 'rgba(90,80,64,0.12)'); g.fillStyle = gr; g.fillRect(0, yy(0.9), w, 0.9 * px); }
+    g.fillStyle = rgb(stripe); g.fillRect(0, yy(1.2), w, 0.15 * px); g.fillStyle = 'rgba(255,255,255,0.1)'; g.fillRect(0, yy(1.2), w, 2);
+    g.fillStyle = '#3a3a3c'; g.fillRect(0, yy(0.11), w, 0.11 * px); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, yy(0.11), w, 2); });
+  add('mhCinder', std({ map: room([226, 218, 198], [128, 36, 34], 25), roughness: 0.62 }), 4.8);
+  add('mhCinderB', std({ map: room([214, 222, 224], [52, 104, 150], 26), roughness: 0.6 }), 4.8);
   add('mhCinderG', std({ map: block([206, 214, 196], 27), roughness: 0.5 }), 1.2);
   // tan face brick (police), white render with panel joints (hospital)
-  add('mhBrickTan', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(28); g.fillStyle = '#9a9286'; g.fillRect(0, 0, w, h); const bw = w / 4, bh = h / 12; for (let j = 0; j < 12; j++) for (let i = -1; i < 5; i++) { const x = i * bw + (j % 2 ? bw / 2 : 0); g.fillStyle = rgb([196, 168, 128], 0.84 + r() * 0.24); g.fillRect(x + 2, j * bh + 2, bw - 3, bh - 3); S.speck(g, x + 2, j * bh + 2, bw - 3, bh - 3, 18, ['rgba(90,60,40,0.3)', 'rgba(255,240,220,0.25)'], r, 1.5); } }), roughness: 0.85 }), 1.6);
+  // [design] real brick size: 1.6 m of wall = 8 bricks across (20 cm) × 24 courses (6.7 cm), each brick its own shade
+  // of buff with a few dark-fired headers, recessed mortar (shadowed under each course), a little grime low down
+  add('mhBrickTan', std({ map: ctexR(K, 512, 512, (g, w, h) => { const r = rng(28); g.fillStyle = '#8c8478'; g.fillRect(0, 0, w, h); S.speck(g, 0, 0, w, h, 2500, ['rgba(60,56,50,0.35)', 'rgba(200,196,186,0.3)'], r, 1.2); const nx = 8, ny = 24, bw = w / nx, bh = h / ny; for (let j = 0; j < ny; j++) for (let i = -1; i <= nx; i++) { const x = i * bw + (j % 2 ? bw / 2 : 0), y = j * bh, k = r(), c = k < 0.08 ? [150, 118, 86] : k < 0.2 ? [210, 182, 140] : [192, 164, 124]; g.fillStyle = rgb(c, 0.86 + r() * 0.2); g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3.5); g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x + 1.5, y + bh - 3.5, bw - 3, 1.5); g.fillStyle = 'rgba(255,248,230,0.12)'; g.fillRect(x + 1.5, y + 1.5, bw - 3, 1); S.speck(g, x + 2, y + 2, bw - 4, bh - 5, 10, ['rgba(90,60,40,0.35)', 'rgba(255,240,220,0.3)'], r, 1.2); } }), roughness: 0.86 }), 1.6);
+  // [design] the trims that make the civic buildings read as architecture: buff precast (piers, lintels, bands), a dark
+  // granite water table, and the galvanised grey of the rooftop units
+  add('mhPrecast', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(32); g.fillStyle = '#cfc8b8'; g.fillRect(0, 0, w, h); S.speck(g, 0, 0, w, h, 5000, ['rgba(120,112,98,0.3)', 'rgba(250,246,236,0.35)', 'rgba(160,150,130,0.3)'], r, 1.4); g.fillStyle = 'rgba(90,84,74,0.4)'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h); const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(70,64,54,0.12)'); gr.addColorStop(0.3, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }), roughness: 0.82 }), 1.2);
+  add('mhBase', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(33); g.fillStyle = '#4c4a48'; g.fillRect(0, 0, w, h); S.speck(g, 0, 0, w, h, 6000, ['#2a2826', '#6a6864', '#8a8680', '#3a3836'], r, 1.6); g.fillStyle = 'rgba(20,20,20,0.6)'; g.fillRect(0, 0, 2, h); }), roughness: 0.55 }), 1.2);
+  add('mhBand', std({ color: 0x5a6e80, roughness: 0.6 }));
+  add('mhHvac', std({ map: ctexR(K, 128, 128, (g, w, h) => { const r = rng(34); g.fillStyle = '#a8adb0'; g.fillRect(0, 0, w, h); for (let y = 6; y < h; y += 8) { g.fillStyle = 'rgba(40,44,48,0.45)'; g.fillRect(0, y, w, 2); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(0, y + 2, w, 1); } S.speck(g, 0, 0, w, h, 300, ['rgba(120,90,60,0.25)', 'rgba(255,255,255,0.2)'], r, 1.5); g.fillStyle = 'rgba(30,30,30,0.5)'; g.fillRect(0, 0, 2, h); }), roughness: 0.5, metalness: 0.45 }), 1.0);
   add('mhRender', std({ map: ctexR(K, 256, 256, (g, w, h) => { const r = rng(29); g.fillStyle = '#e4e2dc'; g.fillRect(0, 0, w, h); S.speck(g, 0, 0, w, h, 4000, ['rgba(150,148,140,0.25)', 'rgba(255,255,255,0.4)'], r, 1.3); g.fillStyle = 'rgba(110,110,104,0.45)'; g.fillRect(0, h - 2, w, 2); g.fillRect(w - 2, 0, 2, h); const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(90,86,70,0.12)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }), roughness: 0.8 }), 3);
   add('mhPanel', new THREE.MeshStandardMaterial({ color: 0xf4f6f8, emissive: 0xf2f6ff, emissiveIntensity: 1.1, roughness: 0.6 }));
   add('mhBars', std({ color: 0x3c4246, roughness: 0.42, metalness: 0.65 }));
@@ -214,11 +232,11 @@ function officeDesk(b, lx, lz, ly, o = {}) {
 // ================================================================ POLICE STATION
 function police(K, D, A, LOW) {
   const X0 = 70, Z0 = -68, YAW = 0, W = 30, Dp = 20, h = 3.4, b = B(K, D, A, X0, Z0, YAW), M = K.MAT, G = geos();
-  const H = K.room(X0, Z0, W, Dp, YAW, { h, t: 0.3, mat: 'mhBrickTan', inMat: 'mhCinder', floor: 'mhTerrazzo', ceilMat: 'ceilTile', name: 'Maple Hollow Police Dept.', home: false, lit: true, frameMat: 'darkMetal', sillMat: 'concrete',
+  const RO = { h, t: 0.3, mat: 'mhBrickTan', inMat: 'mhCinder', floor: 'mhTerrazzo', ceilMat: 'ceilTile', name: 'Maple Hollow Police Dept.', home: false, lit: true, frameMat: 'darkMetal', sillMat: 'concrete',
     doors: [{ side: 'n', at: 0, w: 1.8, glassDoor: true }, { side: 's', at: 0, w: 1.0, col: 0x4a5560, hp: 700 }, { side: 's', at: -7.5, w: 1.0, col: 0x4a5560, hp: 700 }],
     windows: [{ side: 'n', at: 3.3, w: 1.6, sill: 0.9, top: 2.3 }, { side: 'n', at: -3.3, w: 1.6, sill: 0.9, top: 2.3 }, { side: 'n', at: 7.5, w: 1.4, sill: 0.95, top: 2.2 }, { side: 'n', at: -9.5, w: 2.0, sill: 1.95, top: 2.6, glassMat: 'frosted' }, { side: 'n', at: -12.8, w: 1.6, sill: 1.95, top: 2.6, glassMat: 'frosted' },
       { side: 'w', at: 6.6, w: 0.6, sill: 1.95, top: 2.45, glassMat: 'frosted' }, { side: 'w', at: 0, w: 0.6, sill: 1.95, top: 2.45, glassMat: 'frosted' }, { side: 'w', at: -6.6, w: 0.6, sill: 1.95, top: 2.45, glassMat: 'frosted' },
-      { side: 'e', at: 7.5, w: 1.6, sill: 1.6, top: 2.4, glassMat: 'frosted' }, { side: 's', at: 3, w: 1.4, sill: 1.0, top: 2.1 }] });
+      { side: 'e', at: 7.5, w: 1.6, sill: 1.6, top: 2.4, glassMat: 'frosted' }, { side: 's', at: 3, w: 1.4, sill: 1.0, top: 2.1 }] }, H = RO.H = K.room(X0, Z0, W, Dp, YAW, RO);   // [design] (RO: the outside is dressed from the same openings)
   const P0 = { id: 'police', name: 'Police Station', short: 'POLICE', x: X0, z: Z0, hw: W / 2, hd: Dp / 2, yaw: YAW, H }; PLACES.push(P0);
   const ih = h, wm = 'mhCinder';
   // ---- partitions ----
@@ -323,6 +341,7 @@ function police(K, D, A, LOW) {
   { const blue = new THREE.MeshStandardMaterial({ color: 0x1030a0, emissive: 0x2050ff, emissiveIntensity: 1.4, roughness: 0.3 }); for (const sx of [-1.6, 1.6]) { b.X(G.ubox, blue, sx, 2.2, 10.25, 0, 0.22, 0.28, 0.12, 0, 0, false); b.X(G.ubox, M.black, sx, 2.15, 10.22, 0, 0.26, 0.05, 0.14, 0, 0, false); } }
   for (const [fx, fz] of [[7.5, 13.5]]) { b.X(G.pipe, M.alu || M.chrome, fx, 0, fz, 0, 0.05, 8, 0.05); b.X(G.ball, M.brass, fx, 8.0, fz, 0, 0.08, 0.08, 0.08); const fm = flagMat(K); b.X(G.plane, fm, fx + 0.85, 7.25, fz, 0, 1.7, 1.0, 1, 0, 0, false); b.X(G.plane, fm, fx + 0.85, 7.25, fz - 0.01, PI, 1.7, 1.0, 1, 0, 0, false); b.sol(fx - 0.1, fz - 0.1, fx + 0.1, fz + 0.1, 3, 'metal'); }
   lot(K, b, -15, 13, 15, 28, 9);
+  dress(K, X0, Z0, YAW, W, Dp, h, RO, { pier: 'mhPrecast', cornice: 'mhPrecast', keep: { n: [[-3.95, 3.95]] }, every: 5, units: [[-8, -4, 2.4, 1.4], [6, -5.5, 1.6, 1.2]], vents: [[-11.5, 6, 0.08, 0.9], [1.5, -7, 0.06, 0.7], [11, 3, 0.1, 0.6]], hatch: [9, 5.5] });   // [design]
   b.box(-1.0, 0, 10.15, 1.0, 0.02, 13, 'concrete');
   for (const sx of [-4.5, -3, 3, 4.5]) { b.X(G.pipe, M.yellowPaint, sx, 0, 12.9, 0, 0.11, 0.9, 0.11); b.sol(sx - 0.12, 12.78, sx + 0.12, 13.02, 0.9, 'metal', 0, { vault: true }); }
   const saved = K.W.police; const pc = b.pt(-6.5, 17.5); K.policeCar(pc.x, pc.z, b.yaw + PI); K.W.police = saved;
@@ -360,6 +379,66 @@ let FLAG = null;
 function flagMat(K) {
   return FLAG || (FLAG = signMat(K, (g, w, h) => { for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#f4f2ec' : '#b22234'; g.fillRect(0, i * h / 13, w, h / 13 + 1); } g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, w * 0.4, h * 7 / 13); g.fillStyle = '#f4f2ec'; for (let j = 0; j < 5; j++) for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(14 + i * w * 0.4 / 6.2, 12 + j * h * 7 / 13 / 5.2, 3, 0, 7); g.fill(); } }, 256, 160));
 }
+// [design] the outside of a flat-roofed civic building, so it isn't a plain box: a dark stone water-table at the foot of
+// every wall, piers (pilasters) at the corners and every few metres between the openings, a lintel over each window
+// (or one continuous band at head height), a metal coping on the parapet, downspouts, and on the roof the HVAC units,
+// vent stacks and a hatch (in the roof's own group: they hide with it when you're inside). All of it merges into the
+// town's chunks (shared materials: no new draw calls beyond the roof group's few). keep: { side: [[a0, a1], ...] }
+// spans (wall coordinate 'at') left bare for canopies and signs; skip: sides not to dress (a wall shared with another).
+function dress(K, x, z, yaw, w, d, h, RO, o = {}) {
+  const P = frame(x, z, yaw), hw = w / 2, hd = d / 2, t = RO.t || 0.3, LOW = !!(C.mobile || K.W.low);
+  const L = { s: w, n: w, e: d, w: d };
+  const at = (k, a, off) => k === 's' ? [a, -hd - off] : k === 'n' ? [-a, hd + off] : k === 'e' ? [hw + off, a] : [-hw - off, -a];
+  const bx = (k, a0, a1, off0, off1, y0, y1, mat) => { const [p0x, p0z] = at(k, a0, off0), [p1x, p1z] = at(k, a1, off1); const [cx, cz] = P((p0x + p1x) / 2, (p0z + p1z) / 2); K.box(cx, y0, cz, Math.abs(p1x - p0x) / 2, y1, Math.abs(p1z - p0z) / 2, yaw, mat); };
+  const ops = k => [...(RO.doors || []).filter(p => p.side === k).map(p => ({ w: 0.95, ...p, door: true })), ...(RO.windows || []).filter(p => p.side === k).map(p => ({ w: 1.2, sill: 0.9, top: 2.1, ...p }))];
+  const pw = o.pier ? 0.46 : 0, pd = 0.07, yTop = h + 0.66, f0 = t / 2;
+  for (const k of ['s', 'e', 'n', 'w']) {
+    if ((o.skip || []).includes(k)) continue;
+    const Lk = L[k], E = Lk / 2 + t / 2, O = ops(k), keep = (o.keep && o.keep[k]) || [];
+    const hits = (a0, a1, pad = 0.1) => O.some(p => a1 > p.at - p.w / 2 - pad && a0 < p.at + p.w / 2 + pad) || keep.some(([k0, k1]) => a1 > k0 && a0 < k1);
+    // the water table: cut round the doors (and any window low enough to reach it)
+    { let a = -E - 0.05; const cuts = O.filter(p => p.door || (p.sill ?? 0.9) < 0.5).map(p => [p.at - p.w / 2 - 0.02, p.at + p.w / 2 + 0.02]).sort((p, q) => p[0] - q[0]);
+      for (const [c0, c1] of [...cuts, [E + 0.05, E + 0.05]]) { if (c0 - a > 0.05) bx(k, a, c0, f0 - 0.01, f0 + 0.05, 0, 0.48, o.base || 'mhBase'); a = Math.max(a, c1); }
+      a = -E - 0.05; for (const [c0, c1] of [...cuts, [E + 0.05, E + 0.05]]) { if (c0 - a > 0.05) bx(k, a, c0, f0 - 0.01, f0 + 0.065, 0.48, 0.53, o.base || 'mhBase'); a = Math.max(a, c1); } }   // (its drip edge)
+    // the coping on the parapet (and the cornice band under it, a shadow line)
+    bx(k, -E - 0.08, E + 0.08, -0.03, f0 + pd + 0.05, h + 0.62, h + 0.69, o.coping || 'darkMetal');
+    if (o.cornice) bx(k, -E - 0.04, E + 0.04, f0 - 0.01, f0 + 0.05, h - 0.02, h + 0.2, o.cornice);
+    // piers: both corners, then evenly between the openings
+    if (pw) {
+      for (const sg of [-1, 1]) bx(k, sg > 0 ? E - pw : -E - pd, sg > 0 ? E + pd : -E + pw, f0 - 0.01, f0 + pd, 0.48, yTop - 0.02, o.pier);
+      const n = Math.max(1, Math.round(Lk / (o.every || 5)));
+      for (let i = 1; i < n; i++) { const a = -Lk / 2 + i * Lk / n; if (hits(a - pw / 2, a + pw / 2, 0.14)) continue; bx(k, a - pw / 2, a + pw / 2, f0 - 0.01, f0 + pd, 0.48, yTop - 0.02, o.pier); }
+    }
+    // a lintel over every window (precast, a touch wider than the opening), or one band at head height
+    for (const p of O) {
+      if (p.door && !p.glassDoor) continue;
+      const top = p.top ?? 2.12, y1 = top + 0.24; if (o.band || y1 > h + 0.15) continue;
+      bx(k, p.at - p.w / 2 - 0.16, p.at + p.w / 2 + 0.16, f0 - 0.01, f0 + 0.045, top + 0.05, y1, o.lintel || 'mhPrecast');
+    }
+    if (o.band) { let a = -E; const cuts = keep.map(q => [q[0], q[1]]).sort((p, q) => p[0] - q[0]); for (const [c0, c1] of [...cuts, [E, E]]) { if (c0 - a > 0.05) bx(k, a, c0, f0 - 0.01, f0 + 0.04, o.band[0], o.band[1], o.bandMat || 'mhPrecast'); a = Math.max(a, c1); } }
+    // downspouts on the back and sides, off the corners (a scupper box at the top, a kick-out at the foot)
+    if (k !== (o.front || 'n')) for (const sg of [-1, 1]) {
+      const a = sg * (Lk / 2 - 1.1); if (hits(a - 0.2, a + 0.2, 0.05)) continue;
+      bx(k, a - 0.05, a + 0.05, f0 + 0.01, f0 + 0.11, 0.1, h + 0.5, o.pipe || 'darkMetal');
+      bx(k, a - 0.14, a + 0.14, f0, f0 + 0.2, h + 0.36, h + 0.6, o.pipe || 'darkMetal');
+      bx(k, a - 0.06, a + 0.06, f0 + 0.01, f0 + 0.32, 0.05, 0.15, o.pipe || 'darkMetal');
+    }
+  }
+  // the roof: HVAC units on curbs, vent stacks, a hatch — inside the roof's group (hidden from inside like the roof)
+  if (RO.H && RO.H.roof && !LOW) K.sub(() => {
+    const y0 = h + 0.22, G = geos(), M = K.MAT;
+    for (const [lx, lz, sx, sz] of o.units || []) {
+      const [cx, cz] = P(lx, lz);
+      K.box(cx, y0, cz, sx / 2 + 0.08, y0 + 0.16, sz / 2 + 0.08, yaw, 'concrete');
+      K.box(cx, y0 + 0.16, cz, sx / 2, y0 + 1.15, sz / 2, yaw, f => f === 'top' ? 'darkMetal' : f === 'bot' ? null : 'mhHvac');
+      for (const fx of sx > 1.6 ? [-sx / 4, sx / 4] : [0]) { const [fx2, fz2] = P(lx + fx, lz); K.xadd(G.disc, M.black, K.mat4(fx2, y0 + 1.16, fz2, 0, Math.min(0.42, sz * 0.34), 0.02, Math.min(0.42, sz * 0.34)), false); K.xadd(G.disc, M.darkMetal, K.mat4(fx2, y0 + 1.18, fz2, 0, 0.08, 0.04, 0.08), false); }
+      K.solid(cx, cz, sx / 2 + 0.08, sz / 2 + 0.08, yaw, y0 + 1.15, 'metal', y0);
+      const [dx, dz] = P(lx + sx / 2 + 0.25, lz); K.box(dx, y0, dz, 0.22, y0 + 0.5, 0.22, yaw, 'mhHvac');   // the duct down through the roof
+    }
+    for (const [lx, lz, r2, hh] of o.vents || []) { const [vx, vz] = P(lx, lz); K.xadd(G.pipe, M.darkMetal, K.mat4(vx, y0, vz, 0, r2, hh, r2)); K.xadd(G.disc, M.darkMetal, K.mat4(vx, y0 + hh + 0.06, vz, 0, r2 * 1.8, 0.04, r2 * 1.8), false); }
+    if (o.hatch) { const [hx2, hz2] = P(o.hatch[0], o.hatch[1]); K.box(hx2, y0, hz2, 0.5, y0 + 0.4, 0.5, yaw, f => f === 'top' ? 'mhHvac' : 'darkMetal'); }
+  }, RO.H.roof);
+}
 // a parking lot in local (x0..x1, z0..z1): asphalt, kerbs, stall lines every 2.7 m (nStalls along x from the middle)
 function lot(K, b, x0, z0, x1, z1, n = 8) {
   const a = b.P(x0, z0), c = b.P(x1, z1);
@@ -373,11 +452,11 @@ function lot(K, b, x0, z0, x1, z1, n = 8) {
 // ================================================================ HOSPITAL
 function hospital(K, D, A, LOW) {
   const X0 = -70, Z0 = 70, YAW = PI, W = 36, Dp = 22, h = 3.4, b = B(K, D, A, X0, Z0, YAW), M = K.MAT, G = geos();
-  const H = K.room(X0, Z0, W, Dp, YAW, { h, t: 0.3, mat: 'mhRender', inMat: 'mhCinderB', floor: 'mhVinyl', ceilMat: 'ceilTile', name: 'Maple Hollow General Hospital', home: false, lit: true, frameMat: 'alu', sillMat: 'concrete',
+  const RO = { h, t: 0.3, mat: 'mhRender', inMat: 'mhCinderB', floor: 'mhVinyl', ceilMat: 'ceilTile', name: 'Maple Hollow General Hospital', home: false, lit: true, frameMat: 'alu', sillMat: 'concrete',
     doors: [{ side: 'n', at: 0, w: 2.2, glassDoor: true }, { side: 'e', at: -4, w: 2.4, glassDoor: true }, { side: 's', at: -13, w: 1.0, col: 0xd8dcd8 }],
     windows: [{ side: 'n', at: 4.2, w: 2.6, sill: 0.6, top: 2.6 }, { side: 'n', at: -4.2, w: 2.6, sill: 0.6, top: 2.6 }, { side: 'n', at: 13, w: 1.8, sill: 1.2, top: 2.4, glassMat: 'frosted' },
       { side: 'w', at: -6, w: 1.6, sill: 1.2, top: 2.4, glassMat: 'frosted' }, { side: 'w', at: 0, w: 1.6, sill: 1.2, top: 2.4, glassMat: 'frosted' }, { side: 'w', at: 6, w: 1.6, sill: 1.2, top: 2.4, glassMat: 'frosted' },
-      { side: 's', at: -6.5, w: 1.4, sill: 1.0, top: 2.2 }, { side: 's', at: 4, w: 1.4, sill: 1.0, top: 2.2 }, { side: 's', at: 13, w: 1.4, sill: 1.2, top: 2.2, glassMat: 'frosted' }] });
+      { side: 's', at: -6.5, w: 1.4, sill: 1.0, top: 2.2 }, { side: 's', at: 4, w: 1.4, sill: 1.0, top: 2.2 }, { side: 's', at: 13, w: 1.4, sill: 1.2, top: 2.2, glassMat: 'frosted' }] }, H = RO.H = K.room(X0, Z0, W, Dp, YAW, RO);   // [design] (RO: the outside is dressed from the same openings)
   const P0 = { id: 'hospital', name: 'Hospital', short: 'HOSPITAL', x: X0, z: Z0, hw: W / 2, hd: Dp / 2, yaw: YAW, H }; PLACES.push(P0);
   const ih = h, wm = 'mhCinderB';
   // ---- partitions ----
@@ -471,6 +550,7 @@ function hospital(K, D, A, LOW) {
     K.slab(...rect(b, 18.2, -10, 34, 2), 'drive', 'concrete');
   }
   lot(K, b, -14, 15, 14, 30, 9);
+  dress(K, X0, Z0, YAW, W, Dp, h, RO, { pier: 'mhBand', band: [2.74, 3.02], bandMat: 'mhBand', keep: { n: [[-4.9, 4.9]], e: [[-9.5, 1.6]] }, every: 4.5, units: [[-10, -3, 2.6, 1.5], [-4, -6, 2.6, 1.5], [10, 4, 1.8, 1.2]], vents: [[3, 7, 0.1, 1.1], [14, -7, 0.07, 0.8], [-15, 6, 0.08, 0.7]], hatch: [6, -8] });   // [design]
   b.box(-1.4, 0, 11.15, 1.4, 0.02, 15, 'concrete');
   for (const [px, pz] of [[-6.5, 12.0], [-10, 12.0], [-13.5, 12.0], [6.5, 12.0], [10, 12.0], [13.5, 12.0]]) K.bush(...Object.values(b.pt(px, pz)), 1.0);
   { const l = b.pt(-15, 22); K.streetLamp(l.x, l.z, b.yaw - HP); const l2 = b.pt(15, 22); K.streetLamp(l2.x, l2.z, b.yaw + HP); }
@@ -488,9 +568,9 @@ const rect = (b, x0, z0, x1, z1) => { const a = b.P(x0, z0), c = b.P(x1, z1); re
 function school(K, D, A, LOW) {
   const X0 = 68, Z0 = 72, YAW = PI, W = 42, Dp = 24, h = 3.6, b = B(K, D, A, X0, Z0, YAW), M = K.MAT, G = geos();
   const winN = [-18.6, -14.7, -10.4, -6.3, 6.3, 10.4, 14.7, 18.6].map(lx => ({ side: 'n', at: -lx, w: 2.6, sill: 0.9, top: 2.75 }));
-  const H = K.room(X0, Z0, W, Dp, YAW, { h, t: 0.3, mat: 'brick', inMat: 'mhCinder', floor: 'mhVCT', ceilMat: 'ceilTile', name: 'Maple Hollow High School', home: false, lit: true, frameMat: 'alu', sillMat: 'concrete',
+  const RO = { h, t: 0.3, mat: 'brick', inMat: 'mhCinder', floor: 'mhVCT', ceilMat: 'ceilTile', name: 'Maple Hollow High School', home: false, lit: true, frameMat: 'alu', sillMat: 'concrete',
     doors: [{ side: 'n', at: 0, w: 2.4, glassDoor: true }, { side: 'w', at: 0, w: 1.2, glassDoor: true }, { side: 'e', at: 0, w: 1.2, glassDoor: true }, { side: 's', at: 10.25, w: 2.0, door: false }],
-    windows: [...winN, { side: 'n', at: 2.7, w: 1.3, sill: 0.9, top: 2.75 }, { side: 'n', at: -2.7, w: 1.3, sill: 0.9, top: 2.75 }, { side: 's', at: -16, w: 3.0, sill: 0.9, top: 2.7 }, { side: 's', at: -9, w: 3.0, sill: 0.9, top: 2.7 }] });
+    windows: [...winN, { side: 'n', at: 2.7, w: 1.3, sill: 0.9, top: 2.75 }, { side: 'n', at: -2.7, w: 1.3, sill: 0.9, top: 2.75 }, { side: 's', at: -16, w: 3.0, sill: 0.9, top: 2.7 }, { side: 's', at: -9, w: 3.0, sill: 0.9, top: 2.7 }] }, H = RO.H = K.room(X0, Z0, W, Dp, YAW, RO);   // [design] (RO: the outside is dressed from the same openings)
   const P0 = { id: 'school', name: 'High School', short: 'SCHOOL', x: X0, z: Z0, hw: W / 2, hd: Dp / 2, yaw: YAW, H }; PLACES.push(P0);
   const ih = h, wm = 'mhCinder';
   // ---- the corridor walls (classroom doors), the room dividers ----
@@ -577,6 +657,8 @@ function school(K, D, A, LOW) {
   for (const [px, pz] of [[-5, -11.2], [-11, -2.1]]) { const p = b.pt(px, pz); K.trashBin(p.x, p.z, b.yaw); }
   { const [vx, vz] = b.P(-4.5, -9.2); D.drinksFridge && D.drinksFridge(vx, vz, b.yaw - HP); } b.cont('cooler', -4.6, -9.2, 1.0, 'Drinks machine', -HP, H);
   for (const [px, pz] of [[-13, -9], [-8, -9], [-13, -4.5], [-8, -4.5], [-18, -6.6]]) b.panel(px, pz, ih);
+  // [design] the walls dressed: the HAWKS banner over the tables, a notice board by the menu, a second one by the door
+  b.board(A, 'gym', -4.16, 2.15, -5.4, -HP, 2.4, 1.5, 'alu'); b.board(A, 'notice', -8.4, 1.6, -11.82, 0, 1.4, 0.9, 'alu'); if (!LOW) b.board(A, 'notice', -11.2, 1.6, -1.68, PI, 1.2, 0.8, 'alu');
   // ---- the science room ----
   b.board(A, 'chalk', -3.84, 1.55, -6.6, HP, 3.4, 1.2, 'alu');
   for (const [lx, lz] of (LOW ? [[0, -9], [3.5, -5]] : [[0, -9.2], [4, -9.2], [0, -5.4], [4, -5.4]])) {
@@ -597,9 +679,9 @@ function school(K, D, A, LOW) {
   b.light(0, 3.1, 0, 0xf6f4ec, 5, 16); b.light(-10, 3.1, -6.5, 0xfff2d8, 5, 13); b.light(-12, 3.1, 7, 0xf6f4ec, 4, 12); b.light(12, 3.1, 7, 0xf6f4ec, 4, 12);
   // ---- THE GYM (its own building behind, through the passage) ----
   const gx = 10.25, gz = -20.3, gw = 22, gd = 16, gh = 6.5, [GX, GZ] = b.P(gx, gz);
-  const HG = K.room(GX, GZ, gw, gd, YAW, { h: gh, t: 0.3, mat: 'brick', inMat: 'mhCinderG', floor: 'mhGym', ceilMat: 'ceiling', name: 'Hawks Gymnasium', home: false, lit: true, frameMat: 'alu', step: 'wood',
+  const RG = { h: gh, t: 0.3, mat: 'brick', inMat: 'mhCinderG', floor: 'mhGym', ceilMat: 'ceiling', name: 'Hawks Gymnasium', home: false, lit: true, frameMat: 'alu', step: 'wood',
     doors: [{ side: 'n', at: 0, w: 1.6, col: 0x8a2a20, interior: true }, { side: 's', at: -8.5, w: 1.2, col: 0x8a2a20 }, { side: 'e', at: -4, w: 1.2, col: 0x8a2a20 }],
-    windows: [{ side: 'n', at: 2.6, w: 1.6, sill: 4.6, top: 6.0 }, { side: 'n', at: -2.6, w: 1.6, sill: 4.6, top: 6.0 }, ...[-3, 3, 7].map(a => ({ side: 's', at: a, w: 2.4, sill: 4.6, top: 6.0 })), { side: 'w', at: 3, w: 2.4, sill: 4.6, top: 6.0 }, { side: 'w', at: -3, w: 2.4, sill: 4.6, top: 6.0 }, { side: 'e', at: 4, w: 2.4, sill: 4.6, top: 6.0 }] });
+    windows: [{ side: 'n', at: 2.6, w: 1.6, sill: 4.6, top: 6.0 }, { side: 'n', at: -2.6, w: 1.6, sill: 4.6, top: 6.0 }, ...[-3, 3, 7].map(a => ({ side: 's', at: a, w: 2.4, sill: 4.6, top: 6.0 })), { side: 'w', at: 3, w: 2.4, sill: 4.6, top: 6.0 }, { side: 'w', at: -3, w: 2.4, sill: 4.6, top: 6.0 }, { side: 'e', at: 4, w: 2.4, sill: 4.6, top: 6.0 }] }, HG = RG.H = K.room(GX, GZ, gw, gd, YAW, RG);   // [design]
   b.box(gx - 1.1, 0, -12.46, gx + 1.1, 0.03, -11.84, 'mhVCT');   // the threshold between the two buildings
   const g = B(K, D, A, GX, GZ, YAW), r2 = rng(33);
   { const [cx, cz] = g.P(0, 0.4); K.xadd(G.plane, M.mhCourt, K.mat4(cx, 0.033, cz, g.yaw, 19.5, 9.75, 1, -HP, 0), false); }
@@ -634,6 +716,8 @@ function school(K, D, A, LOW) {
   { for (let i = 0; i < 6; i++) b.X(G.pipe, M.chrome, 7 + i * 0.6, 0.0, 14.5, 0, 0.02, 0.8, 0.02); b.box(6.9, 0.78, 14.47, 10.1, 0.82, 14.53, 'chrome'); b.sol(6.9, 14.4, 10.1, 14.6, 0.82, 'metal', 0, { vault: true }); }
   b.box(-1.6, 0, 12.15, 1.6, 0.02, 18, 'concrete');
   lot(K, b, -20, 18, 20, 32, 13);
+  dress(K, X0, Z0, YAW, W, Dp, h, RO, { pier: 'mhPrecast', cornice: 'mhPrecast', keep: { n: [[-5.5, 5.5]], s: [[-1.2, 21.6]] }, every: 4.2, units: [[-14, 6, 2.4, 1.4], [0, 7, 2.4, 1.4], [14, 6, 2.4, 1.4]], vents: [[-8, -6, 0.08, 0.9], [8, -6, 0.08, 0.9], [18, -9, 0.1, 0.7]], hatch: [-18, -8] });   // [design]
+  dress(K, GX, GZ, YAW, gw, gd, gh, RG, { pier: 'mhPrecast', cornice: 'mhPrecast', skip: ['n'], front: 'none', every: 3.7, units: [[-5, 0, 3.0, 1.8], [5, 0, 3.0, 1.8]], vents: [[0, -5, 0.12, 1.0]] });
   for (const [px, pz] of [[-14, 13], [14, 13], [-6, 13], [6, 13]]) K.bush(...Object.values(b.pt(px, pz)), 1.0);
   { const l = b.pt(-21, 25); K.streetLamp(l.x, l.z, b.yaw - HP); const l2 = b.pt(21, 25); K.streetLamp(l2.x, l2.z, b.yaw + HP); }
   { const c = b.pt(-9, 22.5); K.car(c.x, c.z, b.yaw + PI + 0.03, 1, 'sedan'); const c2 = b.pt(12, 27.5); K.car(c2.x, c2.z, b.yaw - 0.04, 5, 'pickup'); }

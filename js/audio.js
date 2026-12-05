@@ -6,12 +6,21 @@
 //  - rummaging through cupboards, eating, drinking, tearing bandages, a car alarm, an old truck turning over;
 //  - a dead town around you: wind, crows, crickets, a dog, far-off sirens, screams and gunfire, a helicopter that isn't
 //    coming for you; and a score: cold drone and lonely piano, a trembling tension layer, and a pounding chase.
+// [sound] the mix: gunfire/blasts duck the ambience + score, a soft clipper after the limiter, occlusion through walls,
+// each map's own echo and rooms (mono + shorter on phones), weather/blood-moon/fog/snow beds, crunching snow and gravel
+// steps (sounds/steps), round-robin clips, menu sounds (sounds/ui) on every button and panel, a warm safehouse theme.
 let ctx = null, master, sfxBus, musicBus, voiceBus, radioBus, reverb, farVerb, meter, duck, muffle;
 let noiseBuf = null, brownBuf = null, started = false, paused = false, roomVerb = null, indoor = 0;
 let windG, windF, breathF, breathG, heartT = 0;
 // [realism] where you are: outdoor echo vs a room's reflections (crossfaded by indoor), and an 'outside' bus whose lowpass
 // closes when you're under a roof, so birds, sirens, wind and far gunfire come through the walls dull
 let outSend = null, roomSend = null, fvRet = null, occ = null, occF = null;
+// [sound] the mix: ambience (everything through 'occ') and the score each have a duck stage, so a gunshot or a blast
+// pushes the world back for a moment (and a friend talking on voice chat does a little); a soft clipper after the limiter
+// so nothing ever hard-clips; voice chat joins the master after the pause duck
+let ambDuck = null, musDuck = null, voiceOut = null, talkK = 0;
+const WX = { snow: 0, fog: 0, blood: 0, cover: 0 };   // [sound] weather (weather.js R.ext, read twice a second)
+let safeK = 0;   // [sound] 1 = inside your own safehouse (the calm theme)
 const LOWP = (() => { try { const u = navigator.userAgent || ''; return /iPhone|iPod/.test(u) || (/Android/i.test(u) && /Mobile/.test(u)) || /[?&]lowpower=1/.test(location.search); } catch (e) { return false; } })();   // phones: cheaper panning, fewer grains
 const S = { music: 0.7, sfx: 1 };
 const L = { x: 0, y: 1.6, z: 0, yaw: 0 };
@@ -27,8 +36,8 @@ function makeNoise(seconds, brown) {
 }
 // open country: a short early slap, then echoes coming back off the hills over a couple of seconds
 function makeOutdoor(seconds, echoes = 10, decay = 1.6) {
-  const sr = ctx.sampleRate, len = sr * seconds, b = ctx.createBuffer(2, len, sr);
-  for (let c = 0; c < 2; c++) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * seconds), nc = LOWP ? 1 : 2, b = ctx.createBuffer(nc, len, sr);   // [sound] phones: mono IR
+  for (let c = 0; c < nc; c++) {
     const d = b.getChannelData(c);
     for (let i = 0; i < len; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * decay) * 0.25 * (t < 0.01 ? t / 0.01 : 1); }
     for (let k = 0; k < echoes; k++) {
@@ -52,20 +61,26 @@ export function init() {
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.3;
   const makeup = ctx.createGain(); makeup.gain.value = 1.7;
   const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -2; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.1;
-  master.connect(comp).connect(makeup).connect(limit).connect(ctx.destination);
-  meter = ctx.createAnalyser(); meter.fftSize = 2048; limit.connect(meter);
+  // [sound] a soft clipper after the limiter: linear to 0.8, then a smooth knee that never passes 1 (no hard clipping)
+  const clip = ctx.createWaveShaper(); { const n = 2048, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2)); } clip.curve = c; }
+  master.connect(comp).connect(makeup).connect(limit).connect(clip).connect(ctx.destination);
+  meter = ctx.createAnalyser(); meter.fftSize = 2048; clip.connect(meter);
   // everything except the music goes through "muffle": a blast close by dulls your hearing for a moment
   muffle = ctx.createBiquadFilter(); muffle.type = 'lowpass'; muffle.frequency.value = 20000; muffle.Q.value = 0.5;
   duck = ctx.createGain(); duck.gain.value = 1;
   muffle.connect(duck).connect(master);
-  reverb = ctx.createConvolver(); reverb.buffer = makeOutdoor(2.2, 6, 2.4);
+  // [sound] phones: mono, shorter impulse responses (a stereo IR on a stereo bus is 4 convolutions; mono is 2)
+  reverb = ctx.createConvolver(); reverb.buffer = makeOutdoor(LOWP ? 1.4 : 2.2, LOWP ? 4 : 6, 2.4);
   const rv = ctx.createGain(); rv.gain.value = 0.45; reverb.connect(rv).connect(muffle);
-  farVerb = ctx.createConvolver(); farVerb.buffer = makeOutdoor(3.4, 14, 1.2);
+  farVerb = ctx.createConvolver(); farVerb.buffer = makeOutdoor(LOWP ? 2.2 : 3.4, LOWP ? 9 : 14, 1.2);
   const fv = ctx.createGain(); fv.gain.value = 0.55; farVerb.connect(fv).connect(muffle); fvRet = fv;
   sfxBus = ctx.createGain(); sfxBus.gain.value = S.sfx; sfxBus.connect(muffle);
   const sr = ctx.createGain(); sr.gain.value = 0.22; sfxBus.connect(sr).connect(reverb); outSend = sr;
-  occ = ctx.createGain(); occF = ctx.createBiquadFilter(); occF.type = 'lowpass'; occF.frequency.value = 20000; occF.Q.value = 0.4; occ.connect(occF).connect(sfxBus);
-  musicBus = ctx.createGain(); musicBus.gain.value = S.music * 1.3; musicBus.connect(master);
+  ambDuck = ctx.createGain(); ambDuck.gain.value = 1; ambDuck.connect(sfxBus);   // [sound]
+  occ = ctx.createGain(); occF = ctx.createBiquadFilter(); occF.type = 'lowpass'; occF.frequency.value = 20000; occF.Q.value = 0.4; occ.connect(occF).connect(ambDuck);
+  musDuck = ctx.createGain(); musDuck.gain.value = 1; musDuck.connect(master);   // [sound]
+  musicBus = ctx.createGain(); musicBus.gain.value = S.music * 1.3; musicBus.connect(musDuck);
+  voiceOut = ctx.createGain(); voiceOut.gain.value = 0.6; voiceOut.connect(master);   // [sound] voice chat (voice.js)
   const mr = ctx.createGain(); mr.gain.value = 0.35; musicBus.connect(mr).connect(reverb);
   voiceBus = ctx.createGain(); voiceBus.gain.value = 1.4; voiceBus.connect(sfxBus);
   // the radio: a small speaker on your vest
@@ -77,11 +92,12 @@ export function init() {
   const rg = ctx.createGain(); rg.gain.value = 1.3;
   radioBus.connect(hp).connect(pk).connect(ws).connect(lp).connect(rg).connect(master);
   noiseBuf = makeNoise(4, false); brownBuf = makeNoise(4, true);
-  roomVerb = ctx.createConvolver(); roomVerb.buffer = makeRoom(0.9); const rmv = ctx.createGain(); rmv.gain.value = 0.5; roomVerb.connect(rmv).connect(muffle);
+  roomVerb = ctx.createConvolver(); roomVerb.buffer = makeRoom(LOWP ? 0.7 : 0.9); const rmv = ctx.createGain(); rmv.gain.value = 0.5; roomVerb.connect(rmv).connect(muffle);
   roomSend = ctx.createGain(); roomSend.gain.value = 0; sfxBus.connect(roomSend).connect(roomVerb);
   loadReal();
   Promise.all([0, 1, 2, 3, 4].map(i => fetchRetry(`sounds/step${i}.wav`).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b))))
     .then(bs => { stepBufs = bs; }).catch(e => console.log('steps not loaded', e));
+  uiInit(); setTimeout(() => loadSet('ui'), 2500);   // [sound] menu sounds (tiny files), after the fight sounds have started loading
 }
 export const ready = () => !!ctx;
 export const now = () => ctx ? ctx.currentTime : 0;
@@ -102,19 +118,48 @@ function at(pos, dest = sfxBus, ref = 3, roll = 1) {
   if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y ?? 1; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y ?? 1, pos.z);
   // [realism] air soaks up the highs over distance: past ~30 m a sound loses its edge (400 m: a dull thud)
   const d = Math.hypot(pos.x - L.x, pos.z - L.z);
-  const d0 = 30 - AIR.fog * 24;   /* [content] fog */
-  if (d > d0) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = Math.max(900 - AIR.fog * 400, 19000 / (1 + (d - d0) / (40 - AIR.fog * 28))); p.connect(f).connect(dest); }
-  else p.connect(dest);
+  const thick = Math.max(AIR.fog, WX.snow * 0.6);   /* [sound] falling snow soaks sound up too */
+  const d0 = 30 - thick * 24;   /* [content] fog */
+  // [sound] through walls: you in a house and it outside (or in another house), or a building between you on the street
+  const oc = dest === occ || dest === farVerb ? 0 : occlusion(pos, d);
+  let fq = d > d0 ? Math.max(900 - thick * 400, 19000 / (1 + (d - d0) / (40 - thick * 28))) : 0;
+  if (oc) fq = Math.min(fq || 20000, oc > 0.9 ? 1000 : 2300);
+  let o = p;
+  if (fq) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = fq; o = o.connect(f); }
+  if (oc) { const g = ctx.createGain(); g.gain.value = oc > 0.9 ? 0.55 : 0.75; o = o.connect(g); }
+  o.connect(dest);
   return p;
+}
+// [sound] occlusion 0 (clear) .. 1 (walls). Compares which house each of you is in (cheap), and for two points out on the
+// street asks the world for line of sight a few times a second (cached on a 2 m grid for 0.3 s)
+const OCC = { t: -1, lisH: undefined, cache: new Map(), tok: 0, va: null, vb: null };
+function occlusion(pos, d) {
+  if (d < 2.2 || d > 70 || mode !== 'play') return 0;
+  const Z = typeof window !== 'undefined' && window.ZA, W = Z && Z.world; if (!W || !W.houseAt) return 0;
+  const nw = ctx.currentTime;
+  if (nw - OCC.t > 0.3) { OCC.t = nw; OCC.cache.clear(); OCC.tok = LOWP ? 2 : 4; try { const Pp = Z.P && Z.P.s && Z.P.s.pos; OCC.lisH = Pp ? W.houseAt(Pp.x, Pp.z, (Pp.y || 0) + 0.5) : W.houseAt(L.x, L.z, L.y - 1.2); } catch (e) { OCC.lisH = null; } }
+  const key = Math.round(pos.x / 2) + ',' + Math.round(pos.z / 2) + ',' + Math.round((pos.y || 0) / 2);
+  const c = OCC.cache.get(key); if (c !== undefined) return c;
+  let o = 0;
+  try {
+    const sH = W.houseAt(pos.x, pos.z, Math.min(pos.y ?? 1, 2) + 0.3);
+    if (sH !== OCC.lisH) o = 1;
+    else if (!sH && d > 8 && W.los && OCC.tok > 0 && Z.camera) {
+      OCC.tok--; if (!OCC.va) { const V3 = Z.camera.position.constructor; OCC.va = new V3(); OCC.vb = new V3(); }
+      OCC.va.set(L.x, L.y, L.z); OCC.vb.set(pos.x, Math.max(1.2, pos.y ?? 1), pos.z);
+      o = W.los(OCC.va, OCC.vb) ? 0 : 0.5;
+    } else if (!sH && d > 8) return 0;   // out of line-of-sight checks this tick: assume clear, don't cache
+  } catch (e) { o = 0; }
+  OCC.cache.set(key, o); return o;
 }
 const dist = pos => pos ? Math.hypot(pos.x - L.x, pos.z - L.z) : 0;
 
 // ---------------------------------------------------------------- building blocks
 let stepBufs = null, lastStep = -1;
-function recorded(t, { gain = 1, rate = 1, pan = 0, lp = 18000, pos = null }) {
-  let i; do { i = Math.floor(Math.random() * stepBufs.length); } while (i === lastStep && stepBufs.length > 1);
-  lastStep = i;
-  const s = ctx.createBufferSource(); s.buffer = stepBufs[i]; s.playbackRate.value = rate;
+function recorded(t, { gain = 1, rate = 1, pan = 0, lp = 18000, pos = null, surf = '' }) {
+  const bufs = SET.steps && SET.steps.length && (surf === 'snow' || surf === 'gravel') ? SET.steps : stepBufs;   // [sound] real crunches on snow and gravel
+  const i = pickIdx(bufs === stepBufs ? '_step' : '_crunch', bufs.length); lastStep = i;
+  const s = ctx.createBufferSource(); s.buffer = bufs[i]; s.playbackRate.value = rate;
   const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp;
   const g = ctx.createGain(); g.gain.value = gain;
   if (pos) s.connect(f).connect(g).connect(at(pos));
@@ -145,18 +190,26 @@ function tone(t, f, d, g, type = 'sine', dest = sfxBus, pos = null, a = 0.004) {
 function click(t, f, g, pos, pan = 0) { burst(t, { f, q: 3, d: 0.012, g, pos, pan }); }
 
 // ---------------------------------------------------------------- footsteps, body
-const SURF = { grass: { lp: 3200, rate: 0.85, g: 0.8 }, dirt: { lp: 5200, rate: 0.9, g: 0.95 }, mud: { lp: 1800, rate: 0.75, g: 0.9 }, concrete: { lp: 16000, rate: 1, g: 1 }, asphalt: { lp: 12000, rate: 0.97, g: 1 }, gravel: { lp: 9000, rate: 1.05, g: 1.1 }, metal: { lp: 16000, rate: 1.2, g: 1 }, wood: { lp: 6000, rate: 0.82, g: 1.15 }, carpet: { lp: 1500, rate: 0.8, g: 0.6 }, tile: { lp: 16000, rate: 1.12, g: 1.05 }, sand: { lp: 2400, rate: 0.78, g: 0.75 }, water: { lp: 1100, rate: 0.7, g: 0.55 } };
+const SURF = { grass: { lp: 3200, rate: 0.85, g: 0.8 }, dirt: { lp: 5200, rate: 0.9, g: 0.95 }, mud: { lp: 1800, rate: 0.75, g: 0.9 }, concrete: { lp: 16000, rate: 1, g: 1 }, asphalt: { lp: 12000, rate: 0.97, g: 1 }, gravel: { lp: 9000, rate: 1.05, g: 1.1 }, metal: { lp: 16000, rate: 1.2, g: 1 }, wood: { lp: 6000, rate: 0.82, g: 1.15 }, carpet: { lp: 1500, rate: 0.8, g: 0.6 }, tile: { lp: 16000, rate: 1.12, g: 1.05 }, sand: { lp: 2400, rate: 0.78, g: 0.75 }, water: { lp: 1100, rate: 0.7, g: 0.55 }, snow: { lp: 5200, rate: 0.95, g: 0.85 } };
+const SNOWABLE = { grass: 1, dirt: 1, mud: 1, asphalt: 1, concrete: 1, gravel: 1, sand: 1 };   // [sound] what a snowfall covers (not floors, decks, grates)
 export function step({ speed = 1.4, run = 0, crouch = 0, side = 0, pan = 0, pos = null, surface = 'grass', heavy = 1, mine = false, zombie = false }) {
   if (!ctx || paused) return;
   if (pos && dist(pos) > 45) return;
+  // [sound] snow lying on the ground: grass, roads and dirt all crunch (indoors / on wood, metal, tile: still the floor)
+  if (WX.cover > 0.3 && SNOWABLE[surface] && !(mine && indoor > 0.5)) surface = 'snow';
+  if ((surface === 'snow' || surface === 'gravel') && !SET.steps && !SET.stepsLoading) loadSet('steps');
   const t = ctx.currentTime + 0.005, r = () => 0.85 + Math.random() * 0.3, sf = SURF[surface] || SURF.grass;
   const loud = (mine ? 2.0 : 2.4) * heavy * (0.35 + Math.min(speed, 5) * 0.12 + run * 0.25) * (1 - crouch * 0.55) * r() * sf.g;
-  if (stepBufs) recorded(t, { gain: loud * 0.7, rate: sf.rate * (0.92 + run * 0.12) * (0.94 + Math.random() * 0.12), pan, lp: sf.lp, pos });
-  thump(t, 90 * r(), 40, 0.08, loud * 0.3, { pan, pos });
+  // [sound] speed: a sneak rolls the foot (soft, dull, slow), a sprint slams the heel (bright, fast)
+  const spLp = crouch > 0.5 ? 0.45 : run > 0.5 ? 1.25 : 1, crunch = (surface === 'snow' || surface === 'gravel') && SET.steps;
+  if (stepBufs) recorded(t, { gain: loud * (crunch ? 0.55 : 0.7), rate: sf.rate * (0.92 + run * 0.12) * (0.94 + Math.random() * 0.12) * (crunch && surface === 'snow' ? 0.85 : 1), pan, lp: Math.min(18000, sf.lp * spLp), pos, surf: surface });
+  if (crunch && surface === 'snow' && stepBufs) recorded(t + 0.01, { gain: loud * 0.18, rate: 0.7, pan, lp: 900, pos });   // the packed thump under the squeak
+  thump(t, 90 * r(), 40, 0.08, loud * (surface === 'snow' ? 0.18 : 0.3), { pan, pos });
   // the backpack rattling
   if (mine && run > 0.3 && Math.random() < 0.5) burst(t + 0.02, { f: 3200, q: 2, d: 0.04, g: loud * 0.06, pan, pos });
   if (surface === 'wood' && Math.random() < 0.25) creak(t + 0.03, pos, 0.25 * loud);
   if (surface === 'grass') burst(t, { f: 2600, q: 0.8, d: 0.09, g: loud * 0.12, pan, pos });
+  else if (surface === 'snow' && !crunch) { burst(t, { f: 1700, q: 0.7, a: 0.01, d: 0.16, g: loud * 0.2, pan, pos, sweep: 0.7 }); for (let i = 0; i < (LOWP ? 3 : 5); i++) burst(t + 0.02 + Math.random() * 0.1, { f: 3000 + Math.random() * 3000, q: 3, a: 0.001, d: 0.008, g: loud * 0.05, pan, pos }); }   // packed snow squeaking (until the recordings load)
   // sand: a soft dry crunch that slides; shallow water: the foot sloshing in, then droplets splashing off it
   else if (surface === 'sand') { burst(t, { f: 1500, q: 0.6, a: 0.008, d: 0.12, g: loud * 0.14, pan, pos, sweep: 0.6 }); burst(t + 0.03, { f: 4200, q: 1.2, d: 0.05, g: loud * 0.04, pan, pos }); }
   else if (surface === 'water') {
@@ -226,12 +279,14 @@ export function gun(kind, pos = null) {
   const P = GUN[kind] || GUN.rifle, d = dist(pos);
   if (pos && d > 260) return;
   if (d < 120) hush(10);   // [realism] the crickets and birds stop after a shot
+  duckFire(pos ? Math.max(0, 1 - d / 45) * 0.6 : 0.55 + P.low * 0.35);   // [sound]
+  const burstFire = nw - lastGun < 0.16;   // [sound] full auto: the echo tails would pile into mush (and cost CPU): thinner tails
   const rec = { pistol: 'gun_pistol', shotgun: 'gun_shotgun', sniper: 'gun_rifle' }[kind];
   if (rec && hasReal(rec)) {
     const far = pos ? Math.min(1, d / 120) : 0, delay = pos ? d / 343 : 0;
     // the recording itself also goes out into the open air and comes back off the houses and hills (none of that indoors)
-    if (!pos) rs(rec, { gain: 1.0, vary: 0.04, room: indoor * 0.9, verb: 0.3 * P.tail * (1 - indoor * 0.7) });
-    else rs(d > 120 || !hasReal(rec) ? 'gun_far' : rec, { pos, gain: 1.2, delay, lp: 20000 * Math.pow(0.12, far), ref: 6, roll: 0.9, verb: 0.2 + far * 0.5 });
+    if (!pos) rs(rec, { gain: 1.0, vary: 0.04, gv: 0.06, room: indoor * (burstFire ? 0.5 : 0.9), verb: 0.3 * P.tail * (1 - indoor * 0.7) * (burstFire ? 0.5 : 1) });
+    else rs(d > 120 || !hasReal(rec) ? 'gun_far' : rec, { pos, gain: 1.2, delay, lp: 20000 * Math.pow(0.12, far), ref: 6, roll: 0.9, verb: (0.2 + far * 0.5) * (burstFire ? 0.6 : 1) });
     // the punch you feel in your chest, and the street answering back
     const t = nw + 0.004 + delay;
     thump(t, P.lowF * 1.6, P.lowF * 0.4, P.d * 1.6, (pos ? 0.3 : 0.55) * P.low, { pos, ref: 6 });
@@ -351,6 +406,7 @@ export function explosion(pos, power = 1) {
   const d = dist(pos), delay = d / 343, t = ctx.currentTime + 0.005 + delay;
   const far = Math.min(1, d / 160);
   if (d < 250) hush(18);
+  duckFire(Math.max(0, 1 - d / 120) * power, 1.6);   // [sound]
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000 * Math.pow(0.06, far);
   const g = ctx.createGain(); g.gain.value = 1.4 * power;
   const p = at(pos, sfxBus, 10, 0.8); lp.connect(g).connect(p);
@@ -406,11 +462,21 @@ function loadReal() {
 const lastPick = {}; let rsLastBuf = null, rsLastRate = 1;
 export const hasReal = cat => !!(R[cat] && R[cat].length);
 // play a recording: pos (positional) or pan; rate varies a little each time so repeats don't sound copied
-function rs(cat, { pos = null, gain = 1, rate = 1, vary = 0.08, delay = 0, pan = 0, dest = sfxBus, lp = 0, ref = 3, roll = 1, room = 0, offset = 0, dur = 0, verb = 0 } = {}) {
+// [sound] no machine-gun repeats: a clip isn't picked again until at least half the others (up to 3) have had a turn
+const recent = {};
+function pickIdx(cat, n) {
+  if (n <= 1) return 0;
+  const hist = recent[cat] ||= [], keep = Math.min(3, Math.floor(n / 2) || 1);
+  let i, k = 0; do { i = Math.floor(Math.random() * n); } while (hist.includes(i) && ++k < 12);
+  hist.push(i); while (hist.length > keep) hist.shift();
+  return i;
+}
+function rs(cat, { pos = null, gain = 1, rate = 1, vary = 0.08, delay = 0, pan = 0, dest = sfxBus, lp = 0, ref = 3, roll = 1, room = 0, offset = 0, dur = 0, verb = 0, gv = 0.1 } = {}) {
   if (!ctx || !R[cat] || !R[cat].length) return 0;
-  const L2 = R[cat]; let i; do { i = Math.floor(Math.random() * L2.length); } while (L2.length > 1 && i === lastPick[cat]);
+  const L2 = R[cat]; const i = pickIdx(cat, L2.length);
   lastPick[cat] = i;
   const s = ctx.createBufferSource(); s.buffer = L2[i]; s.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 2 * vary);
+  gain *= 1 + (Math.random() - 0.5) * 2 * gv;   // [sound] each one a little louder or softer
   const g = ctx.createGain(); g.gain.value = gain;
   let node = s;
   if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f; }
@@ -427,6 +493,68 @@ function rs(cat, { pos = null, gain = 1, rate = 1, vary = 0.08, delay = 0, pan =
   rsLastBuf = L2[i]; rsLastRate = s.playbackRate.value;
   return L2[i].duration / s.playbackRate.value;
 }
+
+// ---------------------------------------------------------------- [sound] lazily loaded clip sets (sounds/ui, sounds/steps; CC0, see CREDITS.txt there)
+const SET = {};
+const UI_CLIPS = ['hover', 'hover2', 'click', 'click2', 'click3', 'open', 'open2', 'close', 'close2', 'buy', 'level', 'ping', 'no', 'toggle', 'back', 'scroll', 'drop'];
+const dec = url => fetchRetry(url, 2).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b));
+function loadSet(name) {
+  if (!ctx || SET[name + 'Loading']) return; SET[name + 'Loading'] = true;
+  if (name === 'ui') { SET.ui = {}; for (const n of UI_CLIPS) dec(`sounds/ui/${n}.mp3`).then(b => { SET.ui[n] = b; }).catch(() => { }); }
+  else if (name === 'steps') { const n = LOWP ? 10 : 18; Promise.all(Array.from({ length: n }, (_, i) => dec(`sounds/steps/crunch_${i}.mp3`).catch(() => null))).then(bs => { bs = bs.filter(Boolean); if (bs.length) SET.steps = bs; }); }
+}
+// ---------------------------------------------------------------- [sound] menus: hover, click, panels opening and closing, buying, levelling up, pings
+// ui(kind): hover | click | open | close | back | buy | level | ping | no | toggle | scroll | drop | craft | good.
+// Every button in the page gets a hover tick (mouse only) and a click on its own: no other file has to call anything.
+let uiT = 0, uiHoverT = 0, uiHoverEl = null;
+const UIK = { hover: [['hover', 'hover2'], 0.16, 0.04], click: [['click', 'click2', 'click3'], 0.32, 0.05], open: [['open', 'open2'], 0.38, 0.03], close: [['close', 'close2'], 0.4, 0.03], back: [['back'], 0.35, 0.04], buy: [['buy'], 0.5, 0.02], level: [['level'], 0.55, 0], ping: [['ping'], 0.5, 0.02], no: [['no'], 0.42, 0.02], toggle: [['toggle'], 0.32, 0.04], scroll: [['scroll'], 0.22, 0.06], drop: [['drop'], 0.4, 0.04], craft: [['buy'], 0.42, 0.05], good: [['level'], 0.45, 0.02] };
+export function ui(kind = 'click', gain = 1) {
+  if (!ctx || ctx.state !== 'running') return;
+  const nw = ctx.currentTime; if (kind !== 'hover' && nw - uiT < 0.06) return; if (kind !== 'hover') uiT = nw;
+  const K = UIK[kind] || UIK.click, U = SET.ui, t = nw + 0.005;
+  const buf = U && (() => { const L2 = K[0].filter(n => U[n]); return L2.length ? U[L2[pickIdx('_ui' + kind, L2.length)]] : null; })();
+  if (buf) {
+    const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1 + (Math.random() - 0.5) * 2 * K[2];
+    const g = ctx.createGain(); g.gain.value = K[1] * gain * (S.sfx > 0 ? 1 : 0); s.connect(g).connect(master); s.start(t);   // straight to the master: menus are heard while paused
+  } else {   // not loaded yet: a soft synth tick in the same spirit
+    const f = { hover: 2400, click: 1800, open: 900, close: 700, back: 700, buy: 1500, level: 1200, ping: 2600, no: 300, toggle: 1600, scroll: 2000, drop: 500, craft: 1400, good: 1200 }[kind] || 1500;
+    const o = ctx.createOscillator(); o.type = kind === 'no' ? 'square' : 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * (kind === 'close' || kind === 'back' || kind === 'no' ? 0.7 : 1.3), t + 0.06);
+    const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.05 * K[1] * gain, t + 0.004); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.09); o.connect(e).connect(master); o.start(t); o.stop(t + 0.1);
+  }
+  if (kind === 'buy') { tone(t + 0.07, 2637, 0.25, 0.035, 'sine', master, null, 0.002); tone(t + 0.13, 3136, 0.35, 0.03, 'sine', master, null, 0.002); }   // a little till 'ching'
+  if (kind === 'level') for (const [m, dl] of [[72, 0], [76, 0.09], [79, 0.18], [84, 0.27]]) tone(t + dl, hz(m), 0.6, 0.03, 'triangle', master, null, 0.003);
+}
+let uiReady = false;
+function uiInit() {
+  if (uiReady || typeof document === 'undefined') return; uiReady = true;
+  const fine = (() => { try { return matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (e) { return false; } })();
+  const btnOf = el => el && el.closest && el.closest('button, [role="button"], .btn, a[href], select, input[type="checkbox"], input[type="range"], label.toggle');
+  const busy = () => mode === 'play' && !document.body.classList.contains('paused') && !document.body.classList.contains('bagopen') && !document.querySelector('.screen.show');
+  if (fine) addEventListener('pointerover', e => {
+    const b = btnOf(e.target); if (!b || b === uiHoverEl || b.disabled) return; uiHoverEl = b;
+    const n = performance.now(); if (n - uiHoverT < 45) return; uiHoverT = n; ui('hover');
+  }, { passive: true, capture: true });
+  addEventListener('pointerout', e => { if (uiHoverEl && !(e.relatedTarget && uiHoverEl.contains(e.relatedTarget))) uiHoverEl = null; }, { passive: true, capture: true });
+  // a click: unless whatever was clicked already made its own sound (phoneTap, pickup, ...) in the last ~80 ms
+  addEventListener('click', e => {
+    const b = btnOf(e.target); if (!b || b.disabled || !ctx) return;
+    if (ctx.currentTime - lastOwnUi < 0.08) return;
+    const txt = (b.textContent || '').trim().toLowerCase(), id = (b.id || '') + ' ' + (b.className || '');
+    if (b.tagName === 'INPUT') return ui('toggle', 0.8);
+    if (/(^|\b)(close|back|cancel|resume|done|no thanks)\b|^[×✕x←‹]$/.test(txt) || /close|back|cancel/i.test(id)) return ui('back');
+    if (busy()) return;   // the game's own buttons on the HUD in play (fire, reload, jump...) stay silent here
+    ui('click');
+  }, { passive: true });
+  // panels: any .screen that appears or goes away
+  const watch = () => {
+    const seen = new WeakMap(), mo = new MutationObserver(ms => {
+      for (const m of ms) { const el = m.target; if (!el.classList || !el.classList.contains('screen')) continue; const on = el.classList.contains('show'); if (seen.get(el) === on) continue; seen.set(el, on); if (el.id === 'bag' || el.id === 'load') continue; ui(on ? 'open' : 'close', 0.9); }
+    });
+    for (const el of document.querySelectorAll('.screen')) { seen.set(el, el.classList.contains('show')); mo.observe(el, { attributes: true, attributeFilter: ['class'] }); }
+  };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', watch, { once: true }); else watch();
+}
+let lastOwnUi = 0;   // phoneTap & co. mark this so the global click doesn't double them
 
 // ---------------------------------------------------------------- people talking: real recorded human voices (sounds/r/v_*, CC0 / public domain)
 // No text-to-speech anywhere: every word, scream, sob and laugh is a recording of a real person (see sounds/r/CREDITS.txt).
@@ -464,7 +592,7 @@ export function voice(kind, pos, { female = false, pitch = 1, gain = 1, muffled 
   if (vOn.length >= (pri > 1 ? 7 : pri > 0 ? 5 : 3)) return 0;   // screams and dying cut through; chatter waits its turn
   const [cat, o] = hit, L2 = R[cat];
   if (L2.length === 1 && pri < 1) { if (nw < (vCool[cat] || 0)) return 0; vCool[cat] = nw + 8; }   // the one clip we have: not twice in a row from two mouths
-  let i; do { i = Math.floor(Math.random() * L2.length); } while (L2.length > 1 && i === lastPick[cat]);
+  const i = pickIdx(cat, L2.length);   // [sound]
   lastPick[cat] = i;
   if (!vBus) { vBus = ctx.createGain(); vBus.gain.value = 1.15; vBus.connect(sfxBus); }
   const buf = L2[i], s = ctx.createBufferSource(); s.buffer = buf;
@@ -548,10 +676,30 @@ function radioBursts(dur, pos) {
 }
 
 // a small room: dense, short reflections
-function makeRoom(seconds) {
-  const sr = ctx.sampleRate, len = Math.floor(sr * seconds), b = ctx.createBuffer(2, len, sr);
-  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < len; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 7) * 0.5; } let lp = 0; for (let i = 0; i < len; i++) { lp += (d[i] - lp) * 0.45; d[i] = lp; } }
+// [sound] decay: 7 a furnished room, ~4 bare concrete (the prison blocks); bright: how much top end the walls give back
+function makeRoom(seconds, decay = 7, bright = 0.45) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * seconds), nc = LOWP ? 1 : 2, b = ctx.createBuffer(nc, len, sr);
+  for (let c = 0; c < nc; c++) { const d = b.getChannelData(c); for (let i = 0; i < len; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * decay) * 0.5; } let lp = 0; for (let i = 0; i < len; i++) { lp += (d[i] - lp) * bright; d[i] = lp; } }
   return b;
+}
+// [sound] each place has its own acoustics: the outdoor echo (open desert: little comes back; the city and the prison yard:
+// hard slaps off walls; the jungle: soaked up by leaves) and its rooms (adobe, wooden huts, concrete cell blocks)
+const ACOUS = {
+  suburb: { out: [2.2, 6, 2.4], far: [3.4, 14, 1.2], room: [0.9, 7, 0.45], send: 0.22 },
+  desert: { out: [2.4, 3, 2.2], far: [3.8, 6, 1.0], room: [0.8, 6.5, 0.5], send: 0.16 },
+  jungle: { out: [1.6, 4, 3.6], far: [2.6, 8, 1.8], room: [0.55, 9, 0.35], send: 0.15 },
+  prison: { out: [2.4, 12, 1.9], far: [3.6, 16, 1.1], room: [1.7, 3.6, 0.6], send: 0.26 },
+  city: { out: [2.4, 12, 1.8], far: [3.8, 18, 1.0], room: [1.3, 4.5, 0.55], send: 0.25 },
+};
+let acousSet = 'suburb', acousNow = null;
+function acoustics(set) {
+  if (acousNow === set || !ctx) return; acousNow = set; const A = ACOUS[set] || ACOUS.suburb; acousSet = set in ACOUS ? set : 'suburb';
+  const k = LOWP ? 0.62 : 1;
+  try {
+    reverb.buffer = makeOutdoor(A.out[0] * k, Math.round(A.out[1] * k), A.out[2]);
+    farVerb.buffer = makeOutdoor(A.far[0] * k, Math.round(A.far[1] * k), A.far[2]);
+    roomVerb.buffer = makeRoom(A.room[0] * (LOWP ? 0.75 : 1), A.room[1], A.room[2]);
+  } catch (e) { /* keep the old ones */ }
 }
 export function setIndoor(k) { indoor = k; }
 
@@ -754,7 +902,7 @@ export function opening(kind, pos = null) {
 export function keys() { rs('keys', { gain: 0.8 }); }
 export function pickup(kind = 'item') {
   if (!ctx) return;
-  const t = ctx.currentTime + 0.01;
+  const t = ctx.currentTime + 0.01; lastOwnUi = ctx.currentTime;
   if (kind === 'weapon') { burst(t, { f: 800, q: 0.8, d: 0.12, g: 0.3 }); thump(t + 0.08, 200, 90, 0.08, 0.35); click(t + 0.12, 2400, 0.2); }
   else if (kind === 'ammo') { for (let i = 0; i < 4; i++) tone(t + i * 0.04, 3200 + Math.random() * 1200, 0.06, 0.05, 'triangle', sfxBus, null, 0.001); }
   else { burst(t, { f: 1600, q: 0.9, d: 0.1, g: 0.22 }); burst(t + 0.12, { f: 2800, q: 1.5, d: 0.2, g: 0.12, sweep: 1.4 }); }   // into the backpack, zip
@@ -940,19 +1088,25 @@ function ambient() {
   const t = ctx.currentTime;
   // which place we're in (world.ambient: suburb | desert | jungle | prison | city): each has its own bed of real recordings
   const set = ambSet();
+  worldTick(t, set);   // [sound] weather, blood moon, safehouse, this place's acoustics
   envTick(t);
   // [realism] wind comes in gusts (a random walk, not a sine): the low roar and the leaves in the trees rise and fall together
   const gk = windGust(set);
-  windF.frequency.setTargetAtTime(240 + gk * 380 + Math.sin(t * 0.37) * 40, t, 1.2);
-  windG.gain.setTargetAtTime((0.07 + gk * 0.12) * (1 - indoor * 0.7), t, 1.2);
+  windF.frequency.setTargetAtTime((240 + gk * 380 + Math.sin(t * 0.37) * 40) * (1 - WX.snow * 0.3), t, 1.2);
+  windG.gain.setTargetAtTime((0.07 + gk * 0.12) * (1 - indoor * 0.7) * (1 + WX.snow * 0.25), t, 1.2);
   living(t, set);
+  weatherAmb(t, set);   // [sound]
   if (set !== 'suburb' && mowerG) mowerG.gain.setTargetAtTime(0, t, 0.8);
   if (set !== 'suburb' && mode === 'play') mapAmb(set, t);
   // a normal Saturday: birds in the trees, a lawnmower a few streets over, a dog, a car door
   if (peace > 0.5 && mode === 'play') { if (set === 'suburb') peaceAmb(t); return; }
   ambT -= 0.5;
   if (ambT > 0 || mode !== 'play') return;
-  ambT = 3 + Math.random() * 7;
+  ambT = (3 + Math.random() * 7) * (WX.blood > 0.4 ? 0.6 : 1);
+  // [sound] a blood moon: the dead out past the fence, a whole chorus of them, answering each other
+  if (WX.blood > 0.4 && Math.random() < 0.55 && hasReal('z_moan')) { const p = outPos(120, 220); for (let i = 0; i < 2 + Math.floor(Math.random() * 3); i++) rs(Math.random() < 0.7 ? 'z_moan' : 'z_yell', { pos: { x: p.x + (Math.random() - 0.5) * 40, y: 1, z: p.z + (Math.random() - 0.5) * 40 }, gain: 0.5, delay: i * (0.4 + Math.random() * 1.2), lp: 1300, ref: 30, rate: 0.8 + Math.random() * 0.15, dest: occ || sfxBus, verb: 0.35 }); return; }
+  // [sound] after the outbreak: a car alarm somewhere across town, a far blast rolling in, glass going
+  if (set === 'suburb' || set === 'city') { const q = Math.random(); if (q < 0.06) { farAlarm(t, farPos(160, 320)); return; } if (q < 0.1) { farRumble(t, farPos(300, 600)); return; } }
   const k = Math.random();
   if (k < 0.18) { // a siren, far away (sometimes two, out of step): a real wail through a horn, its echo off the town
     farSiren(t, farPos(300, 600), 10 + Math.random() * 6); if (Math.random() < 0.3) farSiren(t + 1.3 + Math.random() * 2, farPos(300, 600), 9 + Math.random() * 5);
@@ -982,9 +1136,10 @@ function ambient() {
 // world outside (birds, sirens, wind, far guns) comes through the walls dull.
 function envTick(t) {
   const k = indoor;
-  if (outSend) outSend.gain.setTargetAtTime(0.22 * (1 - 0.75 * k), t, 0.3);
-  if (roomSend) roomSend.gain.setTargetAtTime(0.16 * k, t, 0.3);
-  if (fvRet) fvRet.gain.setTargetAtTime(0.55 * (1 - 0.45 * k), t, 0.3);
+  const snowK = 1 - WX.snow * 0.45, A = ACOUS[acousSet] || ACOUS.suburb;   // [sound] fresh snow deadens the echo; each place its own send
+  if (outSend) outSend.gain.setTargetAtTime(A.send * (1 - 0.75 * k) * snowK, t, 0.3);
+  if (roomSend) roomSend.gain.setTargetAtTime((acousSet === 'prison' ? 0.24 : 0.16) * k, t, 0.3);
+  if (fvRet) fvRet.gain.setTargetAtTime(0.55 * (1 - 0.45 * k) * snowK, t, 0.3);
   if (occF) occF.frequency.setTargetAtTime(20000 * Math.pow(0.045, k), t, 0.3);   // indoors: ~900 Hz
 }
 let gust = 0.4, gustTo = 0.4, quietT = 0;
@@ -993,6 +1148,20 @@ function windGust(set) {
   if (Math.random() < 0.09) gustTo = Math.pow(Math.random(), 1.5) * (set === 'desert' ? 1.25 : 1);
   gust += (gustTo - gust) * 0.2;
   return gust;
+}
+// [sound] side-chain feel: a shot or a blast pushes the ambience and the score down for a moment, then they swell back
+const base = () => ({ a: 1 - talkK * 0.35, m: 1 - talkK * 0.3 });
+export function duckFire(k = 1, rec = 0.9) {
+  if (!ctx || !ambDuck || k <= 0.02) return; k = Math.min(1, k);
+  const t = ctx.currentTime, B = base();
+  for (const [node, depth, b0] of [[ambDuck, 0.62, B.a], [musDuck, 0.45, B.m]]) {
+    const g = node.gain; g.cancelScheduledValues(t); g.setTargetAtTime(b0 * (1 - depth * k), t, 0.01); g.setTargetAtTime(b0, t + 0.09 + k * 0.08, rec * (0.5 + k * 0.5));
+  }
+}
+// voice.js: how loud friends are talking right now (0..1): the world sits back a little under their voices
+export function talkDuck(k) {
+  k = Math.max(0, Math.min(1, +k || 0)); if (Math.abs(k - talkK) < 0.05 || !ctx || !ambDuck) return; talkK = k;
+  const t = ctx.currentTime, B = base(); ambDuck.gain.setTargetAtTime(B.a, t, 0.25); musDuck.gain.setTargetAtTime(B.m, t, 0.25);
 }
 export function hush(sec = 8) { if (ctx) quietT = Math.max(quietT, ctx.currentTime + sec); }   // a loud bang: the crickets and birds go quiet for a while
 // looped beds built once from code (no files): field crickets, a far trill chorus, cicadas, tree frogs
@@ -1042,19 +1211,22 @@ function living(t, set) {
   const hr = (typeof window !== 'undefined' && window.ZA && window.ZA.G && typeof window.ZA.G.hour === 'number') ? window.ZA.G.hour % 24 : hour;
   const night = Math.min(1, Math.max(0, (nightK - 0.25) / 0.5)), day = 1 - Math.min(1, nightK / 0.35);
   const q = t < quietT ? 0.15 : 1, rain = rainA && rainA.k > 0.3 ? 0.35 : 1, open = 1 - indoor * 0.5, tau = t < quietT ? 0.4 : 3;
-  const crK = { suburb: 1, desert: 0.8, jungle: 0.6, prison: 0.5, city: 0.35 }[set] ?? 0.7;
+  const crK = ({ suburb: 1, desert: 0.8, jungle: 0.6, prison: 0.5, city: 0.35 }[set] ?? 0.7) * (1 - Math.min(1, WX.snow * 1.5 + WX.cover)) * (1 - WX.blood);   // [sound] no crickets in the snow, none under a blood moon
   BEDS.cr.forEach((g, i) => g.gain.setTargetAtTime(0.03 * crK * night * q * rain * open * (i === 2 ? 0.6 : 1), t, tau));
   BEDS.tr.gain.setTargetAtTime(0.022 * ({ jungle: 1.6, suburb: 0.7, desert: 0.3 }[set] || 0.25) * night * q * rain * open, t, tau);
   const warm = hr > 10 && hr < 19.5 ? 1 : 0;
-  BEDS.ci.gain.setTargetAtTime(0.02 * ({ desert: 1, jungle: 0.9, suburb: 0.35 }[set] || 0.15) * day * warm * q * rain * open, t, tau);
-  BEDS.fr.gain.setTargetAtTime(0.03 * ({ jungle: 1, prison: 0.3, suburb: 0.12 }[set] || 0) * night * q * open, t, tau);
+  const cold = 1 - Math.min(1, WX.snow * 1.5 + WX.cover);   // [sound]
+  BEDS.ci.gain.setTargetAtTime(0.02 * ({ desert: 1, jungle: 0.9, suburb: 0.35 }[set] || 0.15) * day * warm * q * rain * open * cold, t, tau);
+  BEDS.fr.gain.setTargetAtTime(0.03 * ({ jungle: 1, prison: 0.3, suburb: 0.12 }[set] || 0) * night * q * open * cold * (1 - WX.blood * 0.7), t, tau);
   // the leaves overhead hiss with each gust (a second, bright layer of the wind)
-  if (!leafG && occ) { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3800; f.Q.value = 0.5; leafG = ctx.createGain(); leafG.gain.value = 0; s.connect(f).connect(leafG).connect(occ); s.start(0, Math.random() * 3); }
-  if (leafG) leafG.gain.setTargetAtTime(0.045 * (TREES[set] ?? 0.5) * Math.pow(gust, 1.6) * (1 - indoor * 0.6), t, 0.9);
+  if (!leafG && occ) { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3800; f.Q.value = 0.5; leafG = ctx.createGain(); leafG.gain.value = 0; s.connect(f).connect(leafG).connect(occ); s.start(0, Math.random() * 3); leafF = f; }
+  if (leafF) leafF.frequency.setTargetAtTime(set === 'desert' ? 5600 : 3800, t, 2);   // [sound] the desert: sand grit hissing along the ground in the gusts, not leaves
+  if (leafG) leafG.gain.setTargetAtTime(0.045 * (set === 'desert' ? 0.55 : TREES[set] ?? 0.5) * Math.pow(gust, 1.6) * (1 - indoor * 0.6), t, 0.9);
   // birds by day: a dawn chorus at first light, fewer at midday, more again towards evening; fewer once the town's dead
   if (mode === 'play' && nightK < 0.35 && t > quietT && !(rainA && rainA.k > 0.5)) {
     const dawn = hr > 5 && hr < 9 ? 2.4 : hr > 16.5 && hr < 20 ? 1.5 : 1, calm = peace > 0.5 ? 1 : 0.55;
-    if (Math.random() < 0.16 * dawn * calm * (LOWP ? 0.6 : 1)) {
+    const wxK = (1 - WX.snow * 0.8) * (1 - AIR.fog * 0.6) * (1 - WX.blood);   // [sound] few birds in snow or fog, none under a red moon
+    if (Math.random() < 0.16 * dawn * calm * wxK * (LOWP ? 0.6 : 1)) {
       const p = { x: L.x + (Math.random() - 0.5) * 70, y: 5 + Math.random() * 6, z: L.z + (Math.random() - 0.5) * 70 }, r = Math.random();
       if (set === 'jungle') { if (r < 0.5) warble(t, p, 0.03, 2600); else if (r < 0.75) whistle(t, p, 0.03); else chirp(t, p, 2200 + Math.random() * 2600, 3 + Math.floor(Math.random() * 4), 0.025); }
       else if (r < 0.4) warble(t, p, 0.022 + Math.random() * 0.015, 2000 + Math.random() * 900);
@@ -1064,7 +1236,7 @@ function living(t, set) {
     }
   }
 }
-let leafG = null;
+let leafG = null, leafF = null;
 // one bird call through a single positional node (all its notes share it)
 function callBus(p, g = 1, ref = 12) { const b = ctx.createGain(); b.gain.value = g; b.connect(at(p, occ || sfxBus, ref)); return b; }
 function warble(t, p, g, base) {   // a robin-like phrase: 4-9 quick sliding whistled notes
@@ -1147,6 +1319,52 @@ function farSiren(t, p, dur) {   // a far emergency siren: the slow wail (up ~2 
   const vs = ctx.createGain(); vs.gain.value = 0.6; e.connect(vs).connect(farVerb);
   o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
 }
+// ---------------------------------------------------------------- [sound] weather, the blood moon, the safehouse, the place's acoustics
+let wxT = 0, safeMod = null, safeTried = false, bloodWas = 0, humB = null, bloodB = null, fogT = 0;
+function worldTick(t, set) {
+  acoustics(set);
+  const Z = typeof window !== 'undefined' && window.ZA;
+  try { const e = Z && Z.scene && Z.scene.userData.weather && Z.scene.userData.weather.ext; if (e && mode === 'play') { WX.snow = +e.snow || 0; WX.fog = +e.fog || 0; WX.blood = +e.blood || 0; WX.cover = +(e.cover ?? e.snow) || 0; } else if (mode !== 'play') WX.snow = WX.fog = WX.blood = WX.cover = 0; } catch (e) { /* no weather */ }
+  if (WX.blood > 0.5 && bloodWas <= 0.5 && mode === 'play') sting('bloodmoon');
+  bloodWas = WX.blood;
+  // your own safehouse: are you inside it?
+  if (!safeTried && mode === 'play') { safeTried = true; import('./safehouse.js').then(m => { safeMod = m; }).catch(() => { }); }
+  let inSafe = 0;
+  try { const H = safeMod && safeMod._test && safeMod._test.houseRec && safeMod._test.houseRec(), Pp = Z && Z.P && Z.P.s && Z.P.s.pos; if (H && Pp && Z.world.houseAt(Pp.x, Pp.z, (Pp.y || 0) + 0.5) === H) inSafe = 1; } catch (e) { /* none */ }
+  safeK += (inSafe - safeK) * 0.25;
+}
+// continuous beds that only exist while they're needed (built on first use, never more than one each)
+function loopSynth(build) { const g = ctx.createGain(); g.gain.value = 0; build(g); return g; }
+function weatherAmb(t, set) {
+  const play = mode === 'play' && !paused;
+  // the prison: fluorescent tubes and the mains, humming in the cell blocks (a steady bed, under the room's echo)
+  if (set === 'prison' && !humB) humB = loopSynth(g => { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; g.connect(lp).connect(sfxBus); const rg = ctx.createGain(); rg.gain.value = 0.4; lp.connect(rg).connect(roomVerb); for (const [f, ty, a] of [[60, 'sine', 1], [120, 'triangle', 0.55], [180, 'sine', 0.25], [240, 'sawtooth', 0.05]]) { const o = ctx.createOscillator(); o.type = ty; o.frequency.value = f + (Math.random() - 0.5) * 0.4; const og = ctx.createGain(); og.gain.value = a; o.connect(og).connect(g); o.start(); } });
+  if (humB) humB.gain.setTargetAtTime(play && set === 'prison' ? 0.012 * (0.25 + indoor * 0.75) : 0, t, 0.8);
+  // a blood moon: a low pulsing throb under everything, like blood in your ears
+  if (WX.blood > 0.05 && !bloodB) bloodB = loopSynth(g => { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160; const am = ctx.createGain(); am.gain.value = 0.55; const l = ctx.createOscillator(); l.frequency.value = 0.9; const lg = ctx.createGain(); lg.gain.value = 0.45; l.connect(lg).connect(am.gain); l.start(); for (const f of [41, 41.6, 61.7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); } lp.connect(am).connect(g).connect(ambDuck); });
+  if (bloodB) bloodB.gain.setTargetAtTime(play ? WX.blood * 0.06 : 0, t, 1.5);
+  if (!play) return;
+  // fog: water dripping off the trees and the eaves, close and dead; now and then a horn far off on the river
+  if (AIR.fog > 0.3 && indoor < 0.5 && set !== 'desert') {
+    if (Math.random() < 0.5 * AIR.fog) plip(t + Math.random() * 0.4, Math.random() * 1.6 - 0.8, 0.018 * AIR.fog);
+    fogT -= 0.5; if (fogT <= 0) { fogT = 40 + Math.random() * 60; if (set === 'suburb' || set === 'prison') foghorn(t, farPos(350, 600)); }
+  }
+}
+function foghorn(t, p) { const b = callBus(p, 1, 120); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; lp.connect(b); const vs = ctx.createGain(); vs.gain.value = 0.8; b.connect(vs).connect(farVerb); for (const f of [98, 98.6, 196]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.05, t + 0.6); e.gain.setValueAtTime(0.05, t + 2.6); e.gain.linearRampToValueAtTime(0, t + 3.6); o.connect(e).connect(lp); o.start(t); o.stop(t + 3.7); } }
+// a car alarm somewhere across town (far, dull, echoing), for a few seconds until it dies
+function farAlarm(t, p) {
+  const dur = 5 + Math.random() * 6, o = ctx.createOscillator(); o.type = 'square'; const kind = Math.random();
+  for (let k = 0; k < dur * 4; k++) { const tt = t + k * 0.25; o.frequency.setValueAtTime(kind < 0.5 ? (k % 2 ? 950 : 720) : 800 + (k % 4) * 120, tt); }
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+  const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.03, t + 0.05); e.gain.setValueAtTime(0.03, t + dur - 0.1); e.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(lp).connect(e).connect(at(p, occ || sfxBus, 60, 1)); const vs = ctx.createGain(); vs.gain.value = 0.5; e.connect(vs).connect(farVerb); o.start(t); o.stop(t + dur + 0.05);
+}
+// a blast a long way off: just the low roll of it, arriving and rumbling off the hills
+function farRumble(t, p) {
+  const s = ctx.createBufferSource(); s.buffer = brownBuf; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(420, t); f.frequency.exponentialRampToValueAtTime(70, t + 3);
+  const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.5, t + 0.08); e.gain.exponentialRampToValueAtTime(0.0001, t + 3.5);
+  s.connect(f).connect(e).connect(at(p, occ || sfxBus, 120, 0.5)); const vs = ctx.createGain(); vs.gain.value = 0.7; e.connect(vs).connect(farVerb); s.start(t, Math.random() * 1.5); s.stop(t + 3.6);
+}
 // ---------------------------------------------------------------- per-map ambience (recordings only; a missing file just stays quiet)
 let ambName = null, ambMapT = 0, stad = null, stadTried = false, stadBed = null, hour = 12, bellDay = -1;
 export function setAmbient(name) { ambName = name || null; }   // main.js may call it after the map builds; otherwise read from the world
@@ -1165,7 +1383,6 @@ function loopBed(cat, pos, ref = 30) {   // a real recording looped (with its ow
 }
 // [fix100] fallbacks for sound sets with no recording yet: a far chapel bell strike, a fluorescent/mains hum
 function chapelBell(t, p, g) { const b = callBus(p, g, 80); for (const [f, a, dd] of [[392, 0.5, 4.5], [784, 0.3, 3.2], [933, 0.22, 2.6], [1175, 0.12, 1.8], [1568, 0.06, 1.1]]) tone(t, f, dd, a, 'sine', b, null, 0.002); const vs = ctx.createGain(); vs.gain.value = 0.6; b.connect(vs).connect(farVerb); }
-function fluoHum(t, dur) { const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012, t + 1); g.gain.setValueAtTime(0.012, t + dur - 1); g.gain.linearRampToValueAtTime(0, t + dur); g.connect(sfxBus); for (const [f, ty] of [[60, 'sine'], [120, 'triangle'], [180, 'sine']]) { const o = ctx.createOscillator(); o.type = ty; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + dur + 0.05); } }
 function mapAmb(set, t) {
   const calm = peace > 0.5, open = 1 - indoor * 0.75;
   if (set === 'desert') {   // dry wind (stronger, higher), a far dog, cicadas by day, a chapel bell at noon
@@ -1186,7 +1403,8 @@ function mapAmb(set, t) {
     if (k < 0.45 && hasReal('door_bang')) rs('door_bang', { pos: p, gain: 0.55, lp: 2400, ref: 12, rate: 0.85, room: 0.6 });
     else if (k < 0.7 && hasReal('metal_hit')) rs('metal_hit', { pos: p, gain: 0.35, lp: 2000, ref: 12, rate: 0.8, room: 0.5 });
     else if (k < 0.85 && hasReal('v_radio')) paClip('v_radio', null, p);
-    if (indoor > 0.5 && Math.random() < 0.5) { if (hasReal('hum')) rs('hum', { gain: 0.15, dur: 8 }); else fluoHum(t, 8); }   // [fix100] synth mains-hum fallback
+    if (indoor > 0.5 && Math.random() < 0.5 && hasReal('hum')) rs('hum', { gain: 0.15, dur: 8 });   // [sound] (the synth hum is a steady bed now: weatherAmb)
+    if (indoor > 0.5 && Math.random() < 0.35) { const dp = { x: L.x + (Math.random() - 0.5) * 16, y: 2.5, z: L.z + (Math.random() - 0.5) * 16 }; for (let i = 0; i < 3; i++) { const tt = t + i * (0.7 + Math.random() * 0.5); tone(tt, 1400 + Math.random() * 900, 0.05, 0.02, 'sine', sfxBus, dp, 0.001); } }   // [sound] water dripping somewhere down the block
   } else if (set === 'city') {   // the stadium: crowd beds while the match is on (see stadiumCrowd), traffic hiss far off otherwise
     if (!calm && k < 0.3 && hasReal('v_crowd')) rs('v_crowd', { pos: outPos(160, 260), gain: 0.35, lp: 1400, ref: 50 });
   }
@@ -1268,8 +1486,9 @@ function music() {
     intensity += (intTarget - intensity) * (intTarget > intensity ? 0.12 : 0.02);
     const on = musicOn && mode !== 'title' ? 1 : mode === 'title' ? 0.8 : 0;
     const now = ctx.currentTime;
-    droneG.gain.setTargetAtTime(paused ? 0.4 : on * (0.9 - intensity * 0.3), now, 0.8);
+    droneG.gain.setTargetAtTime(paused ? 0.4 : on * (0.9 - intensity * 0.3) * (1 - safeK * 0.35), now, 0.8);   // [sound] the cold drone backs off in the safehouse
     const tg = paused ? 0 : on * Math.max(0, Math.min(1, (intensity - 0.2) * 2.2)) * (1 - Math.max(0, intensity - 0.75) * 2), cg = paused ? 0 : on * Math.max(0, (intensity - 0.6) * 2.5);
+    if (cg > 0.05 && !chaseOn && now > riserT) { riserT = now + 12; riser(now + 0.02); }   // [sound] the chase kicks in on a rising swell
     tenseOn = tg > 0.01; chaseOn = cg > 0.01;
     tenseG.gain.setTargetAtTime(tg, now, 0.6);
     chaseG.gain.setTargetAtTime(cg, now, 0.35);
@@ -1277,9 +1496,25 @@ function music() {
   }, 90);
   musicStems();   // [fix100] the recordings may have loaded before the music started
 }
+// [sound] the safehouse: the same piano, but warm: F, Dm7, Bbmaj7, C (a slow broken chord, a soft pad under it)
+const PROG_SAFE = [[41, [53, 57, 60, 64]], [38, [50, 53, 57, 60]], [34, [46, 50, 53, 57]], [36, [48, 52, 55, 59]]];
+let riserT = 0;
+function riser(t) {
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(4200, t + 1.7);
+  const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.08, t + 1.6); e.gain.exponentialRampToValueAtTime(0.0001, t + 1.85);
+  n.connect(f).connect(e).connect(chaseG); n.start(t, Math.random() * 1.5); n.stop(t + 1.9);
+  thump(t + 1.8, 70, 30, 0.6, 0.35, { dest: chaseG });
+}
 function sched(t, s) {
   const bar = Math.floor(s / 16), pos = s % 16, [root, ch] = PROG[Math.floor(bar / 2) % 4];
   if (!musicOn) return;
+  if (safeK > 0.5 && intensity < 0.35 && mode === 'play') {   // [sound] calm theme
+    const [r2, c2] = PROG_SAFE[Math.floor(bar / 2) % 4];
+    if (pos % 4 === 0 && Math.random() < 0.8) piano(t, c2[(pos / 4 + bar) % 4] + 12, 0.045);
+    if (pos === 0 && bar % 2 === 0) { piano(t, r2 + 12, 0.04); swell(t, c2.slice(0, 3), SIX * 30, 0.008, droneG, 'triangle'); }
+    return;
+  }
+  if (WX.blood > 0.4 && pos % 8 === 0) kick(t, 0.18 * WX.blood, droneG, pos === 0 ? 0.8 : 0.7);   // [sound] a heartbeat in the score under a blood moon
   // a lonely piano: a few notes, never quite a melody
   if (pos % 4 === 0 && Math.random() < 0.28 + (mode === 'title' ? 0.2 : 0)) piano(t, ch[Math.floor(Math.random() * 3)] + 12 + (Math.random() < 0.3 ? 12 : 0), 0.05 * (1 - intensity * 0.6));
   if (pos === 0 && bar % 4 === 0) piano(t, root + 12, 0.045);
@@ -1310,9 +1545,19 @@ function bassNote(t, m, d, v, dest) { const o = ctx.createOscillator(); o.type =
 function brassStab(t, notes, d, v, dest) { for (const m of notes) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz(m); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(400, t); f.frequency.linearRampToValueAtTime(1600, t + 0.1); f.frequency.linearRampToValueAtTime(500, t + d); const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(v, t + 0.06); e.gain.linearRampToValueAtTime(0.0001, t + d); o.connect(f).connect(e).connect(dest); o.start(t); o.stop(t + d + 0.05); } }
 function swell(t, notes, d, v, dest, type = 'sawtooth') { for (const m of notes) for (const det of [-7, 7]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(1400, t + d * 0.6); const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(v, t + d * 0.6); e.gain.linearRampToValueAtTime(0.0001, t + d); o.connect(f).connect(e).connect(dest); o.start(t); o.stop(t + d + 0.05); } }
 // stings
+const stingT = {};
 export function sting(kind) {
   if (!ctx) return;
   const t = ctx.currentTime + 0.05, D = musicBus;
+  if (t < (stingT[kind] || 0)) return; stingT[kind] = t + ({ spotted: 5, grab: 1.5, good: 1, found: 1 }[kind] ?? 0.5);   // [sound] never a machine-gun of stingers
+  if (kind === 'spotted') {   // [sound] they've seen you: a string screech that bites and falls away, a low hit, a sucked-in breath of noise before it
+    burst(t - 0.03, { f: 1400, q: 0.6, a: 0.05, d: 0.08, g: 0.06, dest: D, sweep: 3 });
+    brassStab(t, [50, 51, 56], 0.7, 0.07, D); kick(t, 0.6, D, 0.8); thump(t, 55, 28, 1.2, 0.35, { dest: D });
+    for (const m of [86, 87, 92, 93]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz(m) * 1.02, t); o.frequency.exponentialRampToValueAtTime(hz(m) * 0.94, t + 1.4); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = hz(m); f.Q.value = 2; const e = ctx.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.022, t + 0.012); e.gain.exponentialRampToValueAtTime(0.004, t + 0.35); e.gain.exponentialRampToValueAtTime(0.0001, t + 1.4); o.connect(f).connect(e).connect(D); o.start(t); o.stop(t + 1.45); }
+    return;
+  }
+  if (kind === 'bloodmoon') { swell(t, [25, 26, 32], 8, 0.07, D); for (let i = 0; i < 3; i++) { chapelBell(t + i * 2.4, { x: L.x + 300, y: 30, z: L.z + 120 }, 0.55); thump(t + i * 2.4, 48, 30, 1.8, 0.4, { dest: D }); } return; }   // a far bell tolling three times over a sub drone
+  if (kind === 'good') { piano(t, 74, 0.06); piano(t + 0.12, 78, 0.05); piano(t + 0.24, 81, 0.05); return; }
   if (kind === 'found') { for (const [m, at2] of [[74, 0], [81, 0.09]]) { const o = ctx.createOscillator(); o.frequency.value = hz(m); const e = ctx.createGain(); e.gain.setValueAtTime(0, t + at2); e.gain.linearRampToValueAtTime(0.05, t + at2 + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t + at2 + 1.2); o.connect(e).connect(D); o.start(t + at2); o.stop(t + at2 + 1.3); } }
   else if (kind === 'objective') { swell(t, [62, 69, 74], 2.5, 0.03, D, 'triangle'); piano(t, 74, 0.08); piano(t + 0.3, 81, 0.07); }
   else if (kind === 'night') { swell(t, [26, 33, 38], 6, 0.06, D); kick(t, 0.6, D, 0.7); kick(t + 3, 0.5, D, 0.6); }
@@ -1440,8 +1685,8 @@ export function touch(kind, pos = null, how = 'shift') {
   if (how === 'take') burst(t + 0.15, { f: 2600, q: 0.6, d: 0.1, g: 0.06, pos, sweep: 0.8 });
 }
 // ---------------------------------------------------------------- the phone
-export function phoneTap() { if (!ctx) return; const t = ctx.currentTime + 0.005; click(t, 2400, 0.12); }
-export function phoneErr() { if (!ctx) return; const t = ctx.currentTime + 0.01; tone(t, 520, 0.12, 0.08, 'sine'); tone(t + 0.14, 390, 0.2, 0.08, 'sine'); }
+export function phoneTap() { if (!ctx) return; const t = ctx.currentTime + 0.005; lastOwnUi = ctx.currentTime; click(t, 2400, 0.12); }
+export function phoneErr() { if (!ctx) return; const t = ctx.currentTime + 0.01; lastOwnUi = ctx.currentTime; tone(t, 520, 0.12, 0.08, 'sine'); tone(t + 0.14, 390, 0.2, 0.08, 'sine'); }
 // the ringback you hear while it rings at the other end (US: 440 + 480 Hz, 2 s on, 4 s off)
 export function ringback(n = 2) {   // returns stop(): call it when they pick up or you hang up
   if (!ctx) return () => { }; const t0 = ctx.currentTime + 0.3, gs = [];
@@ -1490,7 +1735,12 @@ export function siren(pos, dur = 3.2) {
   o.connect(f).connect(e).connect(out(pos, sfxBus, 0, 12, 0.8)); o.start(t); o.stop(t + dur + 0.02);
 }
 
-export const raw = () => ctx ? { ctx, out: sfxBus } : null;
+// out: the SFX bus. [sound] amb: the ambience input (muffled indoors, ducked by gunfire); music; voiceOut: voice chat into the
+// master after the pause duck; talkDuck(k): voice.js reports how loud friends are talking
+let rawO = null;
+export const raw = () => ctx ? (rawO ||= { ctx, out: sfxBus, amb: occ, music: musicBus, voiceOut, talkDuck }) : null;
+// tests: the live mix (bus gains, the weather it heard, how many clips are loaded)
+export const mixState = () => ctx ? { amb: +ambDuck.gain.value.toFixed(3), mus: +musDuck.gain.value.toFixed(3), talk: talkK, wx: { ...WX }, safe: +safeK.toFixed(2), acous: acousNow, ui: SET.ui ? Object.keys(SET.ui).length : 0, steps: SET.steps ? SET.steps.length : 0, occ: OCC.lisH ? 'in' : 'out', fog: AIR.fog } : null;
 export function zap(pos) { if (!ctx || paused || (pos && dist(pos) > 30)) return; const t = ctx.currentTime + 0.01; burst(t, { f: 4200, type: 'highpass', d: 0.06, g: 0.3, pos }); for (let i = 0; i < 4; i++) click(t + Math.random() * 0.12, 3000 + Math.random() * 3000, 0.2, pos); }
 
 // ---------------------------------------------------------------- things breaking (fences, hedges, bins, pots...)

@@ -1,0 +1,304 @@
+/* =====================================================================================================
+   [design] hud.css — the in-play HUD, one look (loaded LAST, after every other stylesheet)
+   Dark glass panels with a hairline edge, a warm accent, Bebas Neue numbers, Oswald labels.
+   Visual rules only where possible: positions stay with index.html / touch.js (they place things around
+   the thumbs and each other). IDs are doubled (#a#a) so these win over the older !important layers.
+   ===================================================================================================== */
+:root {
+  --hud-glass: linear-gradient(180deg, rgba(24,21,18,.80), rgba(10,9,8,.70));
+  --hud-glass-h: linear-gradient(90deg, rgba(12,11,10,.84), rgba(12,11,10,.62));
+  --hud-edge: rgba(255,255,255,.09);
+  --hud-hi: inset 0 1px 0 rgba(255,255,255,.06);
+  --hud-drop: 0 8px 24px rgba(0,0,0,.32);
+  --hud-gold: #ffd27a;
+  --hud-red: #c62a1e;
+  --hud-bone: #ece6da;
+  --hud-muted: #a39c8e;
+}
+
+/* ---------------------------------------------------------------- panels: vitals, objective, weapon */
+#vitals#vitals, #obj#obj, #weapon#weapon {
+  background: var(--hud-glass) !important; border: 1px solid var(--hud-edge); border-radius: 4px;
+  box-shadow: var(--hud-hi), var(--hud-drop); box-sizing: border-box;
+}
+#vitals#vitals, #obj#obj { border-left: 2px solid var(--hud-red) !important; border-top-left-radius: 1px; border-bottom-left-radius: 1px; }
+#weapon#weapon { border-right: 2px solid var(--hud-red) !important; border-top-right-radius: 1px; border-bottom-right-radius: 1px; }
+
+/* health: a deep blood-red fill with a sheen; the small bars are rounded tracks */
+#vitals .hpRow .bar { height: 9px !important; border-radius: 2px; background: rgba(255,255,255,.08) !important; box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }
+#vitals #hpB div { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 55%), linear-gradient(90deg, #6e120c, #b8261a 55%, #e2503a) !important;
+  box-shadow: 0 0 10px rgba(226,80,58,.35) !important; border-radius: 2px; transition: width .3s cubic-bezier(.2,.8,.2,1) !important; }
+#vitals .hpRow.low #hpB div { background: linear-gradient(90deg, #8a0f08, #ff4a32) !important; }
+#vitals .hpRow .n { color: var(--hud-bone); }
+#vitals .mg .bar { height: 4px !important; border-radius: 2px; background: rgba(255,255,255,.09) !important; overflow: hidden; }
+#vitals .mg .bar div { border-radius: 2px; transition: width .3s ease-out !important; }
+#vitals #stB div { background: linear-gradient(90deg, #a9a393, #e8e2d4) !important; }
+#vitals #fdB div { background: linear-gradient(90deg, #a8722a, #e0a84e) !important; }
+#vitals #wtB div { background: linear-gradient(90deg, #2c6ea8, #5eb0ec) !important; }
+#vitals #inB div { background: linear-gradient(90deg, #4f8a2c, #8ad05a) !important; }
+#vitals#vitals .mg.low .bar div { background: linear-gradient(90deg, #8a1810, #ff5a40) !important; box-shadow: 0 0 6px rgba(255,90,64,.6); animation: vLow 1s ease-in-out infinite alternate; }   /* hungry / thirsty / winded: red, and it pulses */
+@keyframes vLow { to { opacity: .5; } }
+#vitals .mg .ic, #vitals .hpRow .ic { opacity: .9; }
+#vitals .st { border-radius: 2px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+
+/* objective: the chapter line in red caps, steps in bone, a thin rule between */
+#obj#obj .ch { padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,.07); }
+#obj#obj .o:first-child { margin-top: 8px !important; }
+
+/* weapon (desktop) */
+#weapon#weapon .quick { padding-top: 8px; border-top: 1px solid rgba(255,255,255,.07); }
+#weapon#weapon .quick em { border-radius: 2px; }
+
+/* ---------------------------------------------------------------- weapon slots */
+#slots#slots .slot { border-radius: 4px !important; background: linear-gradient(180deg, rgba(26,23,20,.78), rgba(10,9,8,.66)) !important;
+  border: 1px solid rgba(255,255,255,.09) !important; box-shadow: var(--hud-hi); transition: background .15s, border-color .15s, transform .12s; }
+#slots#slots .slot.on { background: linear-gradient(180deg, rgba(198,42,30,.55), rgba(110,20,14,.5)) !important; border-color: rgba(255,120,96,.7) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 0 14px rgba(198,42,30,.35); }
+#slots#slots .slot.on::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: -1px; height: 2px; border-radius: 1px; background: var(--hud-gold); }
+#slots#slots .slot.none { opacity: 1 !important; background: rgba(10,9,8,.34) !important; border-style: dashed !important; border-color: rgba(255,255,255,.08) !important; box-shadow: none; color: rgba(163,156,142,.45) !important; }
+#slots#slots .slot.none .ic { opacity: .28; }
+/* on touch the slots are buttons: only the ones you actually have (indexes stay the same: hidden, not removed) */
+body.touch #slots#slots .slot.none { display: none !important; }
+body.touch #slots#slots .slot:active { transform: scale(.94); }
+
+/* ---------------------------------------------------------------- clock */
+#clock#clock { background: radial-gradient(closest-side, rgba(0,0,0,.42), rgba(0,0,0,0)) !important; }
+#clock#clock .t { text-shadow: 0 2px 10px rgba(0,0,0,.6), 0 1px 2px #000; }
+
+/* ---------------------------------------------------------------- compass: a tick-marked band, a centre notch, marker pills */
+#compass#compass { height: 24px !important; overflow: visible !important; border-bottom: 0 !important;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1px), rgba(255,210,122,.95) calc(50% - 1px), rgba(255,210,122,.95) calc(50% + 1px), transparent calc(50% + 1px)) bottom / 100% 9px no-repeat,
+    repeating-linear-gradient(90deg, rgba(255,255,255,.34) 0 1px, transparent 1px 15px) bottom / 100% 4px no-repeat,
+    linear-gradient(90deg, rgba(255,255,255,.42), rgba(255,255,255,.42)) bottom / 100% 1px no-repeat,
+    linear-gradient(180deg, rgba(0,0,0,.12), rgba(0,0,0,.46)) !important; }   /* (a darker band: it reads over a bright ceiling light too) */
+#compass#compass span { top: 1px !important; font-family: 'Oswald', sans-serif !important; font-weight: 600 !important; font-size: 11px !important; letter-spacing: .14em !important;
+  color: #e6e0d2 !important; text-shadow: 0 0 4px #000, 0 1px 2px #000 !important; line-height: 16px; }
+#compass#compass span.m { top: -1px !important; padding: 0 7px; border-radius: 9px; font-size: 11px !important; letter-spacing: .08em !important;
+  background: rgba(10,9,8,.72); box-shadow: inset 0 0 0 1px rgba(255,210,122,.45); line-height: 17px; color: var(--hud-gold) !important; }
+#compass#compass span.m.evm { box-shadow: inset 0 0 0 1px rgba(255,138,92,.4); }
+#compass#compass span.m.shm { box-shadow: inset 0 0 0 1px rgba(143,224,138,.45); }
+#compass#compass span.m.cdz { padding: 0 6px; }
+#compass#compass span.mhpl { top: -1px !important; padding: 0 7px; border-radius: 9px; font-size: 10.5px !important; letter-spacing: .1em !important; line-height: 17px;
+  color: #a9d0f0 !important; opacity: 1 !important; background: rgba(10,9,8,.62); box-shadow: inset 0 0 0 1px rgba(159,198,232,.38); }   /* SCHOOL / POLICE / HOSPITAL (maple.places.js) */   /* (declutterCompass: squeezed to icon + distance) */
+html body.touch.tablet #compass#compass span { font-size: 12px !important; }
+
+/* ---------------------------------------------------------------- the USE prompt */
+#prompt#prompt:not(:empty) { background: var(--hud-glass-h) !important; border: 1px solid var(--hud-edge); border-left: 2px solid var(--hud-gold) !important;
+  border-radius: 1px 4px 4px 1px; box-shadow: var(--hud-hi), var(--hud-drop); }
+#prompt#prompt kbd { box-shadow: 0 2px 0 #7a7468 !important; }
+body.touch #prompt#prompt.tap { border-color: rgba(255,210,122,.4) !important; border-left-color: var(--hud-gold) !important; border-radius: 1px 6px 6px 1px; }
+
+/* ---------------------------------------------------------------- toasts + captions */
+#toasts .toast { border-radius: 3px 1px 1px 3px; border: 1px solid var(--hud-edge) !important; border-right: 2px solid #bdb6a8 !important;
+  background: var(--hud-glass-h) !important; box-shadow: var(--hud-hi), 0 4px 14px rgba(0,0,0,.3); color: var(--hud-bone); }
+#toasts .toast.good { border-right-color: #7ac85a !important; } #toasts .toast.gold { border-right-color: #e0b040 !important; }
+#toasts .toast.bad { border-right-color: #ff5a4a !important; }
+body.touch #toasts .toast { border-right: 1px solid var(--hud-edge) !important; border-left: 2px solid #bdb6a8 !important; border-radius: 1px 3px 3px 1px; }
+body.touch #toasts .toast.good { border-left-color: #7ac85a !important; } body.touch #toasts .toast.gold { border-left-color: #e0b040 !important; } body.touch #toasts .toast.bad { border-left-color: #ff5a4a !important; }
+#caption#caption.show { border-radius: 3px; }
+body.touch #caption#caption { background: rgba(10,9,8,.72) !important; border: 1px solid rgba(255,255,255,.07); box-shadow: 0 6px 20px rgba(0,0,0,.3); border-radius: 4px; }
+body.touch #caption#caption:empty { border: 0; box-shadow: none; }
+
+/* ---------------------------------------------------------------- zombie counter (access.js) */
+#zCount#zCount { background: var(--hud-glass-h) !important; border: 1px solid var(--hud-edge) !important; border-radius: 12px !important; box-shadow: var(--hud-hi); padding-left: 10px; }
+
+/* ---------------------------------------------------------------- touch controls */
+#tc .tb { background: radial-gradient(circle at 50% 35%, rgba(44,40,36,.62), rgba(10,9,8,.5) 70%) !important; border: 1.5px solid rgba(236,230,218,.30) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), inset 0 -6px 12px rgba(0,0,0,.25), 0 3px 10px rgba(0,0,0,.25); color: #f1ebdf;
+  transition: transform .08s, background .12s, border-color .15s, box-shadow .15s, opacity .2s !important; }
+#tc .tb .ic { filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+#tc .tb em { font: 500 9.5px Oswald, sans-serif !important; letter-spacing: .12em !important; color: rgba(236,230,218,.82) !important; bottom: 6px !important; }
+#tc .tb.dn { transform: scale(.9); background: radial-gradient(circle at 50% 40%, rgba(236,230,218,.42), rgba(236,230,218,.18)) !important; border-color: rgba(255,255,255,.65) !important; }
+#tc .tb.on { background: radial-gradient(circle at 50% 35%, rgba(220,60,44,.7), rgba(140,24,16,.6) 75%) !important; border-color: rgba(255,150,128,.8) !important; }
+#tc .tb.hot { border-color: var(--hud-gold) !important; color: #ffe8b8; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 3px rgba(255,210,122,.22), 0 0 18px rgba(255,210,122,.32) !important; }
+#tc .tb.hot::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid rgba(255,210,122,.5); pointer-events: none; animation: tbHot 1.6s ease-in-out infinite; }   /* (opacity + scale only: no repaint) */
+@keyframes tbHot { 0%, 100% { opacity: 0; transform: scale(.96); } 50% { opacity: 1; transform: scale(1.04); } }
+#tc .tb.big { background: radial-gradient(circle at 50% 32%, rgba(214,58,42,.62), rgba(120,20,14,.55) 72%) !important; border: 2px solid rgba(255,160,140,.55) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 5px rgba(0,0,0,.14), 0 4px 16px rgba(0,0,0,.35) !important; }
+#tc .tb.big.dn { background: radial-gradient(circle at 50% 40%, rgba(255,110,90,.8), rgba(170,34,22,.7)) !important; }
+#tc .tb.big em { font-size: 11px !important; font-weight: 600 !important; color: #ffe9e2 !important; letter-spacing: .08em !important; }
+#tc .tb i { box-shadow: 0 0 0 2px rgba(10,9,8,.85); }
+#tcT .tb { background: rgba(10,9,8,.46) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.08) !important; }
+/* the stick: a ring with four tick marks and a domed knob */
+#tcStick { border: 1.5px solid rgba(236,230,218,.26) !important;
+  background:
+    linear-gradient(rgba(236,230,218,.5), rgba(236,230,218,.5)) 50% 6px / 2px 8px no-repeat,
+    linear-gradient(rgba(236,230,218,.3), rgba(236,230,218,.3)) 50% calc(100% - 6px) / 2px 8px no-repeat,
+    linear-gradient(rgba(236,230,218,.3), rgba(236,230,218,.3)) 6px 50% / 8px 2px no-repeat,
+    linear-gradient(rgba(236,230,218,.3), rgba(236,230,218,.3)) calc(100% - 6px) 50% / 8px 2px no-repeat,
+    radial-gradient(circle, rgba(10,9,8,0) 40%, rgba(10,9,8,.32)) !important;
+  transition: opacity .25s, border-color .2s; }
+#tcStick .k { background: radial-gradient(circle at 50% 35%, rgba(255,250,240,.62), rgba(200,192,178,.38) 70%) !important; border: 1.5px solid rgba(255,255,255,.6) !important;
+  box-shadow: 0 3px 10px rgba(0,0,0,.35), inset 0 -3px 6px rgba(0,0,0,.18); }
+#tcStick.run { border-color: rgba(255,170,120,.8) !important; box-shadow: 0 0 18px rgba(255,140,90,.25); }
+#tcMash { box-shadow: 0 0 0 6px rgba(198,42,30,.25), 0 0 30px rgba(198,42,30,.45); }
+
+/* ---------------------------------------------------------------- the "which one?" chooser (act/core.js) */
+#actPick { background: linear-gradient(180deg, rgba(24,21,18,.97), rgba(10,9,8,.96)) !important; border: 1px solid rgba(255,255,255,.1) !important; border-top: 2px solid var(--hud-gold) !important;
+  border-radius: 6px !important; box-shadow: 0 14px 40px rgba(0,0,0,.5) !important; font-family: 'Oswald', sans-serif; }
+#actPick .hd { font-family: 'Oswald', sans-serif; font-weight: 600; letter-spacing: .22em !important; font-size: 12px !important; }
+#actPick button { background: rgba(255,255,255,.045) !important; border-color: rgba(255,255,255,.1) !important; border-radius: 4px !important; transition: background .12s, border-color .12s; }
+#actPick button:hover, #actPick button:active { background: rgba(255,210,122,.14) !important; border-color: rgba(255,210,122,.45) !important; }
+#actPick button b { border-radius: 3px !important; box-shadow: 0 2px 0 #9a7a3a; }
+
+/* ---------------------------------------------------------------- the backpack on a phone: a slimmer header, more room for the pockets */
+@media (max-height: 540px) {
+  html.touch #bag .baghead { padding-top: 6px !important; padding-bottom: 0 !important; }
+  html.touch #bag .baghead h2 { font-size: 22px !important; }
+  html.touch #bag .baghead button.m { min-height: 36px !important; padding: 4px 12px !important; }
+  html.touch #bag .bagsub { flex-wrap: nowrap !important; overflow: hidden; padding-top: 0 !important; padding-bottom: 4px !important; gap: 4px 10px !important; white-space: nowrap; }
+  html.touch #bag .bagsub .cap { flex: none; }
+  html.touch #bag .craftTabs button { min-height: 34px !important; border-radius: 8px !important; font-size: 13px !important; }
+  html.touch #bag .craftTabs { padding-bottom: 4px !important; }
+}
+
+@media (max-height: 400px) {
+  html.touch #bag .bagsub .cap small { display: none; }
+  html.touch #bag .capbar { width: 56px !important; }
+}
+
+/* ---------------------------------------------------------------- the zombie counter steps back under a chapter card */
+body.tcBig #zCount#zCount, body.bigOn #zCount#zCount { opacity: 0 !important; transition: opacity .3s; }
+
+/* ---------------------------------------------------------------- the helicopter countdown (heli.js): the game's fonts, not Helvetica */
+#heliUI#heliUI { font-family: 'Oswald', sans-serif !important; text-shadow: 0 2px 14px rgba(0,0,0,.7), 0 1px 2px #000; }
+#heliUI#heliUI .hT { font-family: 'Bebas Neue', 'Oswald', sans-serif !important; font-weight: 400 !important; letter-spacing: .06em !important; }
+#heliUI#heliUI .hL { font-family: 'Bebas Neue', 'Oswald', sans-serif !important; font-weight: 400 !important; letter-spacing: .2em !important; }
+#heliUI#heliUI .hTop { font-family: 'Oswald', sans-serif !important; font-weight: 600 !important; }
+
+/* ---------------------------------------------------------------- squad bar (squad.js): the same glass */
+#sqBar .hd, #sqBar .ch, #sqBar .od { background: var(--hud-glass) !important; box-shadow: var(--hud-hi), 0 4px 12px rgba(0,0,0,.25); }
+#sqBar .ch { border-color: var(--hud-edge) !important; border-radius: 4px !important; overflow: hidden; }
+#sqBar .ch.sel { border-color: rgba(255,210,122,.75) !important; background: linear-gradient(180deg, rgba(70,52,18,.85), rgba(40,30,10,.78)) !important; }
+#sqBar .od { border-radius: 6px !important; }
+#sqBar .od.on { background: linear-gradient(180deg, rgba(255,210,122,.38), rgba(200,150,60,.28)) !important; }
+
+
+/* ================================================================ round 2 */
+/* ---- lights: the flashlight / lantern read as LIGHT (warm, glowing), not as the red "active" state */
+#tc .tb[data-b="light"].on, #tc .tb[data-b="lantern"].on { background: radial-gradient(circle at 50% 38%, rgba(255,226,150,.62), rgba(160,110,30,.5) 75%) !important; border-color: rgba(255,226,160,.9) !important; color: #fff6dc;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 0 18px rgba(255,210,122,.45) !important; }
+#weapon#weapon .quick .on { color: #ffe9b0; } #weapon#weapon .quick .on .ic { color: #ffd27a !important; filter: drop-shadow(0 0 5px rgba(255,210,122,.75)); }
+
+/* ---- the dog: the paw button's health ring (touch) and its bar under the vitals (desktop) */
+#tcT #dogCall { color: #f0bf5e !important; }
+#dogCall .dogRing { inset: -4px !important; filter: drop-shadow(0 0 3px var(--dogc, #8fe08a));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)) !important; mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)) !important; }
+#vitals #vDog .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.09) !important; overflow: hidden; }
+#vitals #vDog .bar div { border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--dogc, #8fe08a) 60%, #000), var(--dogc, #8fe08a)) !important; }
+
+/* ---- vehicles: speed, fuel, altitude / START %, radio (drive.js) */
+#zaVeh#zaVeh { background: var(--hud-glass) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border: 1px solid var(--hud-edge); border-top: 2px solid var(--hud-red);
+  border-radius: 4px !important; box-shadow: var(--hud-hi), var(--hud-drop); padding: 6px 14px !important; gap: 14px !important; }
+#zaVeh .zvSpd { display: inline-flex; align-items: baseline; }
+#zaVeh .zvSpd b { font: 400 30px/1 'Bebas Neue', Oswald, sans-serif !important; letter-spacing: .04em; font-variant-numeric: tabular-nums; min-width: 2.1ch; text-align: right; }
+#zaVeh .zvSpd small { font: 500 10px Oswald, sans-serif !important; letter-spacing: .22em; color: var(--hud-muted); opacity: 1 !important; margin-left: 5px !important; }
+#zaVeh .zvFuel svg { color: #e0b23a; }
+#zaVeh .zvBar, #zaVeh .zvProg { height: 6px !important; border-radius: 3px !important; background: rgba(255,255,255,.1) !important; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+#zaVeh .zvBar i { background: linear-gradient(90deg, #a8722a, #f0c050) !important; }
+#zaVeh .zvBar.low i { background: linear-gradient(90deg, #8a1810, #ff5a40) !important; animation: zvLow 1s ease-in-out infinite alternate; }
+@keyframes zvLow { to { opacity: .45; } }
+#zaVeh .zvProg i { background: linear-gradient(90deg, #4f8a2c, #9ad87a) !important; }
+#zaVeh .zvAlt { font: 400 19px/1 'Bebas Neue', Oswald, sans-serif !important; letter-spacing: .12em !important; color: #cfe6ff; padding-left: 12px; border-left: 1px solid rgba(255,255,255,.12); }
+#zaVeh#zaVeh .zvAlt.st { color: var(--hud-gold) !important; background: none !important; border-radius: 0 !important; padding: 0 0 0 12px !important; display: inline !important;
+  font: 400 19px/1 'Bebas Neue', Oswald, sans-serif !important; letter-spacing: .12em !important; animation: zvLow .8s ease-in-out infinite alternate; }   /* (.st is also the red status-chip class in index.html) */
+/* the boss bar (bosses.js): a rounded track with a sheen */
+#bossBar .tr { border-radius: 3px; border-color: rgba(255,220,200,.22) !important; }
+#bossBar .hp { background: linear-gradient(180deg, rgba(255,255,255,.25), rgba(255,255,255,0) 50%), linear-gradient(90deg, #7c0e08, #d42e1a 70%, #f0502e) !important; }
+#bossBar.mini .hp { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 50%), linear-gradient(90deg, #6c2208, #d0601c) !important; }
+@media (max-height: 540px) { html.touch #bossBar:not(.giant) { width: min(300px, 42vw) !important; } html.touch #bossBar b { font-size: 14px !important; margin-bottom: 2px !important; } html.touch #bossBar .tr { height: 6px !important; } }
+#zaVeh button { border-radius: 4px !important; border-color: rgba(255,255,255,.18) !important; background: rgba(255,255,255,.05) !important; font-weight: 500 !important; }
+#zaVeh button.on { border-color: rgba(224,178,58,.8) !important; background: rgba(224,178,58,.14) !important; }
+body.tcDrive #zaVeh#zaVeh { padding: 4px 10px !important; gap: 10px !important; } body.tcDrive #zaVeh .zvSpd b { font-size: 24px !important; }
+/* the helicopter's CLIMB / DOWN (aircraft.js): the same round glass buttons as the rest */
+#zaFly button { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: radial-gradient(circle at 50% 35%, rgba(44,40,36,.66), rgba(10,9,8,.52) 70%) !important;
+  border: 1.5px solid rgba(236,230,218,.32) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 3px 10px rgba(0,0,0,.28); font: 500 10.5px Oswald, sans-serif !important; letter-spacing: .14em !important; }
+#zaFly button.dn { background: radial-gradient(circle at 50% 40%, rgba(255,214,130,.6), rgba(170,120,40,.5)) !important; border-color: #ffd27a !important; transform: scale(.94); }
+
+/* ---- the "do it" overlays: minigames + the safehouse build menu (act/core.js #actGame, safehouse.js) */
+#actGame .box { background: linear-gradient(180deg, rgba(26,23,19,.97), rgba(12,11,9,.97)) !important; border: 1px solid rgba(255,255,255,.1) !important; border-top: 2px solid var(--hud-gold) !important; border-radius: 6px !important; box-shadow: 0 18px 50px rgba(0,0,0,.6) !important; }
+#actGame .hd .tt { letter-spacing: .1em !important; }
+#actGame .cx { border-radius: 4px !important; }
+#actGame .mgb { border-radius: 4px !important; background: linear-gradient(180deg, rgba(255,210,122,.22), rgba(255,210,122,.1)) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+#actGame .shr { border-radius: 4px !important; background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02)) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+#actGame .shr .em { width: 40px !important; height: 40px; display: grid; place-items: center; border-radius: 4px; background: radial-gradient(circle at 50% 35%, rgba(224,162,58,.22), rgba(0,0,0,.35)); box-shadow: inset 0 0 0 1px rgba(255,210,122,.28); color: #ffd27a; font-size: 22px !important; }
+#actGame .shr .em .ic { width: 22px; height: 22px; }
+#actGame .shr .tx b { font-weight: 500; letter-spacing: .03em; }
+#actGame .shb { border-radius: 4px !important; letter-spacing: .04em; }
+#actGame .shb.go { background: linear-gradient(180deg, rgba(120,220,120,.28), rgba(80,160,80,.16)) !important; }
+#actGame .shi { border-radius: 4px !important; }
+#actGame .sh2 .hd { border-bottom: 1px solid rgba(255,210,122,.18); padding-bottom: 4px; }
+@media (min-height: 501px) { #shCancel { top: 58% !important; } }   /* (iPad / desktop: below the caption band it used to sit on) */
+#shCancel { border-radius: 4px !important; background: var(--hud-glass) !important; box-shadow: var(--hud-hi), var(--hud-drop); letter-spacing: .06em; }
+/* timed boosts (act/core.js) */
+#actBuffs .bf { border-radius: 3px !important; background: var(--hud-glass-h) !important; border-color: rgba(140,220,140,.35) !important; box-shadow: var(--hud-hi); }
+
+/* ---- tutorial + tip cards */
+#tut#tut { background: linear-gradient(180deg, rgba(26,23,19,.97), rgba(12,11,9,.96)) !important; border-top: 1px solid rgba(255,255,255,.08); border-right: 1px solid rgba(255,255,255,.08); border-bottom: 1px solid rgba(255,255,255,.08); border-radius: 2px 6px 6px 2px; box-shadow: var(--hud-hi), 0 12px 32px rgba(0,0,0,.45); overflow: hidden; }
+#tut#tut .th { font-weight: 600; }
+#tut#tut .tx b#tutTitle { text-shadow: 0 2px 8px rgba(0,0,0,.5); }
+#tut#tut .dots i { border-radius: 2px; }
+#tut#tut .dots i.c { box-shadow: 0 0 6px rgba(224,162,58,.6); }
+#tut#tut .tick { box-shadow: 0 0 0 3px rgba(90,160,64,.25), 0 0 14px rgba(90,160,64,.5); }
+#tut#tut #tutNext, #tut#tut #tutSkip { border-radius: 3px; }
+#tut#tut #tutNext:hover, #tut#tut #tutSkip:hover { background: rgba(255,255,255,.06); }
+
+
+/* ================================================================ round 3 (art-director review) */
+/* ---- the key list (desktop): a tidy glass card, only on your first runs or while you hold ? / F1 (access.js) */
+#help#help { padding: 10px 14px 8px !important; background: var(--hud-glass) !important; border: 1px solid var(--hud-edge); border-top: 2px solid var(--hud-gold); border-radius: 2px 2px 4px 4px; box-shadow: var(--hud-hi), var(--hud-drop); line-height: 2.05 !important; }
+#help#help::before { content: 'CONTROLS · HOLD ? TO SEE AGAIN'; display: block; margin-bottom: 4px; font: 600 9.5px Oswald, sans-serif; letter-spacing: .26em; color: var(--hud-gold); }
+body.helpOn #help#help { opacity: 1 !important; transition: opacity .12s !important; }
+body.helpOn.playing #help#help { display: block !important; }
+
+/* ---- weapon slots (desktop): a dark plate behind the row, locked slots readable at 45 % with a little lock, the active one solid */
+html:not(.touch) #slots#slots { padding: 4px; background: linear-gradient(180deg, rgba(16,14,12,.7), rgba(8,7,6,.6)); border: 1px solid var(--hud-edge); border-radius: 5px; box-shadow: var(--hud-hi), var(--hud-drop); }
+html:not(.touch) #slots#slots .slot.none { opacity: .45 !important; background: rgba(255,255,255,.03) !important; border-style: solid !important; border-color: rgba(255,255,255,.1) !important; color: #b8b1a3 !important; }
+html:not(.touch) #slots#slots .slot.none .ic { opacity: .7; }
+html:not(.touch) #slots#slots .slot.none::after { content: ''; position: absolute; right: 4px; top: 4px; width: 9px; height: 9px; background: #d8d0c0;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 10V7a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1zm2.2 0h5.6V7a2.8 2.8 0 0 0-5.6 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 10V7a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1zm2.2 0h5.6V7a2.8 2.8 0 0 0-5.6 0z'/%3E%3C/svg%3E") center / contain no-repeat; }
+#slots#slots .slot.on { background: linear-gradient(180deg, #c62a1e, #8c1a12) !important; border-color: #ff8a70 !important; }
+
+/* ---- tip cards wait while you're in a fight (access.js sets accCombat) */
+body.accCombat #tut#tut.tip:not(.ok) { opacity: 0 !important; pointer-events: none !important; transition: opacity .25s; }
+
+/* ---- subtitles: a clean condensed sans on a soft dark band (no typewriter mono over the game) */
+#caption#caption { font-family: 'Oswald', -apple-system, 'Helvetica Neue', sans-serif !important; font-weight: 400 !important; letter-spacing: .02em !important; line-height: 1.38 !important; color: #f2ede3 !important; text-shadow: 0 1px 3px rgba(0,0,0,.9) !important; }
+html:not(.touch) #caption#caption { font-size: 19px !important; background: linear-gradient(90deg, rgba(0,0,0,0), rgba(0,0,0,.5) 15%, rgba(0,0,0,.5) 85%, rgba(0,0,0,0)) !important; padding: 6px 48px !important; }
+#prompt#prompt .sm { font-family: 'Oswald', sans-serif !important; font-weight: 300 !important; letter-spacing: .08em !important; }
+
+/* ---- money: the same condensed type as the rest of the HUD (it was an italic serif) */
+#zlxHud .zl, #zlxHud .zl b { font-family: 'Oswald', sans-serif !important; font-style: normal !important; }
+#zlxHud .zl { font-weight: 500 !important; letter-spacing: .04em; }
+#zlxHud .zl b:last-child { font-size: .72em !important; letter-spacing: .14em !important; text-transform: uppercase; color: #d8bd72 !important; margin-left: 2px; }
+/* the small vitals numbers: a little bigger, clearer */
+#vitals .mg .n { font-size: 11.5px !important; color: #b9b2a4 !important; }
+
+/* ---- backpack: descriptions readable (were ~8-10 px dim grey on maroon) */
+#bag .it .d { font-size: 12px !important; color: #cfc6b8 !important; line-height: 1.3; }
+
+
+/* ---- the emote button (act/more.js): a line icon like its neighbours, not a yellow colour emoji */
+#tcT .tb.moEm > span { font-size: 0 !important; line-height: 0; }
+#tcT .tb.moEm::before { content: ''; width: 46%; height: 46%; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 14.2c1 1.5 2.4 2.3 4 2.3s3-.8 4-2.3'/%3E%3Ccircle cx='9' cy='9.8' r='.6' fill='%23000'/%3E%3Ccircle cx='15' cy='9.8' r='.6' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 14.2c1 1.5 2.4 2.3 4 2.3s3-.8 4-2.3'/%3E%3Ccircle cx='9' cy='9.8' r='.6' fill='%23000'/%3E%3Ccircle cx='15' cy='9.8' r='.6' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* phones: the right-hand ring a touch smaller (the art director: "about 15 % smaller"); the hit areas stay over 44 pt */
+@media (max-height: 430px) { html.touch #tcR .tb:not(.big) { transform: scale(.9); } html.touch #tcR .tb:not(.big).dn { transform: scale(.82); } }
+
+
+/* ---- squad bar (desktop): it sat on the objective card; now on the left rail just above the vitals */
+html:not(.touch) #sqBar { top: auto !important; bottom: calc(var(--ui, 1) * 176px + 6px) !important; left: 22px !important; }
+html:not(.touch) body.vStat #sqBar { bottom: calc(var(--ui, 1) * 204px + 6px) !important; }
+
+
+/* ---- phones: the place / time stamp (storycine.js) gets its own lane on the left rail under the objective, not on the thumb buttons */
+html.touch body.phone #zcStamp, html.touch body.phone #zcStamp.name { left: calc(env(safe-area-inset-left, 0px) + 12px) !important; top: calc(var(--objB, 50vh) + 8px) !important; bottom: auto !important;
+  transform: none !important; text-align: left !important; max-width: 40vw !important; padding: 6px 10px 7px; background: linear-gradient(90deg, rgba(10,9,8,.7), rgba(10,9,8,0)); border-left: 2px solid var(--hud-red); }
+html.touch body.phone #zcStamp .a { font-size: 13px !important; } html.touch body.phone #zcStamp.name .a { font-size: 20px !important; }
+
+/* ---------------------------------------------------------------- reduced motion */
+@media (prefers-reduced-motion: reduce) { #tc .tb.hot::before, #zaVeh .zvBar.low i, #vitals .mg.low .bar div { animation: none !important; } }
+#zCount#zCount .ic { width: 15px; height: 15px; color: #9ad06a; flex: none; }

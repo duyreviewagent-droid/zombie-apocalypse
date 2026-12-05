@@ -600,7 +600,8 @@ function updateFlares(dt) {
       if (F.p.y <= gy + 0.04) { F.p.y = gy + 0.04; if (Math.abs(F.v.y) > 2) { F.v.y *= -0.25; F.v.x *= 0.5; F.v.z *= 0.5; } else { F.st = 'burn'; F.m.userData.cs.visible = true; F.m.userData.cs.rotation.y = Math.random() * 6; F.loop = clip('act/j_sizzle.mp3', F.p.clone(), { loop: true, gain: 0.55, ref: 3 }); } }
       if (Math.random() < (DEV.mobile ? 0.5 : 0.9)) C.fx.sparks(F.p, 2);
     } else {
-      F.smokeT -= dt; if (F.smokeT <= 0) { F.smokeT = DEV.mobile ? 0.3 : 0.14; C.fx.smokePuff(V(F.p.x, F.p.y + 0.15, F.p.z), 1, 0.55, 0.62); if (Math.random() < 0.6) C.fx.sparks(F.p, 3); }
+      F.smokeT -= dt; if (C.fx.flare && Math.random() < (DEV.mobile ? 0.5 : 1)) C.fx.flare(F.p, 1);   /* [design] the red jet and its pink-lit plume */
+      if (F.smokeT <= 0) { F.smokeT = DEV.mobile ? 0.45 : 0.22; C.fx.smokePuff(V(F.p.x, F.p.y + 0.15, F.p.z), 1, 0.5, 0.55); if (Math.random() < 0.6) C.fx.sparks(F.p, 3); }
       F.sndT -= dt; if (F.sndT <= 0) { F.sndT = 0.5; if (!F.loop) C.SND.fireLoop(F.p, 0.4 * fade); }
     }
     F.m.position.copy(F.p);

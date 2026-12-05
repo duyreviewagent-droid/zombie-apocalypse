@@ -207,10 +207,11 @@ export function cameraTarget() {
     return { pos, look: V(p.x, p.y + 1.1, p.z), fov: clamp(900 / Math.max(15, d), 22, 60), t };
   }
   // it climbs straight up first (the camera starts above the crowd, roofs and poles), then orbits out over the town
-  const a = S.camA + t * 0.32, r = 11 + t * 2.4;
-  const pos = V(p.x + Math.sin(a) * r, Math.max(S.gy + 7 + t * 0.6, p.y - 2 + t * 0.9), p.z + Math.cos(a) * r);
-  const look = V(p.x, p.y + 1.6 - Math.min(6, t * 0.4), p.z);
-  return { pos, look, fov: 55 - Math.min(12, t * 0.8), t };
+  // [design] a slow camera-operator sway, the lens leads where it's flying, a longer lens at the end
+  const a = S.camA + t * 0.32, r = 11 + t * 2.4, sw = Math.min(1, t / 2);
+  const pos = V(p.x + Math.sin(a) * r + Math.sin(t * 0.9) * 0.35 * sw, Math.max(S.gy + 7 + t * 0.6, p.y - 2 + t * 0.9) + Math.sin(t * 1.3 + 1) * 0.2 * sw, p.z + Math.cos(a) * r + Math.cos(t * 0.7) * 0.35 * sw);
+  const look = V(p.x + S.vel.x * 0.4, p.y + 1.6 - Math.min(6, t * 0.4), p.z + S.vel.z * 0.4);
+  return { pos, look, fov: 55 - Math.min(14, t * 0.85), t };
 }
 export const cinematicDone = () => !S || S.camT > 16 || S.st === 'over' || S.st === 'waiting';
 // debug / story: bring it now. { land: true } puts it straight on the ground with the minute running.

@@ -103,12 +103,17 @@ function ui(on) {
   if (!on) { if (R.el) R.el.style.display = 'none'; return; }
   if (!R.el) {
     const st = document.createElement('style'); st.textContent = `
-    #rvDown { position: fixed; left: 50%; top: max(70px, calc(env(safe-area-inset-top) + 60px)); transform: translateX(-50%); z-index: 40; min-width: 240px; max-width: min(440px, 92vw); background: rgba(14,13,12,.82); border: 1px solid rgba(198,42,30,.6); border-left: 3px solid #c62a1e; padding: 8px 14px 9px; font-family: 'Oswald', sans-serif; color: #ece6d8; text-align: center; pointer-events: auto; }
-    #rvDown b { display: block; font: 400 24px/1.05 'Bebas Neue', sans-serif; letter-spacing: .14em; color: #ff8a6a; }
-    #rvDown span { display: block; font: 13px/1.35 'Oswald', sans-serif; letter-spacing: .04em; color: #d9d2c2; }
-    #rvDown small { display: block; font: 11px 'Oswald', sans-serif; letter-spacing: .2em; color: #9b9486; margin-top: 2px; }
-    #rvDown button { margin-top: 6px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.25); color: #ece6d8; font: 12px 'Oswald', sans-serif; letter-spacing: .18em; padding: 6px 14px; cursor: pointer; border-radius: 2px; touch-action: manipulation; }
-    #rvDown.good { border-color: rgba(111,154,92,.7); border-left-color: #6f9a5c; } #rvDown.good b { color: #bfe8b0; }`;
+    #rvDown { position: fixed; left: 50%; top: max(70px, calc(env(safe-area-inset-top) + 60px)); transform: translateX(-50%); z-index: 40; min-width: 260px; max-width: min(460px, 92vw); box-sizing: border-box; background: var(--grain, none), linear-gradient(180deg, rgba(40,12,9,.92), rgba(14,8,7,.9)); border: 1px solid rgba(198,42,30,.5); border-top: 3px solid #c62a1e; border-radius: 3px; padding: 9px 16px 10px; font-family: 'Oswald', sans-serif; color: #ece6d8; text-align: center; pointer-events: auto; box-shadow: 0 10px 34px rgba(0,0,0,.55), 0 0 30px rgba(198,42,30,.18); animation: rvIn .35s cubic-bezier(.2,.8,.2,1); }
+    @keyframes rvIn { from { opacity: 0; transform: translate(-50%, -8px); } }
+    #rvDown b { display: flex; align-items: center; justify-content: center; gap: 9px; font: 400 26px/1.05 'Bebas Neue', sans-serif; letter-spacing: .14em; color: #ff8a6a; text-shadow: 0 0 14px rgba(255,90,60,.35); }
+    #rvDown b::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #ff5a40; box-shadow: 0 0 0 4px rgba(255,90,64,.22); animation: rvBeat 1s ease-in-out infinite; flex: none; }
+    @keyframes rvBeat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.35); } 30% { transform: scale(1); } 45% { transform: scale(1.2); } }
+    #rvDown span { display: block; font: 13px/1.4 'Oswald', sans-serif; letter-spacing: .03em; color: #e0d8c8; margin-top: 3px; }
+    #rvDown small { display: inline-block; font: 500 11px 'Oswald', sans-serif; letter-spacing: .2em; color: #d8b0a6; margin-top: 6px; padding: 2px 8px 1px; background: rgba(0,0,0,.35); border-radius: 2px; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+    #rvDown button { display: block; margin: 8px auto 0; min-height: 36px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.22); color: #ece6d8; font: 500 12px 'Oswald', sans-serif; letter-spacing: .2em; padding: 6px 18px; cursor: pointer; border-radius: 2px; touch-action: manipulation; transition: border-color .15s, background .15s; }
+    #rvDown button:hover { border-color: #ff8a6a; background: rgba(198,42,30,.25); }
+    #rvDown.good { border-color: rgba(111,154,92,.6); border-top-color: #6f9a5c; background: var(--grain, none), linear-gradient(180deg, rgba(18,34,14,.92), rgba(8,14,7,.9)); box-shadow: 0 10px 34px rgba(0,0,0,.55), 0 0 30px rgba(111,154,92,.18); } #rvDown.good b { color: #bfe8b0; text-shadow: 0 0 14px rgba(150,230,120,.3); } #rvDown.good b::before { background: #8fd66e; box-shadow: 0 0 0 4px rgba(143,214,110,.22); }
+    @media (max-height: 520px) { #rvDown { top: max(56px, calc(env(safe-area-inset-top) + 48px)); padding: 6px 12px 7px; } #rvDown b { font-size: 21px; } #rvDown span { font-size: 12px; } #rvDown button { min-height: 32px; margin-top: 5px; } }`;
     document.head.appendChild(st);
     R.el = document.createElement('div'); R.el.id = 'rvDown'; R.el.innerHTML = '<b></b><span></span><small></small><button type="button">GIVE UP</button>';
     R.el.querySelector('button').onclick = e => { e.stopPropagation(); giveUp(); };

@@ -1,0 +1,7 @@
+Menu / interface sounds (sounds/ui/*.mp3) — CC0 (public domain).
+"Interface Sounds" (1.0) by Kenney (www.kenney.nl) — https://opengameart.org/content/interface-sounds — CC0 1.0
+  hover = tick_002, hover2 = tick_004, click = click_002, click2 = click_003, click3 = select_002,
+  open = maximize_006, open2 = open_002, close = minimize_006, close2 = close_002, buy = confirmation_002,
+  level = confirmation_004, ping = glass_002, no = error_006, toggle = toggle_002, back = back_002,
+  scroll = scroll_002, drop = drop_002
+  Converted to mono MP3 and peak-normalised to -3 dBFS.

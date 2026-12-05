@@ -203,12 +203,20 @@ export function itemModel(id) {
   else if (id === 'bandage') { add(new THREE.CylinderGeometry(0.03, 0.03, 0.065, 16), m.gauze); add(new THREE.CylinderGeometry(0.011, 0.011, 0.066, 8), m.white).material = new THREE.MeshStandardMaterial({ color: 0x8a8070 }); r = 0.03; }
   else if (id === 'medkit') { add(new RoundedBoxGeometry(0.2, 0.14, 0.07, 3, 0.012), m.red); const cr = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }); add(new THREE.BoxGeometry(0.06, 0.016, 0.072), cr); add(new THREE.BoxGeometry(0.016, 0.06, 0.072), cr); r = 0.035; }
   else if (id === 'pills' || id === 'antibiotics') { add(new THREE.CylinderGeometry(0.022, 0.022, 0.07, 12), id === 'pills' ? m.orange : m.white); add(new THREE.CylinderGeometry(0.024, 0.024, 0.016, 12), id === 'pills' ? m.white : m.red, 0, 0.042); r = 0.022; }
-  else if (id === 'ammo9' || id === 'shells' || id === 'rifleAmmo') { add(new THREE.BoxGeometry(0.07, 0.045, 0.035), id === 'shells' ? m.shells : m.ammo); r = 0.018; }
+  else if (id === 'ammo9' || id === 'shells' || id === 'rifleAmmo') { add(new RoundedBoxGeometry(0.07, 0.045, 0.035, 2, 0.003), id === 'shells' ? m.shells : m.ammo); add(new THREE.BoxGeometry(0.072, 0.003, 0.037), m.white, 0, 0.012).material = new THREE.MeshStandardMaterial({ color: 0x1a1a18, roughness: 0.8 }); for (let i = 0; i < 3; i++) add(new THREE.CylinderGeometry(0.004, 0.004, 0.012, 8), m.brass, -0.02 + i * 0.012, 0.027, 0.006); r = 0.018; }   // [design] a printed carton, its lid seam, a few rounds showing
   else if (id === 'battery') { for (const x of [-0.008, 0.008]) { add(new THREE.CylinderGeometry(0.007, 0.007, 0.05, 8), m.batt, x, 0); add(new THREE.CylinderGeometry(0.003, 0.003, 0.004, 6), m.tin, x, 0.027); } r = 0.008; }
   else if (id === 'bottle') { const pts = [[0, 0], [0.034, 0], [0.034, 0.17], [0.014, 0.22], [0.013, 0.27], [0, 0.27]].map(([a, b]) => new THREE.Vector2(a, b)); add(new THREE.LatheGeometry(pts, 12), m.green, 0, -0.13); r = 0.034; }
   else if (id === 'molotov') { const w = makeWeaponMesh('molotov'); g.add(w); r = 0.034; }
   else if (id === 'keys') { add(new THREE.TorusGeometry(0.015, 0.0025, 5, 14), m.tin); add(new THREE.BoxGeometry(0.012, 0.05, 0.003), m.brass, 0.005, -0.035); add(new THREE.BoxGeometry(0.014, 0.045, 0.003), m.tin, -0.01, -0.032).rotation.z = 0.3; r = 0.008; }
-  else if (id === 'gascan') { add(new RoundedBoxGeometry(0.24, 0.28, 0.12, 3, 0.02), m.gas); add(new THREE.CylinderGeometry(0.014, 0.018, 0.06, 8), m.gas, 0.08, 0.16).rotation.z = -0.5; r = 0.06; }
+  else if (id === 'gascan') {   // [design] a jerrycan: pressed X ribs on the sides, a three-bar handle, a capped spout and the warning label
+    add(new RoundedBoxGeometry(0.24, 0.28, 0.12, 3, 0.02), m.gas);
+    for (const sz of [-1, 1]) for (const a of [0.85, -0.85]) { const rib = add(new THREE.BoxGeometry(0.012, 0.3, 0.008), m.gas, 0, 0, sz * 0.061); rib.rotation.z = a * 0.62; }
+    for (const x of [-0.07, 0, 0.07]) add(new THREE.BoxGeometry(0.012, 0.05, 0.03), m.gas, x - 0.02, 0.165);
+    add(new THREE.BoxGeometry(0.17, 0.014, 0.03), m.gas, -0.02, 0.19);
+    add(new THREE.CylinderGeometry(0.016, 0.02, 0.05, 10), m.gas, 0.085, 0.16).rotation.z = -0.5;
+    add(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 10), new THREE.MeshStandardMaterial({ color: 0x1c1c1a, roughness: 0.6 }), 0.1, 0.185).rotation.z = -0.5;
+    add(new THREE.PlaneGeometry(0.09, 0.06), new THREE.MeshStandardMaterial({ color: 0xe8d23a, roughness: 0.6 }), -0.04, -0.04, 0.0615);
+    r = 0.06; }
   else if (id === 'note') { add(new THREE.PlaneGeometry(0.15, 0.2), m.paper); r = 0.005; }
   else if (CRAFTISH[id]) r = craftModel(id, add);   // [content] crafting materials and what you make (craft.js)
   else if (MELEEISH[id]) { const w = makeMeleeMesh(id); w.position.y = -0.0; g.add(w); r = 0.016; g.userData.weapon = true; }

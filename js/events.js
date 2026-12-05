@@ -31,6 +31,7 @@ import { icon } from './icons.js';
 import { C } from './state.js';
 import * as ACT from './act/core.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';   // [design] the cargo plane, merged per material
 import { SIDE, DROP_ZONES, SURVIVOR_NAMES } from './story.js';
 import { DIFF as ZD } from './zombies.js';   // [content] the blood moon: faster dead
 import * as LANTERN from './lantern.js';   // [content] snow: a lit lantern keeps you warm
@@ -155,8 +156,8 @@ function mats() {
   MATS.dark = new S({ color: 0x232527, roughness: 0.55, metalness: 0.5 });
   MATS.chute = new S({ side: THREE.DoubleSide, roughness: 0.9, map: canvasTex(512, 64, (g, w, h) => { for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#e8e2d2' : '#c9572a'; g.fillRect(i * w / 16, 0, w / 16 + 1, h); } grime(g, w, h, 500, 0.05); }) });
   MATS.line = new THREE.LineBasicMaterial({ color: 0xd8d2c0, transparent: true, opacity: 0.8 });
-  MATS.plane = new S({ color: 0x737a80, roughness: 0.55, metalness: 0.35 });
-  MATS.planeD = new S({ color: 0x4d5358, roughness: 0.6, metalness: 0.3 });
+  MATS.plane = new S({ color: 0x737a80, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide });   // [design] (double-sided: the lathed / lofted panels)
+  MATS.planeD = new S({ color: 0x4d5358, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
   MATS.glass = new S({ color: 0x10161c, roughness: 0.1, metalness: 0.8 });
   MATS.prop = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
   MATS.navR = new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff2010, emissiveIntensity: 2 });
@@ -193,7 +194,10 @@ function crateModel() {
 // the parachute: a round canopy in orange and white gores, its lines down to a riser over the crate
 function chuteModel() {
   const M = mats(), g = new THREE.Group();
-  const can = mesh(new THREE.SphereGeometry(3.4, mob() ? 12 : 18, 6, 0, Math.PI * 2, 0, Math.PI * 0.42), M.chute, 0, 6.2, 0, 0, 0, 0, false);
+  const can = mesh(new THREE.SphereGeometry(3.4, mob() ? 16 : 32, 7, 0, Math.PI * 2, 0, Math.PI * 0.42), M.chute, 0, 6.2, 0, 0, 0, 0, false);
+  { const pa = can.geometry.attributes.position, gores = 16;   // [design] cloth, not a smooth dome: each gore bellies out between its lines, a few soft creases
+    for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), a = Math.atan2(z, x), rr = Math.hypot(x, z) / 3.4; const k = 1 + 0.045 * Math.abs(Math.sin(a * gores / 2)) * rr + 0.015 * Math.sin(a * 5 + y * 2.3) * rr; pa.setXYZ(i, x * k, y - 0.06 * rr * Math.abs(Math.cos(a * gores / 2)), z * k); }
+    can.geometry.computeVertexNormals(); }
   can.scale.set(1, 0.62, 1); g.add(can); g.userData.can = can;
   const pts = [], n = mob() ? 8 : 12, rim = 3.4 * Math.sin(Math.PI * 0.42), rimY = 6.2 + 3.4 * Math.cos(Math.PI * 0.42) * 0.62;
   for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; pts.push(Math.cos(a) * rim, rimY, Math.sin(a) * rim, 0, 1.9, 0); }
@@ -203,24 +207,59 @@ function chuteModel() {
   return g;
 }
 // a C-130-style transport: fuselage, high wing, four turboprops, upswept tail, nav lights (seen from ~150 m up)
+// [design] shaped, not boxes: a lathed fuselage (rounded nose with the cockpit glazing, the tail cone sweeping up to
+// the fin), tapered wings and tailplanes with a thin aerofoil, nacelles with spinners and four-bladed props blurring
+// into discs, the gear sponsons and the belly in a darker grey; merged per material (a handful of draw calls)
 function planeModel() {
-  const M = mats(), g = new THREE.Group(), seg = mob() ? 10 : 16;
-  const fus = mesh(new THREE.CylinderGeometry(2.0, 2.0, 22, seg), M.plane, 0, 0, 0, Math.PI / 2, 0, 0, false); g.add(fus);
-  const nose = mesh(new THREE.SphereGeometry(2.0, seg, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.plane, 0, 0, 11, Math.PI / 2, 0, 0, false); nose.scale.set(1, 1.5, 1); g.add(nose);
-  g.add(mesh(new THREE.BoxGeometry(2.2, 0.6, 1.4), M.glass, 0, 1.1, 11.6, -0.4, 0, 0, false));
-  const tail = mesh(new THREE.CylinderGeometry(2.0, 0.55, 9, seg), M.plane, 0, 0.9, -15.2, Math.PI / 2 - 0.2, 0, 0, false); g.add(tail);
-  g.add(mesh(new THREE.BoxGeometry(40, 0.35, 4.2), M.plane, 0, 2.05, 1.5, 0, 0, 0, false));
-  g.add(mesh(new THREE.BoxGeometry(0.35, 6.4, 4.6), M.planeD, 0, 4.4, -18.2, 0.25, 0, 0, false));
-  g.add(mesh(new THREE.BoxGeometry(15, 0.28, 3.4), M.plane, 0, 1.9, -18.6, 0, 0, 0, false));
-  g.userData.props = [];
-  for (const x of [-12.5, -6.6, 6.6, 12.5]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.62, 0.7, 3.6, 10), M.planeD, x, 1.55, 3.3, Math.PI / 2, 0, 0, false));
-    const d = mesh(new THREE.CircleGeometry(2.1, 20), M.prop, x, 1.55, 5.15, 0, 0, 0, false); g.add(d); g.userData.props.push(d);
+  const M = mats(), g = new THREE.Group(), seg = mob() ? 12 : 20, parts = new Map();
+  const put = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { geo.rotateX(rx); geo.rotateY(ry); geo.rotateZ(rz); geo.translate(x, y, z); if (geo.index) geo = geo.toNonIndexed(); for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k); if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2)); (parts.get(m) || parts.set(m, []).get(m)).push(geo); };
+  // the fuselage: radius along its length (z → r), the tail cone rising (yOff) to meet the fin
+  const prof = [[12.6, 0.05], [12.3, 0.9], [11.6, 1.55], [10.6, 1.9], [9.2, 2.05], [-8, 2.05], [-11, 1.85], [-14, 1.35], [-17, 0.8], [-19.4, 0.35]];
+  const yOff = z => z < -8 ? (-8 - z) * 0.12 : 0;
+  { const pos = [], idx = [], n = seg, R = prof.length;
+    for (let i = 0; i < R; i++) for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2, [z, r] = prof[i]; pos.push(Math.cos(a) * r, Math.sin(a) * r * (z > 9 ? 0.92 : 1) + yOff(z), z); }
+    for (let i = 0; i < R - 1; i++) for (let k = 0; k < n; k++) { const a = i * (n + 1) + k, b = a + n + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setIndex(idx); fg.computeVertexNormals(); put(fg, M.plane); }
+  // cockpit glazing: a band of dark panes round the top of the nose
+  for (let k = -2; k <= 2; k++) { const a = Math.PI / 2 + k * 0.32; put(new THREE.BoxGeometry(0.62, 0.42, 0.06), M.glass, Math.cos(a) * 1.62, Math.sin(a) * 1.5 + 0.12, 11.15, -0.75, 0, a - Math.PI / 2); }
+  // the belly (darker, the ramp seams) and the gear sponsons along the lower sides
+  for (const sx of [-1, 1]) { const sp = new THREE.CapsuleGeometry(0.7, 6.4, 4, 10); sp.scale(1, 1, 0.75); put(sp, M.planeD, sx * 1.75, -1.05, 0.2, Math.PI / 2); }
+  // wings: a tapered planform with a thin aerofoil, slightly drooped (anhedral at the tips)
+  for (const sx of [-1, 1]) {
+    put(remapWing(19.5, 4.4, 2.2, 0.5, 0.9, sx), M.plane, 0, 2.0, 1.5);
+    put(remapWing(7.2, 3.2, 1.6, 0.35, 0.7, sx), M.plane, 0, 1.4, -17.6);   // tailplane
   }
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.05, 0.42, 0.55), M.glass, s * 2.0, 0.6, 7 - i * 1.6, 0, 0, 0, false));
+  put(remapFin(7.0, 5.4, 2.4, 0.4), M.planeD, 0, 1.7, -16.2);   // the fin
+  // nacelles, spinners, exhausts; the prop discs (their own meshes: they spin)
+  g.userData.props = [];
+  for (const x of [-12.2, -6.4, 6.4, 12.2]) {
+    const nc = new THREE.CapsuleGeometry(0.62, 4.2, 4, 12); put(nc, M.planeD, x, 1.55, 2.4, Math.PI / 2);
+    put(new THREE.ConeGeometry(0.42, 0.9, 12), M.dark, x, 1.55, 5.3, Math.PI / 2);
+    put(new THREE.CylinderGeometry(0.16, 0.2, 0.6, 8), M.dark, x + (x > 0 ? 0.5 : -0.5), 1.1, 0.6, Math.PI / 2);
+    const d = mesh(new THREE.CircleGeometry(2.1, 24), M.prop, x, 1.55, 4.95, 0, 0, 0, false); g.add(d); g.userData.props.push(d);
+  }
+  // round cabin windows and the crew door on each side
+  for (const sx of [-1, 1]) { for (let i = 0; i < 4; i++) put(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 10), M.glass, sx * 2.03, 0.55, 7.2 - i * 1.5, 0, 0, Math.PI / 2); put(new THREE.BoxGeometry(0.05, 1.5, 0.75), M.planeD, sx * 2.04, 0.1, 9.0); }
+  for (const [m, list] of parts) { const geo = mergeGeometries(list, false); if (!geo) continue; const o = new THREE.Mesh(geo, m); o.castShadow = false; o.receiveShadow = false; g.add(o); }
   const nl = new THREE.SphereGeometry(0.28, 8, 6);
-  g.add(mesh(nl, M.navR, -20, 2.05, 1.5, 0, 0, 0, false)); g.add(mesh(nl, M.navG, 20, 2.05, 1.5, 0, 0, 0, false)); g.add(mesh(nl, M.navW, 0, 7.6, -19.5, 0, 0, 0, false));
+  g.add(mesh(nl, M.navR, -19.7, 1.78, 0.9, 0, 0, 0, false)); g.add(mesh(nl, M.navG, 19.7, 1.78, 0.9, 0, 0, 0, false)); g.add(mesh(nl, M.navW, 0, 8.75, -19.0, 0, 0, 0, false));
   return g;
+}
+// [design] a tapered wing panel out along +x (sx -1: along -x): aerofoil section in y/z (chord along z, leading edge +z)
+function remapWing(span, rootC, tipC, th, sweep, sx) {
+  const n = 8, pos = [], idx = [], sec = [];
+  for (let k = 0; k <= n; k++) { const t = k / n; sec.push([Math.cos(t * Math.PI) * 0.5 + 0.5, Math.sin(t * Math.PI) * (t < 0.3 ? 1 : 0.85)]); }   // around the section: 0 → leading edge
+  const ring = (x, c, dz, dy) => { const out = []; for (const [u, v] of sec) out.push([x, dy + v * th * (c / rootC) * 0.5, dz + c * 0.6 - u * c]); for (let k = sec.length - 2; k > 0; k--) { const [u, v] = sec[k]; out.push([x, dy - v * th * (c / rootC) * 0.22, dz + c * 0.6 - u * c]); } return out; };
+  const A = ring(0, rootC, 0, 0), B = ring(sx * span, tipC, -sweep, -span * 0.012), m = A.length;
+  for (const p of A.concat(B)) pos.push(...p);
+  for (let k = 0; k < m; k++) { const a = k, b = (k + 1) % m; if (sx > 0) idx.push(a, b, m + a, b, m + b, m + a); else idx.push(a, m + a, b, b, m + a, m + b); }
+  for (let k = 1; k < m - 1; k++) { if (sx > 0) idx.push(m, m + k + 1, m + k); else idx.push(m, m + k, m + k + 1); }   // the tip
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+}
+// [design] the fin: a tapered, swept slab up from the tail cone
+function remapFin(h, rootC, tipC, th) {
+  const sh = new THREE.Shape(); sh.moveTo(rootC * 0.5, 0); sh.lineTo(-rootC * 0.5, 0); sh.lineTo(-rootC * 0.5 - 1.2, h); sh.lineTo(-rootC * 0.5 - 1.2 + tipC, h); sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: true, bevelThickness: th * 0.3, bevelSize: 0.12, bevelSegments: 1 }); geo.translate(0, 0, -th / 2); geo.rotateY(-Math.PI / 2); return geo;
 }
 function coolerModel() {
   const M = mats(), g = new THREE.Group();

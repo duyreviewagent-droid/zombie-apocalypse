@@ -2008,14 +2008,14 @@ const FACES = {};
 function faceOf(body, name = '') {   // [looks] the portrait is of the person you'll be (their own look)
   const fk = body + ':' + name; if (FACES[fk] != null) return FACES[fk];
   try {
-    const ps = new THREE.Scene(); ps.background = new THREE.Color(0x1c1a18);
-    { const fill = new THREE.DirectionalLight(0xffe8d4, 1.5); fill.position.set(0.3, 1.7, 3); ps.add(fill); }   // [fix100] front fill so dark faces are lit
-    ps.add(new THREE.HemisphereLight(0xfff4e8, 0x302820, 1.6)); const key = new THREE.DirectionalLight(0xfff0dc, 2.4); key.position.set(1.2, 2.2, 2); ps.add(key);
-    const rim = new THREE.DirectionalLight(0x9ab0ff, 1.2); rim.position.set(-1.5, 2, -1.5); ps.add(rim);
+    const ps = new THREE.Scene(); ps.background = new THREE.Color(0x2a2d33);   /* [design] portraits: a neutral studio grey, a soft white key, a cool rim (was warm + harsh: everyone looked red-lit) */
+    { const fill = new THREE.DirectionalLight(0xeef2f6, 0.9); fill.position.set(-0.6, 1.6, 3); ps.add(fill); }   // [fix100] front fill so dark faces are lit
+    ps.add(new THREE.HemisphereLight(0xf4f6f8, 0x2a2c30, 1.1)); const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(1.4, 2.4, 2.2); ps.add(key);
+    const rim = new THREE.DirectionalLight(0xc8dcff, 1.6); rim.position.set(-1.6, 2.2, -1.8); ps.add(rim);
     const s2 = new Soldier(KINDS[body] || KINDS.human, ps, { clone: true }); LOOKS.applyLook(s2, LOOKS.lookFor('who:' + name, body)); s2.place(0, 0, 0); for (let i = 0; i < 20; i++) s2.update(1 / 30, {});
     s2.pivot.updateMatrixWorld(true); const head = s2.B.Head.getWorldPosition(V());
-    const cam = new THREE.PerspectiveCamera(30, 0.8, 0.05, 20); cam.position.set(head.x + 0.35, head.y - 0.02, head.z + 1.15); cam.lookAt(head.x, head.y - 0.12, head.z);
-    const W2 = 160, H2 = 200, rt = new THREE.WebGLRenderTarget(W2, H2);
+    const cam = new THREE.PerspectiveCamera(30, 0.8, 0.05, 20); cam.position.set(head.x + 0.3, head.y - 0.06, head.z + 1.4); cam.lookAt(head.x, head.y - 0.2, head.z);   /* [design] head-and-shoulders crop */
+    const W2 = 160, H2 = 200, rt = new THREE.WebGLRenderTarget(W2, H2); rt.texture.colorSpace = THREE.SRGBColorSpace;   /* [design] read back in sRGB, not linear (the linear read made faces dark and over-saturated) */
     renderer.setRenderTarget(rt); renderer.render(ps, cam); renderer.setRenderTarget(null);
     const px = new Uint8Array(W2 * H2 * 4); renderer.readRenderTargetPixels(rt, 0, 0, W2, H2, px);
     const cv = document.createElement('canvas'); cv.width = W2; cv.height = H2; const cx = cv.getContext('2d'), id = cx.createImageData(W2, H2);
@@ -2037,7 +2037,7 @@ function showWho(go) {
     pickCard(0); G.whoPickCard = pickCard; G.whoN = W2.length;
   };
   roll(); $('whoShuffle').onclick = roll;
-  if (!$('whoRandom')) { const rb = document.createElement('button'); rb.className = 'm'; rb.id = 'whoRandom'; rb.textContent = '🎲 Random player'; $('whoShuffle').after(rb); }
+  if (!$('whoRandom')) { const rb = document.createElement('button'); rb.className = 'm'; rb.id = 'whoRandom'; rb.innerHTML = icon('dice', 'dzDice') + 'Random player'; $('whoShuffle').after(rb); }   /* [design] svg dice, not emoji */
   $('whoRandom').onclick = () => { roll(); G.whoPickCard(Math.floor(Math.random() * G.whoN)); }; $('whoBack').onclick = () => showDiffs();
   // the run's options (remembered for next time)
   $('oCkpt').checked = save.ckpt !== false; $('oHC').checked = !!save.hc; $('oBub').checked = save.bubbles !== false; $('oShake').checked = !!save.shake; $('oView').value = save.view || 'third';
@@ -2204,7 +2204,7 @@ function renderPhone() {
   const hrs = Math.max(0, (G.day - 1) * 24 + G.hour - G.startHour), bat = Math.max(3, Math.round(100 - hrs * 5.5)), bar = `<div class="pbar"><span>${phTime()}</span><span>${G.phase === 'outbreak' ? '▂▄_ ' : '▂▄▆ '}${bat < 20 ? '<b style="color:#ff453a">' : ''}${bat}%${bat < 20 ? '</b>' : ''}</span></div>`;
   const app = (id, ic, nm, badge = 0) => `<button class="papp" data-app="${id}"><i>${ic}</i><span>${nm}</span>${badge ? `<b>${badge}</b>` : ''}</button>`;
   let h = bar;
-  if (PH.app === 'home') h += `<div class="phome"><div class="pclock">${phTime()}</div><div class="pdate">${phDate().replace(/</g, '&lt;')}</div><div class="pgrid">${app('msgs', '💬', 'Messages', phKeys().reduce((a, k) => a + (PH.unread[k] || 0), 0))}${app('call', '📞', 'Phone')}${app('weather', '⛅', 'Weather')}${app('settings', '⚙️', 'Settings')}${app('store', '🛍️', 'App Store')}${app('camera', '📷', 'Camera')}</div><div class="phint">T or Esc to put it away</div></div>`;
+  if (PH.app === 'home') h += `<div class="phome"><div class="pclock">${phTime()}</div><div class="pdate">${phDate().replace(/</g, '&lt;')}</div><div class="pgrid">${app('msgs', '💬', 'Messages', phKeys().reduce((a, k) => a + (PH.unread[k] || 0), 0))}${app('call', '📞', 'Phone')}${app('weather', '⛅', 'Weather')}${app('settings', '⚙️', 'Settings')}${app('store', '🛍️', 'Store')}${app('camera', '📷', 'Camera')}</div><div class="phint">T or Esc to put it away</div></div>`;
   else if (PH.app === 'msgs') h += `<div class="phead"><button class="pback">‹</button>Messages</div>` + (phKeys().length ? '' : '<div class="perr"><small>No messages</small></div>') + phKeys().map(k => { const m = PH.msgs[k][PH.msgs[k].length - 1]; return `<button class="prow" data-thread="${k}"><i>${CONTACTS[k].av}</i><span><b>${CONTACTS[k].name}</b><small>${m ? m.text.replace(/</g, '&lt;') : CONTACTS[k].sub}</small></span>${PH.unread[k] ? `<em>${PH.unread[k]}</em>` : ''}</button>`; }).join('');
   else if (PH.app === 'chat') {
     const k = PH.thread, S = SCRIPT[k][PH.step[k]];
@@ -3240,7 +3240,7 @@ function mapTips() {
   };
   later(loop, 1);
 }
-function fadeHelp() { $('help').classList.remove('fade'); clearTimeout(fadeHelp.t); fadeHelp.t = setTimeout(() => $('help').classList.add('fade'), 25000); }
+function fadeHelp() { const first = (save.runs || 0) <= 3; $('help').classList.toggle('fade', !first); clearTimeout(fadeHelp.t); if (first) fadeHelp.t = setTimeout(() => $('help').classList.add('fade'), 20000); }   // [design] the key list: only on your first few runs, for 20 s (hold ? / F1 shows it again: access.js)
 function toTitle() {
   MP.leaveGame();   // MP: leave the online room
   timers.length = 0; G.runId = (G.runId || 0) + 1;
@@ -3447,7 +3447,7 @@ function updateCamera(dt) {
   const zoomOn = P && !P.arms.cur && G.mouse.right && rdrag.on && performance.now() - rdrag.t > 200 && G.state === 'play' && P.alive && !DRIVE.active();
   const zw = G.zoomW = damp(G.zoomW || 0, zoomOn ? 1 : 0, zoomOn ? 5 : 6.5, dt), zoomE = zw * zw * (3 - 2 * zw);
   G.scoped = P && P.alive && P.arms.cur && P.arms.W.scope && aimW > 0.85 && G.state === 'play';
-  if (G.state === 'title') { G.camYaw += dt * 0.035; G.camPitch = -0.06; }
+  if (G.state === 'title') { const tt = G.t || 0; G.camYaw += dt * (0.035 + 0.018 * Math.sin(tt * 0.07)); G.camPitch = -0.06 + 0.03 * Math.sin(tt * 0.11); }   /* [design] the title camera breathes: a slow, uneven drift and a gentle rise and fall */
   const inside = S ? world.houseAt(S.pos.x, S.pos.z, S.gy || 0) : null; G.inside = inside;
   const gy0 = S ? S.gy || 0 : 0;
   // [fix100] a teleport / continue / sudden jump in floor height (>1 m in a frame): the camera's blends snap, no swoop through walls
@@ -3707,7 +3707,7 @@ function drawOverlay(dt) {
       const sp = lerp(Wp.hip, Wp.aim, A.aimW) * (1 + Math.min(1, P.s.speed / 3) * 1.5) * (P.s.crouchW > 0.5 ? 0.7 : 1);
       const f = H / (2 * Math.tan(camera.fov * Math.PI / 360));
       const gap = Math.max(4 * dpr, sp * f), L = 8 * dpr;
-      octx.strokeStyle = 'rgba(255,255,255,0.9)'; octx.lineWidth = 1.6 * dpr;
+      octx.strokeStyle = G.aimUnit && G.aimUnit.alive ? 'rgba(255,128,104,0.95)' : A.aimW > 0.5 ? 'rgba(255,230,180,0.95)' : 'rgba(255,255,255,0.9)'; octx.lineWidth = (A.aimW > 0.5 ? 1.8 : 1.6) * dpr;   // [design] crosshair states: on a target red, aiming warm
       octx.beginPath();
       octx.moveTo(x - gap - L, y); octx.lineTo(x - gap, y); octx.moveTo(x + gap, y); octx.lineTo(x + gap + L, y);
       octx.moveTo(x, y - gap - L); octx.lineTo(x, y - gap); octx.moveTo(x, y + gap); octx.lineTo(x, y + gap + L);
@@ -3734,7 +3734,9 @@ function drawOverlay(dt) {
     hitT -= dt;
     const s = (hitKill ? 12 : 8) * dpr, g = 5 * dpr;
     octx.strokeStyle = hitKill ? '#ff4a3a' : hitHead ? '#ffd27a' : '#fff'; octx.lineWidth = 2.2 * dpr; octx.globalAlpha = Math.min(1, hitT * 6);
-    octx.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { octx.moveTo(x + a * g, y + b * g); octx.lineTo(x + a * (g + s), y + b * (g + s)); } octx.stroke(); octx.globalAlpha = 1;
+    octx.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { octx.moveTo(x + a * g, y + b * g); octx.lineTo(x + a * (g + s), y + b * (g + s)); } octx.stroke();
+    if (hitKill || hitHead) { const k = 1 - Math.max(0, hitT) / 0.25; octx.lineWidth = 1.5 * dpr; octx.globalAlpha = Math.min(1, hitT * 5) * 0.8; octx.beginPath(); octx.arc(x, y, (10 + k * 16) * dpr, 0, 7); octx.stroke(); }   // [design] a kill / headshot: a ring pops out
+    octx.globalAlpha = 1;
   }
   const cx = W / 2, cy = H / 2;
   for (let i = G.hurtDir.length - 1; i >= 0; i--) {
@@ -3775,7 +3777,7 @@ function hud(dt) {
   if (G.winded) st.push(`<span class="st g">${icon('stamina')}WINDED</span>`);
   if (G.crouch) st.push('<span class="st g">CROUCHED</span>');
   if (G.inside) st.push(`<span class="st g">INDOORS</span>`);
-  const sh = st.join(''); if ($('status')._h !== sh) { $('status').innerHTML = sh; $('status')._h = sh; }
+  const sh = st.join(''); if ($('status')._h !== sh) { $('status').innerHTML = sh; $('status')._h = sh; document.body.classList.toggle('vStat', !!sh); }   /* [verify] vStat: hud.css lifts the squad bar (was body:has(#status:not(:empty)), a per-frame style recalc in WebKit) */
   // the clock
   const hh = Math.floor(G.hour), mm = Math.floor((G.hour - hh) * 60);
   $('clDay').textContent = `DAY ${G.day} · ${DIFF.name}`; $('clTime').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -3848,7 +3850,7 @@ function showDiffs() {
   const lvl = { easy: 1, medium: 2, hard: 3, extreme: 4, apocalypse: 5, zombiex: 6 };
   const barH = (ic, lbl, v) => `<div class="stat">${icon(ic)}<span>${lbl}</span><span class="b"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></span></div>`;
   $('diffList').innerHTML = Object.entries(DIFFS).map(([k, d]) => `<button class="dbtn ${k} ${save.diff === k ? 'on' : ''}" data-d="${k}"><div class="top"><b>${d.name}</b><span class="sk">${Array.from({ length: 6 }, (_, i) => icon('skull', i < lvl[k] ? '' : 'off')).join('')}</span></div><small>${d.desc}</small>${barH('zombie', 'HORDE', d.count / 6)}${barH('speed', 'SPEED', (d.allRun ? 2.4 : d.speed) / 2.4)}${barH('dmg', 'DAMAGE', d.dmg / 4)}</button>`).join('');
-  $('diffList').insertAdjacentHTML('beforeend', `<button class="dbtn rnd" data-d="random" style="text-align:left"><div class="top"><b>🎲 RANDOM DIFFICULTY</b></div><small>Let fate decide how bad it is — you find out when the day starts.</small></button>`);
+  $('diffList').insertAdjacentHTML('beforeend', `<button class="dbtn rnd" data-d="random" style="text-align:left"><div class="top"><b>${icon('dice', 'dzDice')}RANDOM DIFFICULTY</b></div><small>Let fate decide how bad it is — you find out when the day starts.</small></button>`);   /* [design] svg dice */
   // pick a map and a difficulty (just highlights them) — nothing starts until you press Continue
   let pickMap = MAP_ID, pickDiff = save.diff || 'medium';
   const mark = () => { for (const b of $('diffList').querySelectorAll('button')) b.classList.toggle('on', b.dataset.d === pickDiff); for (const b of $('mapList').querySelectorAll('button')) b.classList.toggle('on', b.dataset.m === pickMap); $('diffGo').textContent = pickMap === 'random' ? 'Continue — random map' : pickMap === MAP_ID ? 'Continue' : 'Continue — load ' + MAPS[pickMap].name; };
@@ -3856,7 +3858,7 @@ function showDiffs() {
   let ml = $('mapList'); if (!ml) { ml = document.createElement('div'); ml.id = 'mapList'; ml.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 auto 14px;max-width:980px'; $('diffList').parentNode.insertBefore(ml, $('diffList')); }
   if (!$('mapCss')) { const st = document.createElement('style'); st.id = 'mapCss'; st.textContent = '#mapList .dbtn.on{border-color:#d8c27a;box-shadow:inset 0 0 0 1px #d8c27a;background:rgba(216,194,122,.08)}'; document.head.appendChild(st); }
   ml.innerHTML = Object.values(MAPS).map(m => `<button class="dbtn map ${MAP_ID === m.id ? 'on' : ''}" data-m="${m.id}" style="text-align:left"><div class="top"><b>${m.name}</b></div><small>${m.blurb}</small></button>`).join('');
-  ml.insertAdjacentHTML('beforeend', `<button class="dbtn rnd" data-m="random" style="text-align:left"><div class="top"><b>🎲 RANDOM MAP</b></div><small>Any one of the five — a surprise.</small></button>`);
+  ml.insertAdjacentHTML('beforeend', `<button class="dbtn rnd" data-m="random" style="text-align:left"><div class="top"><b>${icon('dice', 'dzDice')}RANDOM MAP</b></div><small>Any one of the five — a surprise.</small></button>`);   /* [design] svg dice */
   for (const b of ml.querySelectorAll('button')) b.onclick = () => { pickMap = b.dataset.m; mark(); };
   $('diffGo').onclick = () => { if (!SND.raw || !SND.raw()) startAudio();
     const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -3872,6 +3874,8 @@ $('btnCont').onclick = () => { startAudio(); showSlots('load'); };
 $('diffBack').onclick = () => showScreen('title');
 $('btnHow').onclick = () => { startAudio(); showScreen('howto'); };
 $('howBack').onclick = () => showScreen('title');
+/* [design] a soft UI tick on every menu press (stats / profile / achievements / the phone already click on their own) */
+document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('.screen.show button, .screen.show .mi, #ask.show button, #perm button'); if (!b || b.disabled || b.closest('#stats, #prog, #ach, #phone')) return; try { SND.phoneTap && SND.phoneTap(); } catch (er) { } }, true);
 function togglePause() {
   if (G.state === 'play' || (G.state === 'escaping' && G.boarded && !G.heliCine)) {
     unlockMouse();
@@ -4013,7 +4017,7 @@ function render() {
   if (bloomPass && !MOB) { bloomPass.strength = lerp(0.22, 0.34, world.night || 0); bloomPass.radius = lerp(0.42, 0.52, world.night || 0); bloomPass.threshold = lerp(0.9, 0.94, world.night || 0); }   // [fix100] tuned: tower floodlight halos stay halos   // [render] a faint lens glow by day, more round lamps and fire at night
   if (film) {   // [render] the grade follows the sun: amber light at the golden hours, a little more colour by day
     const h = G.hour ?? 12, out = (1 - (G.insideK || 0) * 0.6) * (1 - Math.min(1, (world.rain || 0) * 1.5)) * (1 - (world.night || 0));
-    film.uniforms.gold.value = Math.max(smooth(5.4, 6.6, h) * (1 - smooth(7.4, 9.0, h)), smooth(16.4, 18.0, h) * (1 - smooth(19.2, 20.4, h))) * out * 0.62;
+    film.uniforms.gold.value = Math.max(smooth(5.4, 6.6, h) * (1 - smooth(7.2, 8.6, h)) * 0.7, smooth(16.4, 18.0, h) * (1 - smooth(19.2, 20.4, h))) * out * 0.62;   // [design] a gentler, shorter amber morning (it read as sepia haze)
     film.uniforms.day.value = G.state === 'title' ? 0 : clamp(world.daylight ?? (1 - (world.night || 0)), 0, 1);
     const gr = GRADE[MAP_ID] || GRADE.maple, n = world.night || 0, d = 1 - n * 0.75, u = film.uniforms;   // [gfx] each map its own mood, softer at night (the blue night grade takes over)
     u.lift.value.set(1 + (gr.lift[0] - 1) * d, 1 + (gr.lift[1] - 1) * d, 1 + (gr.lift[2] - 1) * d); u.gain.value.set(1 + (gr.gain[0] - 1) * d, 1 + (gr.gain[1] - 1) * d, 1 + (gr.gain[2] - 1) * d);   // [gfx]

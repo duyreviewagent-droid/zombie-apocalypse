@@ -73,6 +73,49 @@ function stoneTex(seed, moss = 1) {
   for (let k = 0; k < 4000; k++) { hg.fillStyle = `rgba(${r() < 0.5 ? 0 : 255},0,0,0.1)`; hg.fillRect(r() * W, r() * H, 2, 2); }
   return { map, ...(tier() ? {} : { normalMap: normalFrom(hc, 3), normalScale: new THREE.Vector2(1.2, 1.2) }) };
 }
+/* [design] the temple's tier faces (a 3.2 m tile = two 1.6 m tiers): per tier a course of big weathered ashlar, a carved
+   frieze of glyph panels (spirals, step-frets, a staring face) in deep relief, a projecting moulding at the top; moss
+   creeping down from every ledge, black rain streaks, chipped arrises */
+function templeTex(seed) {
+  const r = rng(seed), W = 1024, H = 1024, BH = H / 2, PX = W / 3.2;   // (PX: pixels a metre)
+  const hc = document.createElement('canvas'); hc.width = W; hc.height = H; const hg = hc.getContext('2d'); hg.fillStyle = '#404040'; hg.fillRect(0, 0, W, H);
+  const map = canvas(W, H, (g) => {
+    g.fillStyle = '#5a5848'; g.fillRect(0, 0, W, H);
+    for (let b = 0; b < 2; b++) {
+      const y0 = b * BH;   // canvas y grows down: the moulding at y0 (the tier's top), the base course at the bottom
+      const yMould = y0, hMould = 0.2 * PX, yFr = y0 + hMould, hFr = 0.42 * PX, yAsh = yFr + hFr, hAsh = BH - hMould - hFr;
+      // the ashlar: two courses of long blocks
+      for (let c = 0; c < 2; c++) { const cy = yAsh + c * hAsh / 2; let x = -r() * 120;
+        while (x < W) { const bw = 0.9 * PX + r() * 0.9 * PX, v = 0.8 + r() * 0.28; g.fillStyle = rgba([136, 132, 112], v); g.fillRect(x + 4, cy + 4, bw - 8, hAsh / 2 - 8);
+          hg.fillStyle = `rgb(${150 + r() * 40 | 0},0,0)`; hg.fillRect(x + 4, cy + 4, bw - 8, hAsh / 2 - 8);
+          for (let k = 0; k < 3; k++) { g.fillStyle = 'rgba(48,44,34,0.45)'; const cx = x + (r() < 0.5 ? 4 : bw - 16), yy = cy + (r() < 0.5 ? 4 : hAsh / 2 - 16); g.fillRect(cx, yy, 6 + r() * 10, 6 + r() * 10); }   // chipped corners
+          x += bw; } }
+      // the frieze: glyph panels in relief
+      g.fillStyle = rgba([112, 108, 90], 1); g.fillRect(0, yFr, W, hFr); hg.fillStyle = '#707070'; hg.fillRect(0, yFr, W, hFr);
+      const np = 6, pw = W / np;
+      for (let i = 0; i < np; i++) {
+        const px = i * pw + 6, pyy = yFr + 6, ph = hFr - 12, w2 = pw - 12, cx = px + w2 / 2, cy = pyy + ph / 2, kind = (i + b) % 3;
+        g.fillStyle = rgba([142, 138, 116], 0.95 + r() * 0.1); g.fillRect(px, pyy, w2, ph); hg.fillStyle = '#c0c0c0'; hg.fillRect(px, pyy, w2, ph);
+        g.strokeStyle = 'rgba(40,38,28,0.85)'; hg.strokeStyle = '#303030'; g.lineWidth = hg.lineWidth = 7; g.lineCap = hg.lineCap = 'round';
+        const both = f => { f(g); f(hg); };
+        if (kind === 0) both(c => { c.beginPath(); for (let t = 0; t < 14; t += 0.12) { const rr = 4 + t * 3.1, a = t; const X = cx + Math.cos(a) * rr, Y = cy + Math.sin(a) * rr * 0.9; t ? c.lineTo(X, Y) : c.moveTo(X, Y); } c.stroke(); });   // a spiral
+        else if (kind === 1) both(c => { c.beginPath(); const s2 = ph / 5; let X = px + 12, Y = pyy + ph - 12; c.moveTo(X, Y); for (let k = 0; k < 4; k++) { Y -= s2; c.lineTo(X, Y); X += s2 * 1.2; c.lineTo(X, Y); } for (let k = 0; k < 4; k++) { Y += s2; c.lineTo(X, Y); X += s2 * 1.2; c.lineTo(X, Y); } c.stroke(); });   // a step fret
+        else both(c => { c.strokeRect(cx - w2 * 0.3, cy - ph * 0.36, w2 * 0.6, ph * 0.72); c.beginPath(); c.arc(cx - w2 * 0.13, cy - ph * 0.08, ph * 0.09, 0, 7); c.arc(cx + w2 * 0.13 + ph * 0.09, cy - ph * 0.08, ph * 0.09, 0, 7); c.stroke(); c.beginPath(); c.moveTo(cx - w2 * 0.15, cy + ph * 0.2); c.lineTo(cx + w2 * 0.15, cy + ph * 0.2); c.stroke(); });   // a staring face
+        if (r() < 0.3) { g.fillStyle = 'rgba(60,56,44,0.8)'; g.beginPath(); g.ellipse(px + r() * w2, pyy + r() * ph, 10 + r() * 22, 8 + r() * 14, r() * 3, 0, 7); g.fill(); hg.fillStyle = '#202020'; hg.beginPath(); hg.ellipse(px + r() * w2, pyy + r() * ph, 8, 6, 0, 0, 7); hg.fill(); }   // a broken-off piece
+      }
+      // the moulding: a lit top, a dark shadow under
+      const gm = g.createLinearGradient(0, yMould, 0, yMould + hMould); gm.addColorStop(0, rgba([176, 170, 146], 1)); gm.addColorStop(0.6, rgba([130, 126, 106], 1)); gm.addColorStop(1, 'rgba(30,28,20,1)'); g.fillStyle = gm; g.fillRect(0, yMould, W, hMould);
+      const gh = hg.createLinearGradient(0, yMould, 0, yMould + hMould); gh.addColorStop(0, '#f0f0f0'); gh.addColorStop(1, '#202020'); hg.fillStyle = gh; hg.fillRect(0, yMould, W, hMould);
+      // moss: hanging from the moulding in tongues, and in the joints
+      for (let k = 0; k < 26; k++) { const x = r() * W, len = 20 + r() * 120, wd = 10 + r() * 30; const gr = g.createLinearGradient(0, yMould + hMould, 0, yMould + hMould + len); gr.addColorStop(0, 'rgba(66,96,34,0.85)'); gr.addColorStop(1, 'rgba(66,96,34,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(x, yMould + hMould, wd, len, 0, 0, Math.PI); g.fill(); }
+      g.fillStyle = 'rgba(70,100,36,0.8)'; for (let k = 0; k < 40; k++) g.fillRect(r() * W, yMould - 2, 8 + r() * 40, 5 + r() * 6);
+    }
+    for (let k = 0; k < 50; k++) { const x = r() * W, y = r() * H, gr = g.createLinearGradient(0, y, 0, y + 140); gr.addColorStop(0, 'rgba(24,26,18,0.35)'); gr.addColorStop(1, 'rgba(24,26,18,0)'); g.fillStyle = gr; g.fillRect(x, y, 3 + r() * 7, 140); }   // rain streaks
+    blot(g, W, H, 60, 'rgba(60,92,34,0.45)', 6, 36, r);
+    for (let k = 0; k < 9000; k++) { g.fillStyle = r() < 0.5 ? 'rgba(30,28,20,0.18)' : 'rgba(210,206,180,0.12)'; g.fillRect(r() * W, r() * H, 1.5, 1.5); }
+  });
+  return { map, ...(tier() ? {} : { normalMap: normalFrom(hc, 4), normalScale: new THREE.Vector2(1.4, 1.4) }) };
+}
 // cave rock: dark, wet, layered strata, mineral streaks
 function caveRockTex(seed) {
   const r = rng(seed), W = 512, H = 512;
@@ -294,18 +337,43 @@ function rippleNormal() {
   return normalFrom(hc, 2.5);
 }
 // worn temple flagstones: big irregular slabs, dark gaps with soil and a little moss, worn smooth
-function flagTex(seed) {
-  const r = rng(seed), W = 512, H = 512;
+function flagTex(seed) {   /* [design] old temple paving: irregular worn stones on a jittered (tileable) grid, not a kitchen-tile checker;
+   moss and earth in the joints, a few stones gone to bare earth, leaf litter, sun-bleached tops */
+  const r = rng(seed), W = 512, H = 512, N = 6, cs = W / N;
   const hc = document.createElement('canvas'); hc.width = W; hc.height = H; const hg = hc.getContext('2d'); hg.fillStyle = '#202020'; hg.fillRect(0, 0, W, H);
+  const J = []; for (let j = 0; j < N; j++) { J.push([]); for (let i = 0; i < N; i++) J[j].push([(r() - 0.5) * cs * 0.5, (r() - 0.5) * cs * 0.45]); }
+  const V = (i, j) => { const q = J[((j % N) + N) % N][((i % N) + N) % N]; return [i * cs + q[0], j * cs + q[1]]; };
   const map = canvas(W, H, (g) => {
-    g.fillStyle = '#3a3528'; g.fillRect(0, 0, W, H);
-    for (let j = 0; j < 5; j++) { let x = -r() * 60; const y0 = j * H / 5; while (x < W) { const bw = 70 + r() * 90, jy = (r() - 0.5) * 8, v = 0.78 + r() * 0.3;
-      const c = r() < 0.5 ? [150, 142, 120] : [138, 130, 112]; g.fillStyle = rgba(c, v); g.beginPath(); g.moveTo(x + 4 + r() * 4, y0 + 4 + jy); g.lineTo(x + bw - 4 - r() * 4, y0 + 5); g.lineTo(x + bw - 5, y0 + H / 5 - 4 - r() * 4); g.lineTo(x + 5, y0 + H / 5 - 5 + jy); g.closePath(); g.fill();
-      hg.fillStyle = `rgb(${170 + r() * 50 | 0},0,0)`; hg.fill();
-      for (let k = 0; k < 30; k++) { g.fillStyle = rgba([70, 64, 52], 1, r() * 0.25); g.fillRect(x + r() * bw, y0 + r() * H / 5, 2 + r() * 12, 1 + r() * 2); }
-      if (r() < 0.25) { g.strokeStyle = 'rgba(40,36,28,0.7)'; g.lineWidth = 1.2; g.beginPath(); let cx = x + r() * bw, cy = y0 + 6; g.moveTo(cx, cy); for (let q = 0; q < 6; q++) { cx += (r() - 0.5) * 18; cy += H / 5 / 7; g.lineTo(cx, cy); } g.stroke(); }
-      x += bw; } }
-    blot(g, W, H, 30, 'rgba(50,70,30,0.35)', 4, 18, r);
+    g.fillStyle = '#4a4630'; g.fillRect(0, 0, W, H);   // the joints: earth and moss
+    blot(g, W, H, 140, 'rgba(58,78,30,0.55)', 3, 12, r);
+    let sid = 1;
+    const stone = (pts, cx, cy, k) => {
+      const seed0 = seed * 977 + (sid++) * 131;
+      for (const [ox, oy] of [[0, 0], [-W, 0], [W, 0], [0, -H], [0, H], [-W, -H], [W, H], [-W, H], [W, -H]]) {
+        if (cx + ox < -cs * 1.5 || cx + ox > W + cs * 1.5 || cy + oy < -cs * 1.5 || cy + oy > H + cs * 1.5) continue;
+        const q = rng(seed0);   // (each wrapped copy draws exactly the same stone: the texture tiles)
+        const sh = pts.map(([x, y]) => [cx + ox + (x - cx) * 0.9 + (q() - 0.5) * 3, cy + oy + (y - cy) * 0.9 + (q() - 0.5) * 3]);
+        const path = c => { c.beginPath(); sh.forEach(([x, y], n) => n ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); };
+        path(g); g.fillStyle = k.col; g.fill(); g.save(); g.clip();
+        const gr = g.createRadialGradient(cx + ox - cs * 0.15, cy + oy - cs * 0.15, 2, cx + ox, cy + oy, cs * 0.7); gr.addColorStop(0, 'rgba(235,228,205,0.16)'); gr.addColorStop(1, 'rgba(20,22,12,0.3)'); g.fillStyle = gr; g.fillRect(cx + ox - cs, cy + oy - cs, cs * 2, cs * 2);
+        for (let n = 0; n < 26; n++) { g.fillStyle = rgba([70, 66, 52], 1, q() * 0.22); g.fillRect(cx + ox + (q() - 0.5) * cs, cy + oy + (q() - 0.5) * cs, 2 + q() * 10, 1 + q() * 2); }
+        if (k.moss) { g.fillStyle = 'rgba(64,90,34,0.5)'; g.beginPath(); g.ellipse(sh[0][0] + (q() - 0.3) * 20, sh[0][1] + (q() - 0.3) * 20, 8 + q() * 22, 6 + q() * 16, q() * 3, 0, 7); g.fill(); }
+        if (k.crack) { g.strokeStyle = 'rgba(36,32,24,0.75)'; g.lineWidth = 1.3; g.beginPath(); let x = cx + ox + (q() - 0.5) * cs * 0.6, y = cy + oy - cs * 0.4; g.moveTo(x, y); for (let n = 0; n < 6; n++) { x += (q() - 0.5) * 16; y += cs * 0.14; g.lineTo(x, y); } g.stroke(); }
+        g.restore();
+        path(hg); hg.fillStyle = `rgb(${k.gone ? 40 : k.h},0,0)`; hg.fill();
+      }
+    };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const a = V(i, j), b = V(i + 1, j), c = V(i + 1, j + 1), d = V(i, j + 1), cx = (a[0] + b[0] + c[0] + d[0]) / 4, cy = (a[1] + b[1] + c[1] + d[1]) / 4;
+      const t = r(), base = t < 0.35 ? [148, 146, 130] : t < 0.65 ? [132, 128, 112] : t < 0.85 ? [120, 122, 108] : [156, 148, 124], v = 0.78 + r() * 0.3;
+      if (r() < 0.07) { stone([a, b, c, d], cx, cy, { col: '#3e3422', gone: true, h: 40 }); continue; }   // a stone gone: bare earth
+      const k = () => ({ col: rgba(base, v * (0.92 + r() * 0.14)), moss: r() < 0.45, crack: r() < 0.25, h: 160 + r() * 60 | 0 });
+      if (r() < 0.22) { stone([a, b, c], (a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, k()); stone([a, c, d], (a[0] + c[0] + d[0]) / 3, (a[1] + c[1] + d[1]) / 3, k()); }   // a broken stone
+      else stone([a, b, c, d], cx, cy, k());
+    }
+    // leaf litter blown across, darker damp patches
+    for (let q = 0; q < 120; q++) { const x = r() * W, y = r() * H; g.fillStyle = rgba(r() < 0.5 ? [120, 72, 30] : [90, 64, 30], 0.8 + r() * 0.4, 0.75); g.beginPath(); g.ellipse(x, y, 2 + r() * 3.5, 1 + r() * 1.6, r() * 3, 0, 7); g.fill(); }
+    blot(g, W, H, 14, 'rgba(30,34,20,0.18)', 20, 60, r);
     for (let k = 0; k < 3000; k++) { g.fillStyle = r() < 0.5 ? 'rgba(30,28,20,0.16)' : 'rgba(210,204,180,0.1)'; g.fillRect(r() * W, r() * H, 1.5, 1.5); }
   });
   return { map, ...(tier() ? {} : { normalMap: normalFrom(hc, 3), normalScale: new THREE.Vector2(1, 1) }) };
@@ -390,6 +458,18 @@ function emberTex() {
   });
 }
 // river water: ripples (scrolled along the flow)
+/* [design] the river's own surface: silty olive-brown water with clouds of suspended mud, long flow lines running
+   downstream (the map scrolls along v), bright sky glints on the crests, foam and leaf scraps caught in the current */
+function riverTex() {
+  const r = rng(89);
+  return canvas(256, 512, (g, w, h) => {
+    g.fillStyle = '#3e4a34'; g.fillRect(0, 0, w, h);
+    blot(g, w, h, 40, 'rgba(110,96,60,0.35)', 20, 70, r); blot(g, w, h, 30, 'rgba(24,40,30,0.4)', 20, 70, r);
+    for (let k = 0; k < 220; k++) { const x = r() * w, y = r() * h, L = 30 + r() * 90; g.strokeStyle = `rgba(${r() < 0.55 ? '200,214,196' : '18,30,24'},${0.08 + r() * 0.18})`; g.lineWidth = 0.8 + r() * 1.8; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + (r() - 0.5) * 10, y + L * 0.3, x + (r() - 0.5) * 10, y + L * 0.6, x + (r() - 0.5) * 8, y + L); g.stroke(); }
+    for (let k = 0; k < 160; k++) { g.fillStyle = `rgba(240,244,232,${0.2 + r() * 0.35})`; g.beginPath(); g.ellipse(r() * w, r() * h, 0.8 + r() * 2.2, 2 + r() * 5, 0, 0, 7); g.fill(); }
+    for (let k = 0; k < 40; k++) { g.fillStyle = r() < 0.5 ? 'rgba(120,84,40,0.8)' : 'rgba(70,96,40,0.8)'; g.beginPath(); g.ellipse(r() * w, r() * h, 1.5 + r() * 2.5, 1 + r() * 1.2, r() * 3, 0, 7); g.fill(); }
+  });
+}
 function rippleTex() {
   const r = rng(88);
   return canvas(256, 256, (g, w, h) => {
@@ -665,7 +745,7 @@ export function jungleKit(K) {
   const forestEnv = envCube('#b4c4c0', '#6a7c58', '#1c2616', '#10140c'), caveEnv = envCube('#8c9088', '#7a7e74', '#50524a', '#383834'), lakeEnv = envCube('#2a2e2a', '#22261f', '#141712', '#0c0e0c');   // (the cave's: a dull grey fill, as the sky env lit it before, without the blue sky in the wet rock)
   const stone = stoneTex(11, 0.55), stone2 = stoneTex(23, 0.3), cave = caveRockTex(5), flags = flagTex(29), ripN = tier() ? null : rippleNormal();
   const M = {
-    jStone: std({ ...stone, color: 0xd8d4c4, roughness: 0.95 }),
+    jStone: std({ ...stone, color: 0xc8c8b8, roughness: 0.95 }),   /* [design] greyer */
     jStone2: std({ ...stone2, color: 0xc8c0b0, roughness: 0.95 }),
     jCave: std({ ...cave, color: 0x9a948a, roughness: 0.8, metalness: 0.05, envMap: caveEnv, emissive: 0x8a8070, emissiveMap: cave.map, emissiveIntensity: 0.85 }),   // [push] a faint bounce fill (emissive, no light): the cave rock never prints as a black hole
     jCaveWet: std({ ...cave, color: 0x6a6660, roughness: 0.35, metalness: 0.1, envMap: caveEnv, emissive: 0x8a8070, emissiveMap: cave.map, emissiveIntensity: 0.6 }),   // [push]
@@ -686,7 +766,7 @@ export function jungleKit(K) {
     jPalmBark: std({ ...K.TX.relief(K.TX.barkTexture('pine'), 1.0), color: 0xd4c6aa, roughness: 0.95 }),
     jEndGrain: std({ map: endGrainTex(), roughness: 0.9 }),
     jFall: new THREE.MeshStandardMaterial({ map: fallTex(), transparent: true, depthWrite: false, roughness: 0.1, side: THREE.DoubleSide, envMapIntensity: 1.2 }),
-    jRiver: new THREE.MeshStandardMaterial({ envMap: forestEnv, map: rippleTex(), color: 0x7c8c70, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.9, envMapIntensity: 1.5, vertexColors: true, ...(ripN ? { normalMap: ripN, normalScale: new THREE.Vector2(0.6, 0.6) } : {}) }),
+    jRiver: new THREE.MeshStandardMaterial({ envMap: forestEnv, map: riverTex() /* [design] */, color: 0xa4a88e, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.9, envMapIntensity: 1.5, vertexColors: true, ...(ripN ? { normalMap: ripN, normalScale: new THREE.Vector2(0.9, 0.9) } : {}) }),
     jSea: new THREE.MeshStandardMaterial({ map: rippleTex(), color: 0x6a9aa8, roughness: 0.05, metalness: 0.25, transparent: true, opacity: 0.92, envMapIntensity: 1.8, ...(ripN ? { normalMap: ripN.clone(), normalScale: new THREE.Vector2(0.5, 0.5) } : {}) }),
     jFoam: new THREE.MeshStandardMaterial({ map: foamTex(), transparent: true, depthWrite: false, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     // [realism] black still water lit from below: a mottled glow deep in the middle, no bright sky in it (the env map
@@ -704,7 +784,8 @@ export function jungleKit(K) {
     jRedLed: std({ color: 0x401010, emissive: 0xff2010, emissiveIntensity: 0 }),
     jFlame: new THREE.MeshBasicMaterial({ map: flameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }),
     jEmber: std({ map: emberTex(), emissiveMap: null, emissive: 0xff6a20, emissiveIntensity: 0.6, roughness: 1 }),
-    jFlag: std({ ...flags, color: 0xd8d0c0, roughness: 0.92 }),
+    jTemple: std({ ...templeTex(37), color: 0xd0d0c0, roughness: 0.95 }),   /* [design] */
+    jFlag: std({ ...flags, color: 0xc4c2b4, roughness: 0.92 }),   /* [design] greyer: it read as yellow tile in the sun */
     jCliff: std({ ...cave, color: 0xc8beac, roughness: 0.9 }),   // ([fix100] its maps are cloned + tiled 3× below)
     jFridge: std({ map: propTex('fridge'), roughness: 0.35 }),
     jCooler: std({ map: propTex('cooler'), roughness: 0.5 }),
@@ -727,7 +808,7 @@ export function jungleKit(K) {
   for (const k of ['map', 'normalMap', 'roughnessMap']) if (M.jCliff[k]) { M.jCliff[k] = M.jCliff[k].clone(); M.jCliff[k].repeat.set(3, 2.5); M.jCliff[k].needsUpdate = true; }
   M.jEmber.emissiveMap = M.jEmber.map;
   Object.assign(K.MAT, M);
-  Object.assign(K.TILE, { jStone: 2.2, jStone2: 2.2, jCave: 4.5, jCaveWet: 7, jCaveFloor: 2.5, jTent: 2, jTent2: 2, jTentBlue: 2, jThatch: 2, jPole: 2, jRope: 0.5, jSand: 6, jRuinDark: 3.2, jFlag: 4, jCliff: 2.8, jShelf: 1.5, jMetalDark: 1.5, jCanvasGreen: 2, jTarp: 2 });
+  Object.assign(K.TILE, { jStone: 2.2, jStone2: 2.2, jCave: 4.5, jCaveWet: 7, jCaveFloor: 2.5, jTent: 2, jTent2: 2, jTentBlue: 2, jThatch: 2, jPole: 2, jRope: 0.5, jSand: 6, jRuinDark: 3.2, jFlag: 5, jTemple: 3.2, jCliff: 2.8, jShelf: 1.5, jMetalDark: 1.5, jCanvasGreen: 2, jTarp: 2 });
   const G = {
     giant: [giantTree(3, 26), giantTree(8, 30), giantTree(14, 22), giantTree(19, 28), giantTree(27, 24), giantTree(33, 32), giantTree(41, 25)],
     mid: [giantTree(52, 13, true), giantTree(57, 15, true), giantTree(63, 11, true), giantTree(68, 14, true)],

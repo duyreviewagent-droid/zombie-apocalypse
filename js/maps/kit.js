@@ -37,6 +37,9 @@
      ambient: 'desert' | 'jungle' | 'prison' | 'city' | 'suburb',   // ambience sound set (audio.js picks it up)
      names:   { lz, town, ... },                // any names your story wants
      notes:   [{ x, z, y, id }],                // optional: where story notes lie (main.js puts them in containers)
+     sky:     { day: { zen, hor, fog }, night: { hor, glow, hemi, fog }, cloud, overcast, maxBlue, mood }   // [design]
+                                                // optional: the sky this map wants (weather.js may respect it when it
+                                                // re-tints the sky; maxBlue caps how blue a clear day may go)
    }
 
    ------------------------------------------------------------------------------------------------ K: THE HELPERS

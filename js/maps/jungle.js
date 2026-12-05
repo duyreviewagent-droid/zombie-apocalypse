@@ -55,6 +55,8 @@ function heightAt(x, z) {
 export function buildMap(K) {
   const { THREE } = K;
   K.bounds(-140, -146, 140, 152);
+  /* [design] Rio Verde's own air: the humid green-grey sky taken in full, a little more haze */
+  if (K.W && K.W.PRESETS && K.W.PRESETS.jungle) Object.assign(K.W.PRESETS.jungle, { full: true, hor: 0xaebc9e, fogMul: 1.75 });
   K.preset('jungle');
   const J = jungleKit(K), M = J.M, G = J.G, W = K.W;
   K.TILE.rock ??= 4;
@@ -645,6 +647,14 @@ export function buildMap(K) {
   for (let i = 0; i < 90; i++) { const x = rr(-132, 132), z = rr(-92, 104); if (!free(x, z, 1)) continue; K.rock(x, z, rr(0.4, 1.9)); }
   // hanging vine curtains between the trees along the trails (they sway; not solid)
   for (let i = 0; i < 160; i++) { const x = rr(-130, 130), z = rr(-90, 104), d = trailD(x, z); if (d < 3 || d > 9 || cleared(x, z) || riverD(x, z) < 8) continue; K.inst(G.vineCard, M.jVine, mat4(x, rr(6, 10), z, R() * 6, rr(1, 2), rr(4, 8), 1), false); }
+  /* [design] the ridges east and west (and past the bounds) were bare litter slopes: ferns, palms and canopy trees climb
+     them now, following the terrain (phones: none of it — their cost stays as it was) */
+  { const lowT = K.TX && K.TX.tier ? K.TX.tier() > 1 : false, RG = rng(8123), r2 = (a, b) => a + RG() * (b - a);   // (its own random stream: nothing after it moves, on any device)
+    if (!lowT) for (let i = 0; i < 1100; i++) { const sd = RG() < 0.5 ? -1 : 1, x = sd * r2(112, 185), z = r2(-104, 160), s2 = r2(0.8, 1.6); if (T(x, z) < -0.2) continue; K.inst(G.fern[RG() < 0.6 ? 0 : 1], M.jFern, mat4(x, T(x, z), z, RG() * 6, s2, s2, s2), false); }
+    if (!lowT) for (let i = 0; i < 300; i++) { const sd = i % 2 ? 1 : -1, x = sd * r2(141, 195), z = r2(-100, 175), y = T(x, z), ry = RG() * 6.28; if (y < 0.3) continue;
+      if (RG() < 0.4) { const p = G.palm[i % 3], sw = r2(0.85, 1.1), sh = r2(0.9, 1.3); K.inst(p.trunk, M.jPalmBark, mat4(x, y - 0.3, z, ry, sw, sh, sw)); K.inst(p.fronds, i % 3 ? M.jPalm : M.jPalm2, mat4(x, y - 0.3, z, ry, sw, sh, sw), false); }
+      else { const t = G.mid[i % G.mid.length], sw = r2(0.9, 1.3), sh = r2(0.9, 1.3); K.inst(t.bark, M.jBark, mat4(x, y - 0.3, z, ry, sw, sh, sw)); K.inst(t.leaf, leafMs[i % 3], mat4(x, y - 0.3, z, ry, sw, sh, sw)); } }
+  }
   // palms and sea grapes along the beach
   for (let i = 0; i < 70; i++) {
     const x = rr(-136, 136), z = rr(103, 116); if (Math.abs(x - 40) < 5 || riverD(x, z) < 9 || inRect([14, 100, 50, 118], x, z) || inRect([44, 88, 72, 106], x, z)) continue;
@@ -808,6 +818,16 @@ export function buildMap(K) {
   {
     const H = K.room(27, 108.5, 7, 5, 0, { h: 2.7, mat: 'plank', inMat: 'plank', floor: 'floorWood', roof: 'gable', roofMat: 'jThatch', ridge: 1.4, doors: [{ side: 'n', at: 1.5, w: 0.95, dir: -1, col: 0x3a5a6a }], windows: [{ side: 'e', at: 0, w: 1.0 }, { side: 'w', at: 0.5, w: 1.0 }, { side: 's', at: -1.5, w: 1.4 }], name: 'the harbour shack', home: false, inside: [[0, 0], [-1.8, -0.6]] });
     void H;
+    { /* [design] the shack was a plain box: corner log piles under it, a thatch fringe at the eaves, a plank porch on the dock
+         side under a lean-to of thatch on two poles, a bench and coiled rope by the door */
+      for (const [cx, cz] of [[23.5, 106], [30.5, 106], [23.5, 111], [30.5, 111], [27, 106], [27, 111]]) K.inst(G.pole, M.jPalmBark, mat4(cx, -0.4, cz, 0, 4.2, 0.75, 4.2));
+      for (const sz of [-1, 1]) K.box(27, 2.5, 108.5 + sz * 2.85, 3.95, 2.72, 0.42, 0, f => f === 'bot' ? 'jPole' : 'jThatch');
+      K.deck(27, 112.3, 3.6, 1.25, 0, 0.16, { mat: 'plank' });
+      K.xadd(new THREE.BoxGeometry(7.6, 0.16, 2.9), M.jThatch, mat4(27, 2.42, 112.4, 0, 1, 1, 1, 0.22));
+      for (const px of [23.6, 30.4]) { K.inst(G.pole, M.jPalmBark, mat4(px, 0, 113.5, 0, 1.6, 2.2, 1.6)); K.solid(px, 113.5, 0.1, 0.1, 0, 2.2, 'wood'); }
+      K.block(25.4, 0.16, 111.75, 0.9, 0.58, 0.2, 0, 'plank', 'wood', true);
+      K.xadd(G.drum, M.jRope || M.jPole, mat4(29.6, 0.16, 112.6, 0, 0.7, 0.18, 0.7), false);
+    }
     D.abox(JA, { nz: 'supplies', pz: 'supplies', side: 'olive', top: 'olive' }, 24.6, 0, 110, 0.8, 0.9, 0.35, 0); K.solid(24.6, 110, 0.8, 0.35, 0, 0.9, 'wood'); K.container('shelf', 24.6, 110.1, 0.9, 'Bait shelf', 0);
     D.abox(D.A, { pz: 'cabWood2', nz: 'cabWood2', side: 'white', top: 'white' }, 29.8, 0, 106.7, 0.5, 1.6, 0.25, 0); K.solid(29.8, 106.7, 0.5, 0.25, 0, 1.6, 'wood'); K.container('cabinet', 29.8, 107, 0.9, 'Tool cupboard', Math.PI);
     D.face(JA, 'tools', 27.4, 1.55, 110.84, Math.PI, 1.3, 1.0);
@@ -1005,7 +1025,17 @@ export function buildMap(K) {
     // (each tier is solid, with a notch where the stair runs up its south face, so the stair is never blocked)
     const SW = 1.45;
     for (const [half, y] of tiers) {
-      K.box(cx, 0, cz, half, y, half, 0, 'jStone'); K.deck(cx, cz, half, half, 0, y, { draw: false, climb: true });
+      K.box(cx, 0, cz, half, y, half, 0, f => f === 'top' ? 'jStone2' : f === 'bot' ? null : 'jTemple'); K.deck(cx, cz, half, half, 0, y, { draw: false, climb: true });   /* [design] carved tier faces */
+      { /* [design] a projecting cornice round each tier's top (split where the stair runs up the south face), a plinth at the foot */
+        const co = 0.14, ct = 0.22, sx2 = SW + 0.2;
+        K.box(cx, y - ct, cz - half - co / 2, half + co, y, co / 2, 0, f => f === 'bot' ? 'jRuinDark' : 'jStone2');
+        for (const sd of [-1, 1]) { K.box(cx + sd * (half + co / 2), y - ct, cz, co / 2, y, half, 0, f => f === 'bot' ? 'jRuinDark' : 'jStone2'); K.box(cx + sd * (sx2 + half + co) / 2, y - ct, cz + half + co / 2, (half + co - sx2) / 2, y, co / 2, 0, f => f === 'bot' ? 'jRuinDark' : 'jStone2'); }
+        if (y < 2) for (const [bxx, bzz, hx2, hz2] of [[cx, cz - half - 0.12, half + 0.24, 0.12], [cx - half - 0.12, cz, 0.12, half], [cx + half + 0.12, cz, 0.12, half]]) K.box(bxx, 0, bzz, hx2, 0.32, hz2, 0, f => f === 'bot' ? null : 'jStone2');
+        // vines spilling over the cornice on every side, ferns rooted in the ledge
+        for (let k = 0; k < 7; k++) { const sd = k % 4, t = rr(-half + 0.8, half - 0.8); if (sd === 2 && Math.abs(t) < sx2 + 0.4) continue;
+          const [vx, vz, vy] = sd === 0 ? [cx + t, cz - half - co - 0.02, Math.PI] : sd === 1 ? [cx + half + co + 0.02, cz + t, Math.PI / 2] : sd === 2 ? [cx + t, cz + half + co + 0.02, 0] : [cx - half - co - 0.02, cz + t, -Math.PI / 2];
+          K.inst(G.vineCard, M.jVine, mat4(vx, y - 0.04, vz, vy, rr(0.7, 1.3), rr(0.9, 1.5), 1), false); }
+      }
       const zf = cz + half, zn = zf - 1.2;
       K.solid(cx, (cz - half + zn) / 2, half, (zn - (cz - half)) / 2, 0, y, 'concrete');
       for (const sd of [-1, 1]) { const x0 = cx + sd * SW, x1 = cx + sd * half; K.solid((x0 + x1) / 2, (zn + zf) / 2, Math.abs(x1 - x0) / 2, 0.6, 0, y, 'concrete'); }
@@ -1169,6 +1199,7 @@ export function buildMap(K) {
   W.jungle = { SPOTS, bridges, cave: caveSet };
   return {
     name: 'Rio Verde', start: START, lz: LZ, lzName: 'the north dock', spawns, bounds: W.bounds, preset: 'jungle', ambient: 'jungle',
+    sky: { day: { zen: 0x56706a, hor: 0xaebc9e, fog: 0x7c8e78 }, cloud: 0.72, overcast: true, maxBlue: 0.35, night: { hemi: 0x6a8478, fog: 0x1a2420 }, mood: 'humid-green' },   /* [design] info.sky (see prison.js) */
     names: { lz: 'the north dock', town: 'Rio Verde', boat: 'the RIO LENTO', camp: 'the Halvorsen camp', cave: 'the Throat', radio: 'the cave radio' },
     notes, spots: SPOTS, radio: radioSpot,
   };

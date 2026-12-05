@@ -323,9 +323,12 @@ function model(k) {
   return g;
 }
 // the see-through copy you walk into place
-const GHOST_OK = std({ color: 0x7dff8a, transparent: true, opacity: 0.38, depthWrite: false, emissive: 0x1e6a28 });
-const GHOST_NO = std({ color: 0xff5a4a, transparent: true, opacity: 0.38, depthWrite: false, emissive: 0x6a1a14 });
-function ghostOf(k) { const g = model(k); g.traverse(o => { if (o.isMesh) { o.material = GHOST_OK; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 5; } }); return g; }
+const GHOST_OK = std({ color: 0x9dffb0, transparent: true, opacity: 0.3, depthWrite: false, emissive: 0x2fa046, emissiveIntensity: 0.9, roughness: 0.4 });   // [design] a cleaner hologram: softer fill...
+const GHOST_NO = std({ color: 0xff7a66, transparent: true, opacity: 0.3, depthWrite: false, emissive: 0x8a2418, emissiveIntensity: 0.9, roughness: 0.4 });
+const GHOST_EDGE = new THREE.LineBasicMaterial({ color: 0xbfffc8, transparent: true, opacity: 0.85, depthWrite: false });   // [design] ...with bright outlines
+function ghostOf(k) { const g = model(k); const add = []; g.traverse(o => { if (o.isMesh) { o.material = GHOST_OK; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 5; if (o.geometry) add.push(o); } });
+  for (const o of add) { try { const l = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), GHOST_EDGE); l.renderOrder = 6; l.userData.ghostEdge = true; o.add(l); } catch (e) { } }   // [design]
+  return g; }
 
 // ---- the mark: a rag flag on a stick over the door, and SAFE sprayed on the wall beside it
 let sprayTex = null;
@@ -409,7 +412,7 @@ function startPlacing(k) {
   cancelBtn(true);
   A.think(A.touch ? `Walk the ${DEF[k].name.toLowerCase()} into place, then tap USE.` : `Walk the ${DEF[k].name.toLowerCase()} into place, turn to aim it — E puts it down. Esc cancels.`, 3.2);
 }
-function stopPlacing() { if (!PL) return; PL.g.removeFromParent(); PL = null; cancelBtn(false); }
+function stopPlacing() { if (!PL) return; PL.g.removeFromParent(); PL.g.traverse(o => { if (o.userData.ghostEdge) o.geometry.dispose(); }); /* [design] */ PL = null; cancelBtn(false); }
 let cbEl = null;
 function cancelBtn(on) {
   if (on && !cbEl) {
@@ -472,7 +475,7 @@ function placingFrame(dt) {
   const D = DEF[PL.k], fwd = G.camYaw ?? S.yaw, fx = Math.sin(fwd), fz = Math.cos(fwd);   // (G.camYaw: the way the camera looks)
   const yaw = fwd + Math.PI;   // the front (+z) of it faces you
   PL.x = S.pos.x + fx * (D.dist + 0.25); PL.z = S.pos.z + fz * (D.dist + 0.25); PL.fy = S.gy || 0; PL.yaw = yaw;
-  if ((PL.t -= dt) <= 0) { PL.t = LOW ? 0.12 : 0.06; PL.why = fits(PL.k, PL.x, PL.z, PL.yaw, PL.fy); PL.ok = !PL.why; const m = PL.ok ? GHOST_OK : GHOST_NO; PL.g.traverse(o => { if (o.isMesh) o.material = m; }); }
+  if ((PL.t -= dt) <= 0) { PL.t = LOW ? 0.12 : 0.06; PL.why = fits(PL.k, PL.x, PL.z, PL.yaw, PL.fy); PL.ok = !PL.why; const m = PL.ok ? GHOST_OK : GHOST_NO; PL.g.traverse(o => { if (o.isMesh) o.material = m; }); GHOST_EDGE.color.setHex(PL.ok ? 0xbfffc8 : 0xffb0a0); }   // [design] the outline turns red too
   PL.g.position.set(PL.x, PL.fy + 0.01, PL.z); PL.g.rotation.y = PL.yaw;
 }
 
@@ -499,7 +502,7 @@ function openMenu() {
   panel('Your safehouse', (host, box) => {
     const H = houseRec(); if (!H) { host.close(null); return; }
     const rows = KINDS.map(k => { const D = DEF[k], on = !!ST.objs[k];
-      return `<div class="shr"><span class="em">${D.em}</span><span class="tx"><b>${D.name}</b><small>${D.does}</small></span>${on ? btn('Move', `data-a="place" data-k="${k}"`) + btn('Pick up', `data-a="pickup" data-k="${k}"`, 'alt') : btn('Place', `data-a="place" data-k="${k}"`, 'go')}</div>`; }).join('');
+      return `<div class="shr"><span class="em">${({ stash: icon('box'), bed: icon('moon'), gen: icon('battery'), rain: icon('water'), bench: icon('gear') })[k] || D.em}</span><span class="tx"><b>${D.name}</b><small>${D.does}</small></span>${on ? btn('Move', `data-a="place" data-k="${k}"`) + btn('Pick up', `data-a="pickup" data-k="${k}"`, 'alt') : btn('Place', `data-a="place" data-k="${k}"`, 'go')}</div>`; }).join('');   // [design] line icons, not emoji
     const n = Object.values(ST.stash).reduce((a, b) => a + b, 0);
     box.innerHTML = `<div class="shs">${esc(ST.name)} · stash ${n} item${n === 1 ? '' : 's'}${ST.objs.gen ? ` · fuel ${fuelTxt()}` : ''}${ST.objs.rain ? ` · water ${Math.floor(ST.water || 0)}/${WATER_CAP}` : ''}</div>${rows}
       <div class="shf">${btn(sure ? 'Tap again: abandon it (the stash is lost)' : 'Abandon safehouse', 'data-a="abandon"', 'bad')}</div>`;
@@ -888,7 +891,7 @@ export function craftK() {
 // ================================================================ styles
 function injectCSS() {
   if (document.getElementById('shCss')) return;
-  const s = document.createElement('style'); s.id = 'shCss';
+  const s = document.createElement('style'); s.id = 'shCss';   /* [design] the line icons (were emoji) are styled in css/hud.css */
   s.textContent = `
 #actGame .shUI { width: 100%; display: flex; flex-direction: column; gap: 8px; font-family: Oswald, system-ui, sans-serif; }
 #actGame .shs { font-size: 14px; opacity: .85; text-align: center; overflow-wrap: anywhere; } #actGame .shs .on, #actGame .shUI .on { color: #8fe08a; }

@@ -114,9 +114,9 @@ function sandTex() {
     g.fillStyle = '#d2b083'; g.fillRect(0, 0, w, h);
     blotch(g, w, h, 40, 'rgba(236,206,160,0.35)', 30, 90, r); blotch(g, w, h, 40, 'rgba(170,130,90,0.25)', 30, 90, r);
     // wind ripples
-    g.strokeStyle = 'rgba(150,112,72,0.22)'; g.lineWidth = 2;
+    g.strokeStyle = 'rgba(150,112,72,0.09)'; g.lineWidth = 2;   /* [design] fainter: the fine stripes made moire */
     for (let y = -20; y < h + 20; y += 9) { g.beginPath(); for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin(x * 0.05 + y * 0.3) * 4 + Math.sin(x * 0.013 + y) * 6); g.stroke(); }
-    g.strokeStyle = 'rgba(250,230,190,0.18)';
+    g.strokeStyle = 'rgba(250,230,190,0.07)';
     for (let y = -16; y < h + 20; y += 9) { g.beginPath(); for (let x = 0; x <= w; x += 8) g.lineTo(x, y + 2 + Math.sin(x * 0.05 + y * 0.3) * 4 + Math.sin(x * 0.013 + y) * 6); g.stroke(); }
     speckle(g, w, h, 14000, ['rgba(120,90,60,0.5)', 'rgba(255,240,210,0.5)', 'rgba(90,70,50,0.4)'], r, 1.2);
     for (let i = 0; i < 120; i++) { g.fillStyle = rgb([130, 110, 90], 0.7 + r() * 0.5); g.beginPath(); g.ellipse(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2, r() * 3, 0, 7); g.fill(); }   // pebbles
@@ -134,12 +134,12 @@ function sandRippleHeight() {
   }
   g.putImageData(img, 0, 0); return c;
 }
-function rockTex() {
+function rockTex(pal = null) {   /* [design] pal: the boulders' own, duller strata (+ dark desert varnish) */
   const r = rng(71);
   return canvas(512, 512, (g, w, h) => {
     // mesa strata: bands of rust, ochre and bone, eroded edges
     let y = 0, prev = null; while (y < h) {
-      const bh = 10 + r() * 40, k = r(), c = k < 0.33 ? [168, 92, 58] : k < 0.66 ? [190, 136, 90] : [206, 172, 136], kk = 0.86 + r() * 0.2;
+      const bh = 10 + r() * 40, k = r(), P3 = pal || [[168, 92, 58], [190, 136, 90], [206, 172, 136]], c = k < 0.33 ? P3[0] : k < 0.66 ? P3[1] : P3[2], kk = 0.86 + r() * 0.2;
       const gr = g.createLinearGradient(0, y - 6, 0, y + bh); gr.addColorStop(0, prev || rgb(c, kk)); gr.addColorStop(Math.min(0.5, 12 / bh), rgb(c, kk)); gr.addColorStop(1, rgb(c, kk * 0.94));
       g.fillStyle = gr; g.fillRect(0, y - 6, w, bh + 7); prev = rgb(c, kk * 0.94); y += bh;
     }
@@ -148,6 +148,7 @@ function rockTex() {
     blotch(g, w, h, 40, 'rgba(120,70,40,0.18)', 20, 80, r); blotch(g, w, h, 30, 'rgba(230,200,160,0.14)', 20, 80, r);
     for (let i = 0; i < 60; i++) { g.strokeStyle = 'rgba(70,40,24,0.35)'; g.lineWidth = 1 + r() * 2; g.beginPath(); let x = r() * w, yy = r() * h; g.moveTo(x, yy); for (let k = 0; k < 5; k++) { yy += 6 + r() * 20; x += (r() - 0.5) * 10; g.lineTo(x, yy); } g.stroke(); }
     speckle(g, w, h, 12000, ['rgba(60,30,18,0.35)', 'rgba(255,230,200,0.3)'], r, 1.8);
+    if (pal) blotch(g, w, h, 24, 'rgba(58,40,30,0.32)', 16, 70, r);
   });
 }
 function plankTex(col, seed) {
@@ -271,6 +272,39 @@ function scrubTex() {
     for (let i = 0; i < 2600; i++) { const k = r(); g.fillStyle = k < 0.4 ? `rgba(${120 + r() * 30 | 0},${128 + r() * 30 | 0},${80 + r() * 20 | 0},0.9)` : k < 0.75 ? `rgba(${90 + r() * 20 | 0},${100 + r() * 24 | 0},${58 + r() * 16 | 0},0.9)` : `rgba(${170 + r() * 30 | 0},${160 + r() * 24 | 0},${120 + r() * 20 | 0},0.7)`; g.beginPath(); g.ellipse(r() * w, r() * h, 1 + r() * 2.2, 0.6 + r() * 1.2, r() * 3, 0, 7); g.fill(); }
   });
 }
+/* [design] desert scrub as it really grows: a spray of grey-brown twigs from one root, dusty olive leaf clusters toward
+   the tips, sky showing through (alpha cards) — not a solid camouflage-printed lump */
+function scrubCardTex() {
+  const r = rng(95), cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d');
+  const tips = [];
+  const branch = (x, y, a, len, w, d) => {
+    const x1 = x + Math.cos(a) * len, y1 = y - Math.sin(a) * len;
+    g.strokeStyle = rgb([92 + r() * 20, 80 + r() * 16, 64 + r() * 12], 1, 1); g.lineWidth = w; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + x1) / 2 + (r() - 0.5) * len * 0.3, (y + y1) / 2, x1, y1); g.stroke();
+    if (d <= 0 || len < 10) { tips.push([x1, y1]); return; }
+    const n = 2 + (r() < 0.4 ? 1 : 0); for (let i = 0; i < n; i++) branch(x1, y1, a + (r() - 0.5) * 1.1, len * (0.62 + r() * 0.2), Math.max(0.8, w * 0.68), d - 1);
+    if (r() < 0.5) tips.push([x1, y1]);
+  };
+  for (let i = 0; i < 7; i++) branch(128 + (r() - 0.5) * 16, 254, Math.PI / 2 + (i - 3) * 0.24 + (r() - 0.5) * 0.2, 46 + r() * 26, 3.2, 4);
+  for (const [x, y] of tips) for (let k = 0; k < 9; k++) {
+    const t = r(), c = t < 0.45 ? [118, 126, 78] : t < 0.8 ? [96, 106, 62] : [162, 158, 118];
+    g.fillStyle = rgb(c, 0.85 + r() * 0.3, 1); g.beginPath(); g.ellipse(x + (r() - 0.5) * 22, y + (r() - 0.5) * 16, 1.6 + r() * 2.4, 1 + r() * 1.3, r() * 3, 0, 7); g.fill();
+  }
+  // darker inside / lower (the shade of the bush itself), dusty at the foot
+  g.globalCompositeOperation = 'source-atop';
+  const gr = g.createLinearGradient(0, 40, 0, 256); gr.addColorStop(0, 'rgba(255,245,220,0.08)'); gr.addColorStop(0.7, 'rgba(20,18,10,0.18)'); gr.addColorStop(1, 'rgba(150,120,80,0.35)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  g.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// [design] a pebble: dusty limestone / basalt / quartz greys and tans (the strata texture made the scree look like orange chips)
+function pebbleTex() {
+  const r = rng(96);
+  return canvas(256, 256, (g, w, h) => {
+    g.fillStyle = '#9a8f80'; g.fillRect(0, 0, w, h);
+    blotch(g, w, h, 30, 'rgba(70,64,58,0.35)', 10, 50, r); blotch(g, w, h, 26, 'rgba(200,186,160,0.3)', 10, 50, r); blotch(g, w, h, 10, 'rgba(150,104,70,0.25)', 14, 40, r);
+    speckle(g, w, h, 6000, ['rgba(40,36,32,0.4)', 'rgba(235,225,205,0.35)', 'rgba(120,110,96,0.5)'], r, 1.6);
+  });
+}
 // the alfalfa in the garden plots: a clump of green blades on a clear background (alpha-tested crossed cards)
 function cropTex() {
   const r = rng(95);
@@ -390,7 +424,7 @@ export function makeMats(TX) {
   if (!low) { const sn = TX.normalFromHeight(sandRippleHeight(), 2.2); sn.wrapS = sn.wrapT = THREE.RepeatWrapping; M.sand.normalMap = sn; M.sand.normalScale = new THREE.Vector2(0.9, 0.9); }   // [fix100] real wind ripples in relief   // [realism] ripples and pebbles in relief (desktop)
   M.rock = std({ ...rel(rockTex(), 1.0, 2.2), roughness: 1 });
   // the boulders: the same strata, a touch paler and dustier (sun-bleached sandstone)
-  M.boulder = std({ ...rel(rockTex(), 1.2, 2.6), color: 0xeadcc4, roughness: 1 });
+  M.boulder = std({ ...rel(rockTex([[150, 112, 86], [172, 146, 116], [196, 182, 158]]), 1.2, 2.6), color: 0xeadcc4, roughness: 1 });   /* [design] duller strata + varnish: they read as orange plastic chips */
   M.beam = std({ ...rel(woodTex(), 0.8, 2.2), roughness: 0.9 });   // [realism] split, checked grain in relief
   M.blueWood = std({ map: plankTex([46, 92, 140], 131), roughness: 0.8 });
   M.greenWood = std({ map: plankTex([60, 110, 90], 132), roughness: 0.8 });
@@ -433,6 +467,15 @@ export function makeMats(TX) {
   M.glass = new THREE.MeshStandardMaterial({ color: 0xb8c6cc, roughness: 0.05, transparent: true, opacity: 0.3, depthWrite: false });
   M.black = std({ color: 0x141414, roughness: 0.6 });
   M.rubber = std({ color: 0x181818, roughness: 0.9 });
+  { /* [design] tyre rubber: a chevron tread across the crown (v 0.35..0.65 of the section), moulded sidewall lettering, dust */
+    const tr = (paint) => canvas(256, 128, (g, w, h) => { g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h); g.fillStyle = '#0c0c0c';
+      for (let x = 0; x < w; x += 8) { g.beginPath(); g.moveTo(x, h * 0.36); g.lineTo(x + 5, h * 0.5); g.lineTo(x, h * 0.64); g.lineTo(x + 3, h * 0.64); g.lineTo(x + 8, h * 0.5); g.lineTo(x + 3, h * 0.36); g.fill(); }
+      g.fillStyle = 'rgba(60,60,60,0.8)'; for (let x = 4; x < w; x += 32) { g.fillRect(x, h * 0.12, 14, 3); g.fillRect(x, h * 0.84, 14, 3); }
+      speckle(g, w, h, 2500, ['rgba(160,130,90,0.35)', 'rgba(90,80,60,0.3)'], rng(98), 1.5);
+      if (paint) { const r = rng(99); for (let i = 0; i < 12; i++) { g.fillStyle = `rgba(214,208,192,${0.35 + r() * 0.3})`; g.fillRect(r() * w, h * 0.3, 6 + r() * 30, h * (0.1 + r() * 0.3)); } }   // whitewash, flaking (the strip markers)
+    });
+    M.tyre = std({ map: tr(false), roughness: 0.92 }); M.tyrePaint = std({ map: tr(true), roughness: 0.85 });
+  }
   const fab = (c, sd, hex) => std(TX && TX.fabricTexture ? { map: TX.fabricTexture(c, sd), roughness: 1 } : { color: hex, roughness: 1 });
   M.fabricA = fab([138, 58, 42], 201, 0x8a3a2a); M.fabricB = fab([42, 74, 106], 202, 0x2a4a6a); M.fabricC = fab([216, 200, 160], 203, 0xd8c8a0);
   M.rug0 = std({ map: rugTex(0), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -475,6 +518,8 @@ export function makeMats(TX) {
   for (let i = 0; i < 4; i++) M['goods' + i] = std(TX && TX.productTexture ? { map: TX.productTexture('box', i * 2 + 1), roughness: 0.7 } : { color: [0xa8281e, 0xe8e4d8, 0x2a4a6a, 0xc89a30][i], roughness: 0.7 });
   M.cactus = std({ map: cactusTex(), roughness: 0.85 });
   M.scrub = std({ map: scrubTex(), roughness: 1 });
+  M.scrubCard = std({ map: scrubCardTex(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 });   /* [design] */
+  M.pebble = std({ ...rel(pebbleTex(), 0.8, 2), color: 0xf0e8dc, roughness: 0.95 });   /* [design] */
   M.crop = std({ map: cropTex(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9 });
   M.blood = std({ color: 0x4a0806, roughness: 0.4, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   M.soot = std({ color: 0x141210, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
@@ -536,6 +581,10 @@ export function makeGeo() {
       const lobe = (rr, ox, oz, hh, sd) => { const g = new THREE.IcosahedronGeometry(rr, 1); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = 0.72 + 0.22 * Math.sin(x * 23 + z * 17 + sd) * Math.sin(y * 19 - x * 13) + 0.14 * Math.sin(z * 31 + y * 7 + sd); p.setXYZ(i, x * n + ox, Math.max(-0.02, y * n * hh + rr * 0.35), z * n + oz); } return g; };
       const g = mergeGeometries([lobe(0.42, 0, 0, 1.05, 1), lobe(0.3, 0.26, 0.14, 0.9, 2), lobe(0.28, -0.2, -0.2, 0.85, 3)].map(x => x.toNonIndexed())); g.computeVertexNormals(); return g;
     })(),
+    scrubCard: (() => {   /* [design] three upright cards and three leaning out (a dome of twigs), rooted at y 0 */
+      const a = []; for (let k = 0; k < 3; k++) a.push(new THREE.PlaneGeometry(1.15, 1.0).translate(0, 0.5, 0).rotateY(k * Math.PI / 3 + 0.3));
+      for (let k = 0; k < 3; k++) a.push(new THREE.PlaneGeometry(1.0, 0.85).translate(0, 0.42, 0).rotateX(-0.5).translate(0, 0, 0.12).rotateY(k * Math.PI * 2 / 3));
+      const g = mergeGeometries(a); g.computeBoundingSphere(); return g; })(),
     tuft: (() => { const a = []; for (let k = 0; k < 3; k++) a.push(new THREE.PlaneGeometry(0.7, 0.5).translate(0, 0.25, 0).rotateY(k * Math.PI / 3)); return mergeGeometries(a); })(),
     fruit: new THREE.SphereGeometry(0.06, 8, 6),
     melon: new THREE.SphereGeometry(0.15, 10, 8).scale(1, 0.85, 1.2),
@@ -544,7 +593,9 @@ export function makeGeo() {
     basket: new THREE.CylinderGeometry(0.24, 0.2, 0.16, 14, 1).translate(0, 0.08, 0),
     crate: new THREE.BoxGeometry(0.6, 0.42, 0.42).translate(0, 0.21, 0),
     barrel: new THREE.CylinderGeometry(0.29, 0.29, 0.88, 14).translate(0, 0.44, 0),
-    tire: new THREE.TorusGeometry(0.3, 0.11, 8, 16).rotateX(Math.PI / 2).translate(0, 0.11, 0),
+    tire: (() => { /* [design] a real tyre section (square shoulders, sidewalls, a bead), not a torus: uv v runs round the section, u round the tyre */
+      const P = [[0.2, 0.03], [0.24, 0.0], [0.36, 0.0], [0.405, 0.035], [0.415, 0.11], [0.405, 0.185], [0.36, 0.22], [0.24, 0.22], [0.2, 0.19], [0.2, 0.03]].map(q => new THREE.Vector2(q[0], q[1]));
+      const g = new THREE.LatheGeometry(P, 22); g.computeVertexNormals(); return g; })(),
     cushion: new THREE.BoxGeometry(0.6, 0.12, 0.6).translate(0, 0.06, 0),
     ...lanternGeo(),   // [fix100] lantern (frame+glass, one draw), lanternFrame, lanternGlass
     rug: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -654,10 +705,10 @@ export function sandGround(K, gm) {
         // ripples ~0.55 m apart, crests bent by two layers of noise, running across the prevailing wind
         float ph = dot(w2, vec2(0.83, 0.56)) * 11.5 + sn2(w2 * 0.21) * 7.0 + sn2(w2 * 0.9) * 1.2;
         float aa = clamp(1.0 - fwidth(ph) * 0.35, 0.0, 1.0);
-        sFade = aa * (1.0 - smoothstep(26.0, 70.0, dist)) * sK * (0.55 + 0.45 * sn2(w2 * 0.06));
+        sFade = aa * aa * (1.0 - smoothstep(10.0, 38.0, dist)) * sK * smoothstep(0.25, 0.75, sn2(w2 * 0.07) * 0.7 + sn2(w2 * 0.23 + 5.0) * 0.3);   /* [design] fade sooner, in patches: no moire */
         float s = sin(ph); sCos = cos(ph);
         sRip = s * 0.5 + 0.5; sRip = sRip * sRip;                          // sharp bright crests, wide soft troughs
-        diffuseColor.rgb *= mix(1.0, 0.8 + 0.34 * sRip, sFade);
+        diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * sRip, sFade);   /* [design] lower contrast */
         // big wind-blown drifts: paler crests, darker hollows (long wavelengths, no aliasing)
         float big = sn2(w2 * 0.045 + 3.0) * 0.65 + sn2(w2 * 0.12) * 0.35;
         diffuseColor.rgb *= mix(1.0, 0.9 + 0.2 * big, sK * 0.8);

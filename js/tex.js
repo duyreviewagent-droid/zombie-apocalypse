@@ -659,8 +659,9 @@ export function asphaltTexture() {
   paintNoise(g, N, [[60, 60, 62], [76, 75, 74], [88, 87, 85], [102, 100, 97]], valueNoise(N, [3, 8, 32, 128, 256], 213), 18, r);
   // the aggregate: every pixel a speck of stone or binder, some bigger stones polished pale by tyres, dark voids between
   grain(g, N, N, r, 14, 0.035, 40);
-  for (let k = 0; k < 2600 * S * S; k++) { const v = 96 + r() * 70 | 0, s = (0.8 + r() * 1.6) * S; g.fillStyle = `rgba(${v + 4},${v},${v - 6},${0.3 + r() * 0.45})`; g.fillRect(r() * N, r() * N, s * 1.6, s * (1 + r() * 0.6)); }
-  for (let k = 0; k < 2200 * S * S; k++) { g.fillStyle = `rgba(24,24,26,${0.25 + r() * 0.35})`; g.fillRect(r() * N, r() * N, (1 + r() * 1.5) * S, (1 + r() * 1.2) * S); }   // voids between stones
+  // [design] fine, rounded chips (5-15 mm, not 4 cm pale squares that read as a pixel mosaic up close), low contrast
+  for (let k = 0; k < 3600 * S * S; k++) { const v = 92 + r() * 46 | 0, s = (0.45 + r() * 0.8) * S; g.fillStyle = `rgba(${v + 4},${v},${v - 5},${0.22 + r() * 0.3})`; g.beginPath(); g.ellipse(r() * N, r() * N, s, s * (0.6 + r() * 0.4), r() * 3, 0, 7); g.fill(); }
+  for (let k = 0; k < 2600 * S * S; k++) { g.fillStyle = `rgba(30,30,32,${0.2 + r() * 0.25})`; g.beginPath(); g.ellipse(r() * N, r() * N, (0.4 + r() * 0.6) * S, (0.35 + r() * 0.5) * S, r() * 3, 0, 7); g.fill(); }   // voids between stones
   // utility-cut patches: rectangles of newer, darker, smoother asphalt with a tar-sealed seam round them
   for (let k = 0; k < 2; k++) {
     const x = r() * N, y = r() * N, w = (60 + r() * 120) * S, h = (40 + r() * 90) * S, a = (r() - 0.5) * 0.06;
@@ -674,7 +675,7 @@ export function asphaltTexture() {
     }, [x - 8, y - 8, x + w + 8, y + h + 8]);
   }
   // cracks: long wandering cracks that branch, and one patch of alligator (fatigue) cracking
-  for (let k = 0; k < 9; k++) drawCrack(g, r, N, N, r() * N, r() * N, r() * 6.3, 22 + (r() * 14 | 0), 10 * S, (0.7 + r() * 0.9) * S, 0.35 + r() * 0.2);
+  for (let k = 0; k < 9; k++) drawCrack(g, r, N, N, r() * N, r() * N, r() * 6.3, 22 + (r() * 14 | 0), 10 * S, (0.5 + r() * 0.6) * S, 0.22 + r() * 0.12);   // [design] hairline, lower contrast
   { const cx = r() * N, cy = r() * N, R = 70 * S, P = [];
     for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) P.push([cx + i * R / 3 + (r() - 0.5) * R / 4, cy + j * R / 3 + (r() - 0.5) * R / 4, (r() - 0.5) * 6 * S, (r() - 0.5) * 6 * S]);
     g.lineJoin = 'round';
@@ -690,7 +691,7 @@ export function asphaltTexture() {
   const [rc, rg] = roughCanvas(N);   // [gfx] what's glossy: tar seals and oil; what's rough: the open grit
   // tar-sealed crack repairs: glossy black squiggles laid over a few old cracks
   for (let k = 0; k < 3; k++) {   // each one follows a long, gently wandering crack
-    g.strokeStyle = `rgba(22,22,24,${0.4 + r() * 0.15})`; g.lineWidth = (3 + r() * 2) * S; g.lineJoin = g.lineCap = 'round'; let x = r() * N, y = r() * N, a = r() * 6.3; const segs = [];
+    g.strokeStyle = `rgba(30,29,28,${0.26 + r() * 0.1})`; g.lineWidth = (1.8 + r() * 1.0) * S;   /* [design] thinner, softer tar seals */ g.lineJoin = g.lineCap = 'round'; let x = r() * N, y = r() * N, a = r() * 6.3; const segs = [];
     for (let s = 0; s < 7; s++) { a += (r() - 0.5) * 0.9; const mx = x + Math.cos(a) * 30 * S, my = y + Math.sin(a) * 30 * S; a += (r() - 0.5) * 0.9; const nx = mx + Math.cos(a) * 30 * S, ny = my + Math.sin(a) * 30 * S; segs.push([x, y, mx, my, nx, ny]); x = nx; y = ny; }
     wrap9(g, N, N, () => { g.beginPath(); g.moveTo(segs[0][0], segs[0][1]); for (const s of segs) g.quadraticCurveTo(s[2], s[3], s[4], s[5]); g.stroke(); });
     rg.strokeStyle = 'rgb(136,136,136)'; rg.lineWidth = g.lineWidth * 1.3; rg.lineJoin = rg.lineCap = 'round';   // [gfx] the tar is glossy
@@ -700,7 +701,7 @@ export function asphaltTexture() {
   for (let k = 0; k < 6; k++) {
     const x = r() * N, y = r() * N, s = (10 + r() * 26) * S;
     const B = []; for (let q = 0; q < 6; q++) B.push([x + (r() - 0.5) * s, y + (r() - 0.5) * s * 0.7, s * (0.3 + r() * 0.6), 0.18 + r() * 0.14]);
-    wrap9(g, N, N, () => { for (const [ox, oy, rs, al] of B) { const gr = g.createRadialGradient(ox, oy, 0, ox, oy, rs); gr.addColorStop(0, `rgba(12,12,14,${al})`); gr.addColorStop(1, 'rgba(12,12,14,0)'); g.fillStyle = gr; g.fillRect(ox - rs, oy - rs, rs * 2, rs * 2); } });
+    wrap9(g, N, N, () => { for (const [ox, oy, rs, al] of B) { const gr = g.createRadialGradient(ox, oy, 0, ox, oy, rs); gr.addColorStop(0, `rgba(36,29,22,${al * 0.7})`); gr.addColorStop(1, 'rgba(36,29,22,0)'); g.fillStyle = gr; g.fillRect(ox - rs, oy - rs, rs * 2, rs * 2); } });
     wrap9(rg, N, N, () => { for (const [ox, oy, rs, al] of B) { const gr = rg.createRadialGradient(ox, oy, 0, ox, oy, rs); gr.addColorStop(0, `rgba(140,140,140,${Math.min(1, al * 3.5)})`); gr.addColorStop(1, 'rgba(140,140,140,0)'); rg.fillStyle = gr; rg.fillRect(ox - rs, oy - rs, rs * 2, rs * 2); } });   // [gfx] oil sheen
   }
   // [gfx] the grit: pale tyre-polished stones a little glossier, the dark voids between them rougher; deeper relief
@@ -755,7 +756,16 @@ export function wallpaperTexture(seed, base) {
   g.fillStyle = base; g.fillRect(0, 0, N, N);
   const kind = seed % 3;
   if (kind === 0) for (let x = 0; x < N; x += 32) { g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(x, 0, 12, N); g.fillStyle = 'rgba(0,0,0,0.04)'; g.fillRect(x + 14, 0, 2, N); }
-  else if (kind === 1) for (let y = 0; y < N; y += 32) for (let x = 0; x < N; x += 32) { g.fillStyle = 'rgba(0,0,0,0.06)'; g.beginPath(); g.arc(x + (y / 32 % 2) * 16 + 8, y + 8, 4, 0, 7); g.fill(); }
+  else if (kind === 1) {   // [design] a printed paper, not blurry dots: a fine trellis of tone-on-tone diamonds, a small four-petal sprig in each, a hairline stripe
+    const P = 64;
+    for (let y = 0; y <= N; y += P) for (let x = 0; x <= N; x += P) for (const [ox, oy] of [[0, 0], [P / 2, P / 2]]) {
+      const cx = x + ox, cy = y + oy;
+      g.fillStyle = 'rgba(255,255,255,0.10)'; for (let a = 0; a < 4; a++) { g.beginPath(); g.ellipse(cx + Math.cos(a * Math.PI / 2) * 4.5, cy + Math.sin(a * Math.PI / 2) * 4.5, 4, 2, a * Math.PI / 2, 0, 7); g.fill(); }
+      g.fillStyle = 'rgba(70,50,30,0.10)'; g.beginPath(); g.arc(cx, cy, 1.6, 0, 7); g.fill();
+    }
+    g.strokeStyle = 'rgba(60,44,30,0.05)'; g.lineWidth = 1.2;
+    for (let k = -N; k <= N; k += P) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + N, N); g.stroke(); g.beginPath(); g.moveTo(k + N, 0); g.lineTo(k, N); g.stroke(); }
+  }
   if (kind === 2) {   // paint-roller stipple: very fine speckle plus faint vertical roller lanes
     const id = g.getImageData(0, 0, N, N), d = id.data, lanes = valueNoise(N, [6, 24], seed + 9);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, f = 1 + (r() - 0.5) * 0.035 + (lanes[i] - 0.5) * 0.025; d[k * 4] *= f; d[k * 4 + 1] *= f; d[k * 4 + 2] *= f; }
@@ -765,6 +775,19 @@ export function wallpaperTexture(seed, base) {
   // the odd faint water mark on some walls only
   if (seed % 2) for (let k = 0; k < 2; k++) { const x = r() * N, s = 40 + r() * 80; const gr = g.createLinearGradient(x - s / 2, 0, x + s / 2, 0); gr.addColorStop(0, 'rgba(80,64,40,0)'); gr.addColorStop(0.5, 'rgba(80,64,40,0.02)'); gr.addColorStop(1, 'rgba(80,64,40,0)'); g.fillStyle = gr; g.fillRect(x - s / 2, 0, s, N); }
   return tex(c);
+}
+// [design] the ceiling: flat white drywall with a light orange-peel spray texture, the odd taped seam, and a faint
+// soft shading of age (its own map: the generic detail layer drew wood grain across it). One tile = 3 m.
+let ceilTex = null;
+export function ceilingTexture() {
+  if (ceilTex) return ceilTex;
+  const N = 512, r = rng(611), [c, g] = cv(N);
+  g.fillStyle = '#f2f0ea'; g.fillRect(0, 0, N, N);
+  const n = valueNoise(N, [4, 16, 64, 128], 612), id = g.getImageData(0, 0, N, N), d = id.data;
+  for (let i = 0; i < N * N; i++) { const f = 0.955 + n[i] * 0.06 + (r() - 0.5) * 0.02; d[i * 4] *= f; d[i * 4 + 1] *= f; d[i * 4 + 2] *= f * 0.995; }
+  g.putImageData(id, 0, 0);
+  g.fillStyle = 'rgba(0,0,0,0.018)'; g.fillRect(N / 2 - 10, 0, 20, N);   // a taped seam between two boards
+  return withNormal(tex(c), c, 0.8);
 }
 // painted/stained cabinet wood: fine vertical grain, no board seams (kitchen doors, drawers, TV unit, tables).
 // Multiplied by the material colour, so keep it light; one tile = 1 m.
@@ -968,6 +991,15 @@ export function leafTexture(seed = 3, palette = 'oak') {
       g.restore();
     }
   }
+  return tex(c);
+}
+// [design] the inside of a tree crown: an opaque sheet of shaded leaves (base colour, darker and lighter leaf shapes),
+// so the core seen through the gaps reads as deeper foliage, not a smooth dark ball
+export function leafCoreTexture(base) {
+  const N = 128, r = rng(base[0] * 7 + base[1]), [c, g] = cv(N);
+  g.fillStyle = `rgb(${base[0] * 0.8 | 0},${base[1] * 0.8 | 0},${base[2] * 0.8 | 0})`; g.fillRect(0, 0, N, N);
+  for (let k = 0; k < 700; k++) { const v = 0.55 + r() * 0.75, x = r() * N, y = r() * N, a = r() * 6.28; g.fillStyle = `rgb(${Math.min(255, base[0] * v) | 0},${Math.min(255, base[1] * v) | 0},${Math.min(255, base[2] * v) | 0})`;
+    for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) { g.save(); g.translate(x + dx, y + dy); g.rotate(a); g.beginPath(); g.ellipse(0, 0, 3 + r() * 2, 1.5 + r(), 0, 0, 7); g.fill(); g.restore(); } }
   return tex(c);
 }
 // spray paint on a wall: a message in a hurried hand, drips running down (alpha)

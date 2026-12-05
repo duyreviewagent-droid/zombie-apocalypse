@@ -85,12 +85,16 @@ export function init(ctx) {
   });
   CHAT.setVisible(false); VOICE.setVisible(false);
   if (X.touch) {   // a chat button for thumbs (Enter on a keyboard)
-    chatBtn = document.createElement('button'); chatBtn.id = 'mpChatBtn'; chatBtn.textContent = 'CHAT';
-    chatBtn.style.cssText = 'position:fixed;left:max(22px,env(safe-area-inset-left));bottom:calc(52vh - 38px);z-index:31;display:none;padding:8px 14px;background:rgba(14,13,12,.72);border:1px solid rgba(232,176,74,.55);color:#e8b04a;font:12px Oswald,sans-serif;letter-spacing:.25em;border-radius:3px;touch-action:manipulation';
+    chatBtn = document.createElement('button'); chatBtn.id = 'mpChatBtn'; chatBtn.setAttribute('aria-label', 'Chat'); chatBtn.innerHTML = `${TSVG(TI.say)}<em>CHAT</em>`;   /* [content] design pass: a round icon button like its neighbours */
+    chatBtn.style.cssText = 'position:fixed;left:max(22px,env(safe-area-inset-left));bottom:calc(52vh - 38px);z-index:31;display:none;touch-action:manipulation';
     chatBtn.addEventListener('pointerdown', e => e.stopPropagation());
     chatBtn.onclick = e => { e.stopPropagation(); CHAT.open(); };
     document.body.appendChild(chatBtn);
-    const st = document.createElement('style'); st.textContent = '#zcChat .hint { display: none !important; }'; document.head.appendChild(st);   // (no Enter key on a touch screen: the CHAT button)
+    const st = document.createElement('style'); st.textContent = '#zcChat .hint { display: none !important; }'
+      + ' html body #mpChatBtn { box-sizing: border-box; width: 48px; height: 48px; padding: 0 0 8px !important; border-radius: 50% !important; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10,10,9,.42); border: 1.5px solid rgba(232,176,74,.6); color: #e8b04a; font: 500 8.5px/1 Oswald, sans-serif; letter-spacing: .1em; cursor: pointer; }'
+      + ' html body #mpChatBtn svg { width: 21px; height: 21px; } html body #mpChatBtn em { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); font-style: normal; color: rgba(236,230,218,.85); } html body #mpChatBtn:active { transform: scale(.9); background: rgba(236,230,218,.3); }'
+      + ' html body.tcTTight #mpChatBtn { width: 40px; height: 40px !important; } html body.tcTTight #mpChatBtn svg { width: 18px; height: 18px; } html body.tcTTight #mpChatBtn em { display: none; } html body.tcTTight #mpChatBtn { padding: 0 !important; }';
+    document.head.appendChild(st);   // (no Enter key on a touch screen: the CHAT button)
   }
   addEventListener('pagehide', () => { if (NET.isOnline() && !reloading) NET.leave(); });
   if (window.ZA) window.ZA.MPL = MPL;   // (tests)
@@ -148,7 +152,7 @@ export function who() {
 }
 
 // ---------------------------------------------------------------- every frame (main.js frame(), every state)
-let clientSweepT = 0, hudOn = false;
+let clientSweepT = 0, hudOn = false, micRes = null;
 export function update(dt) {
   NET.update(dt); CHAT.update(dt); VOICE.update(dt);
   REV.update(dt);   // [revive]
@@ -162,7 +166,8 @@ export function update(dt) {
   if (on() && (zluxT -= dt) <= 0) { zluxT = 0.3; shareZlux(); }
   // the in-game chat box and mic button: only in an online game (the lobby has its own chat panel and mic button)
   const show = NET.isOnline() && !NET.lobbyOpen() && (X.G.state !== 'title' || MPL.active());   // [mplobby] + walking round the 3D lobby
-  if (show !== hudOn) { hudOn = show; CHAT.setVisible(show && !!opt('text')); VOICE.setVisible(show && !!opt('voice')); }   // [mplobby] unless the host switched them off
+  if (show !== hudOn) { hudOn = show; CHAT.setVisible(show && !!opt('text')); VOICE.setVisible(show && !!opt('voice')); micRes = null; }   // [mplobby] unless the host switched them off
+  { const r = show && X.G.state === 'result'; if (r !== micRes) { micRes = r; if (show) VOICE.setVisible(!r && !!opt('voice')); } }   /* [content] design pass: the mic badge steps off the result screen (it sat on its stats) */
   if (chatBtn) chatBtn.style.display = NET.isOnline() && on() && opt('text') && ['play', 'dead'].includes(X.G.state) && !CHAT.isTyping() ? '' : 'none';
   // a client never runs dead of its own: anything the story woke up here goes back to sleep (the host's come in as puppets)
   if (isClient() && (clientSweepT -= dt) <= 0) { clientSweepT = 0.25; for (const u of [...Z.list]) if (u.active && !u.netId && !u.puppet) sleep(u); }
@@ -545,7 +550,7 @@ const TCSS = `
 #tmLayer .tma .dm { width: 14px; height: 14px; margin: 0 auto 3px; border: 2px solid var(--c); background: rgba(10,9,8,.6); transform: rotate(45deg); box-shadow: 0 0 6px rgba(0,0,0,.8); }
 #tmLayer .tma b { display: block; font: 400 15px/1 'Bebas Neue', Oswald, sans-serif; letter-spacing: .12em; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
 #tmLayer .tma small { display: block; font: 500 10px/1.2 Oswald, sans-serif; letter-spacing: .14em; color: #d8d1c2; text-shadow: 0 0 3px #000; }
-#tmLayer .tma .ar { position: absolute; left: 50%; top: 7px; width: 0; height: 0; border: 9px solid transparent; border-left: 14px solid var(--c); margin: -9px 0 0 -7px; display: none; filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); }
+#tmLayer .tma .ar { position: absolute; left: 50%; top: 50%; width: 0; height: 0; border: 9px solid transparent; border-left: 14px solid var(--c); margin: -9px 0 0 -7px; display: none; filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); }
 #tmLayer .tma.edge .ar { display: block; } #tmLayer .tma.edge .dm { visibility: hidden; }
 #tmLayer .tma.down { --c: #ff4a3a !important; animation: tmPulse 1s ease-in-out infinite; }
 @keyframes tmPulse { 50% { opacity: .45; } }
@@ -632,6 +637,39 @@ body.phone #tmGive .tgi { padding: 4px 4px 4px 7px; }
 #tmVote kbd { font: 500 10px Oswald; letter-spacing: .1em; padding: 1px 5px; border: 1px solid currentColor; border-radius: 2px; opacity: .7; }
 #tmVote .res { font: 500 13px Oswald; letter-spacing: .08em; color: #d8d1c2; text-align: center; padding: 4px 0; } #tmVote .res.ok { color: #bfe8a0; }
 @media (max-height: 520px) { #tmVote { top: max(54px, calc(env(safe-area-inset-top) + 46px)); width: min(320px, 50vw); padding: 5px 9px 7px; gap: 4px; } #tmVote .vh { gap: 7px; } #tmVote .vh svg { width: 22px; height: 22px; } #tmVote .vh b { font-size: 17px; } #tmVote .vh small { font-size: 9px; letter-spacing: .12em; } #tmVote .pips i { font-size: 10px; padding: 1px 6px 1px 5px; } #tmVote.low { top: auto; bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px)); } #tmVote .vb button { min-height: 38px; font-size: 13px; } #tmVote .res { font-size: 12px; padding: 1px 0; } }
+/* [content] design pass: one look for every team panel — grained dark glass, a gold top edge, soft depth */
+#tmGive, #tmBoard, #tmVote { background: var(--grain, none), linear-gradient(180deg, rgba(26,23,20,.97), rgba(12,11,10,.97)); }
+#tmGive.show, #tmBoard.show { animation: tmIn .28s cubic-bezier(.2,.8,.2,1); } @keyframes tmIn { from { opacity: 0; transform: translate(-50%, -47%); } }
+#tmGive .hd, #tmBoard .hd { background: linear-gradient(180deg, rgba(232,176,74,.08), rgba(232,176,74,0)); }
+#tmGive .x, #tmBoard .x { min-width: 40px; padding: 0; color: #bdb5a5; border-color: rgba(255,255,255,.18); font-size: 15px; }
+#tmGive .x:hover, #tmBoard .x:hover { color: #fff; border-color: #c62a1e; background: rgba(198,42,30,.3); }
+#tmGive .tgi { transition: border-color .12s, background .12s; } #tmGive .tgi:hover { border-color: rgba(232,176,74,.35); background: rgba(232,176,74,.06); }
+#tmGive .tgi svg { padding: 4px; background: rgba(255,255,255,.05); border-radius: 2px; box-sizing: content-box; }
+#tmGive .sec { display: flex; align-items: center; gap: 8px; } #tmGive .sec::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,.08); }
+#tmBoard th { position: sticky; top: 0; background: rgba(18,16,14,.98); }
+#tmBoard tbody tr:nth-child(even) td, .tmRes tbody tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+#tmBoard tr.mvp td, .tmRes tr.mvp td { background: linear-gradient(90deg, rgba(232,176,74,.2), rgba(232,176,74,.05)) !important; }
+#tmBoard .ms, .tmRes .ms { display: flex; align-items: center; justify-content: center; gap: 8px; } #tmBoard .ms::before, #tmBoard .ms::after, .tmRes .ms::before, .tmRes .ms::after { content: ''; width: 34px; height: 1px; background: rgba(232,176,74,.5); }
+.tmRes { background: var(--grain, none), rgba(0,0,0,.35); border-radius: 0 2px 2px 0; }
+#tmSpec { background: var(--grain, none), linear-gradient(180deg, rgba(20,26,32,.92), rgba(10,12,14,.9)); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+#tmSpec .who small { display: flex; align-items: center; justify-content: center; gap: 6px; } #tmSpec .who small::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #e0402e; box-shadow: 0 0 6px #e0402e; animation: tmPulse 1.4s ease-in-out infinite; }
+#tmWheel .wh { background: radial-gradient(circle, rgba(14,13,12,.15) 0 27%, rgba(18,16,14,.86) 28% 69%, rgba(232,176,74,.35) 69.4% 69.8%, rgba(14,13,12,0) 70.5%); }
+#tmWheel .op { background: var(--grain, none), radial-gradient(circle at 50% 35%, rgba(40,36,31,.96), rgba(18,16,14,.96)); box-shadow: 0 4px 12px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.04); }
+#tmWheel .op::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 1px solid var(--c, rgba(255,255,255,.1)); opacity: .28; pointer-events: none; }
+#tmWheel .op:hover::after, #tmWheel .op.hi::after { opacity: .9; }
+#tmWheel .mid { box-shadow: 0 0 0 4px rgba(92,192,255,.14), 0 6px 18px rgba(0,0,0,.5); background: radial-gradient(circle at 50% 35%, rgba(24,52,74,.96), rgba(10,22,32,.96)); }
+#tmWheel .ft button { background: var(--grain, none), rgba(14,13,12,.9); }
+#tmBtns button { background: var(--grain, none), linear-gradient(180deg, rgba(24,22,19,.8), rgba(11,10,9,.76)); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+#tmLayer .tml { background: linear-gradient(180deg, rgba(16,14,12,.86), rgba(8,8,7,.8)); border-left-width: 3px; }
+#tmLayer .tma .dm { box-shadow: 0 0 0 2px rgba(0,0,0,.35), 0 0 10px color-mix(in srgb, var(--c) 60%, transparent); }
+#tmLayer .tma b { font-size: 16px; }
+#tmBtns button { border-radius: 22px; padding: 6px 13px 6px 10px; }   /* [content] design pass: pills, like the mic badge beside them */
+body.phone #tmBtns button { padding: 4px 11px 4px 8px; }
+#tmWheel.touch .ft button { min-width: 0; padding: 0 12px; font-size: 12px; letter-spacing: .14em; border-radius: 22px; }
+#tmWheel.touch .ft .tab.on { box-shadow: 0 0 12px rgba(232,176,74,.35); }
+#tmLayer .tma b, #tmLayer .tma small { background: rgba(10,9,8,.55); padding: 1px 6px; border-radius: 2px; width: max-content; margin: 0 auto; }
+#tmLayer .tma small { margin-top: 2px; }
+#tmVote .vb button { background: var(--grain, none), linear-gradient(180deg, rgba(40,60,30,.55), rgba(16,22,12,.9)); } #tmVote .vb button.n { background: var(--grain, none), linear-gradient(180deg, rgba(70,24,18,.55), rgba(22,10,8,.9)); }
 `;
 function tmDom() {
   if (TM.ui) return TM.ui;
@@ -827,20 +865,46 @@ function pingDrop(p) {
 }
 const _cl = V(), _cq = new THREE.Quaternion();
 // where a world point lands on screen; off-screen / behind you → pinned to the screen edge with the way to turn
+// [content] the HUD cards an edge arrow keeps off (measured twice a second)
+let hudR = [], hudRT = 0;
+function hudRects() {
+  const n = performance.now(); if (n - hudRT < 500) return hudR; hudRT = n; hudR = [];
+  for (const e of document.querySelectorAll('#obj, #vitals, #clock, #zCount, #netPill.show, #compass, #caption.show, #prompt, #vote, #tmVote.show, #slots, #weapon, #help, #zvHud .mic, #mmHud, #tcT, #tcStick.show, #tc .tb, #tmBtns.show, #rvDown, #sqBar, #zcChat .log, #compass')) {
+    if (!e.offsetParent && getComputedStyle(e).position !== 'fixed') continue;
+    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.width > innerWidth * 0.8) continue;
+    const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < 0.1 || cs.display === 'none') continue;
+    hudR.push(r);
+  }
+  return hudR;
+}
 function placeOnScreen(el, ar, pos, wpx, hpx, margin = 14) {
   const cam = X.camera, W = innerWidth, H = innerHeight;
   _cl.copy(pos).project(cam);
   const inFront = _cl.z < 1 && _cl.z > -1;
   let sx = (_cl.x * 0.5 + 0.5) * W, sy = (-_cl.y * 0.5 + 0.5) * H;
   const onScr = inFront && sx > margin && sx < W - margin && sy > margin + 30 && sy < H - margin;
-  if (onScr) { el.classList.remove('edge'); el.style.transform = `translate(${(sx - wpx / 2).toFixed(1)}px, ${(sy - hpx).toFixed(1)}px)`; return true; }
+  if (onScr) {
+    el.classList.remove('edge');
+    { const R = hudRects(), hit = y => R.some(r => sx - wpx / 2 < r.right && sx + wpx / 2 > r.left && y - hpx < r.bottom && y > r.top);   /* [content] design pass: off the clock / counters / cards — nudged just below them */
+      if (R.length && hit(sy)) for (let d = 8; d < 400; d += 8) { if (sy + d < H - margin && !hit(sy + d)) { sy += d; break; } if (sy - d > hpx + margin && !hit(sy - d)) { sy -= d; break; } } }
+    el.style.transform = `translate(${(sx - wpx / 2).toFixed(1)}px, ${(sy - hpx).toFixed(1)}px)`; return true;
+  }
   // the direction in the camera's own frame (x right, y up): robust behind the camera too
   _cq.copy(cam.quaternion).invert(); _q.copy(pos).sub(cam.position).applyQuaternion(_cq);
   let vx = _q.x, vy = -_q.y; if (Math.hypot(vx, vy) < 1e-3) { vx = 0; vy = 1; }
   // the edge box keeps clear of the top HUD (clock, chapter) and the bottom bars
   const x0 = margin + wpx / 2, x1 = W - margin - wpx / 2, y0 = Math.min(H / 2 - 10, 78 + hpx / 2), y1 = Math.max(H / 2 + 10, H - 64 - hpx / 2), cx = W / 2, cy = (y0 + y1) / 2;
   const s = Math.min((vx > 0 ? x1 - cx : cx - x0) / Math.max(1e-3, Math.abs(vx)), (vy > 0 ? y1 - cy : cy - y0) / Math.max(1e-3, Math.abs(vy)));
-  const ex = cx + vx * s, ey = cy + vy * s, ang = Math.atan2(vy, vx);
+  let ex = cx + vx * s, ey = cy + vy * s; const ang = Math.atan2(vy, vx);
+  { /* [content] design pass: never on a HUD card at the edge — slide along the edge to the nearest free spot */
+    const R = hudRects(), hit = (x, y) => R.some(r => x - wpx / 2 - 4 < r.right && x + wpx / 2 + 4 > r.left && y - hpx / 2 - 4 < r.bottom && y + hpx / 2 + 4 > r.top);
+    if (R.length && hit(ex, ey)) {
+      const side = Math.abs(ex - x0) < 1 || Math.abs(ex - x1) < 1, lo = side ? y0 : x0, hi = side ? y1 : x1, at = side ? ey : ex;
+      let ok = false;
+      for (let k = 8; k < 900 && !ok; k += 8) for (const d of [k, -k]) { const v = at + d; if (v < lo || v > hi) continue; if (!hit(side ? ex : v, side ? v : ey)) { if (side) ey = v; else ex = v; ok = true; break; } }
+      if (!ok) for (let k = 8; k < W * 0.4 && !ok; k += 8) { const nx = side ? ex + (ex > cx ? -k : k) : ex, ny = side ? ey : ey + (ey > cy ? -k : k); if (!hit(nx, ny)) { ex = nx; ey = ny; ok = true; } }   /* (a whole edge full of buttons: step in from it) */
+    }
+  }
   el.classList.add('edge'); el.style.transform = `translate(${(ex - wpx / 2).toFixed(1)}px, ${(ey - hpx / 2).toFixed(1)}px)`;
   if (ar) ar.style.transform = `translate(${(Math.cos(ang) * (wpx / 2 + 10)).toFixed(1)}px, ${(Math.sin(ang) * (hpx / 2 + 10)).toFixed(1)}px) rotate(${ang.toFixed(3)}rad)`;
   return false;

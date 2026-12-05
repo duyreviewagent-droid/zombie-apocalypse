@@ -224,7 +224,11 @@ function bars(rows, max, f = '') {   // rows: [ic, label, value, colour?]
   max = Math.max(1, max);
   return `<div class="zst-bars">${rows.map(([ic, l, v, col]) => `<div class="zst-bar${v ? '' : ' zst-zero'}">${icon(ic)}<span class="l">${esc(l)}</span><span class="t"><i data-w="${Math.round(num(v) / max * 1000) / 10}" style="${col ? `background:${col}` : ''}"></i></span><b>${N(v, f)}</b></div>`).join('')}</div>`;
 }
-function weaponBars(k) { const rows = WEAPONS.map(w => [W_ICON[w], W_NAME[w], num(k[w])]).filter(r => r[2] || r[1] !== 'Other').sort((a, b) => b[2] - a[2]); return bars(rows, Math.max(...rows.map(r => r[2]))); }
+function weaponBars(k) {   /* [design] only the weapons you've used; the rest fold into one quiet line (a fresh profile was a wall of zeros) */
+  const all = WEAPONS.map(w => [W_ICON[w], W_NAME[w], num(k[w])]), rows = all.filter(r => r[2]).sort((a, b) => b[2] - a[2]), rest = all.filter(r => !r[2] && r[1] !== 'Other');
+  if (!rows.length) return `<div class="zst-none-box">${['fist', 'bat', 'pistol', 'shotgun', 'rifle'].map(i => icon(i)).join('')}<p>No kills yet — every weapon you use shows up here.</p></div>`;
+  return bars(rows, Math.max(...rows.map(r => r[2]))) + (rest.length ? `<p class="zst-more">${rest.length} more not used yet: ${rest.map(r => esc(r[1])).join(', ')}</p>` : '');
+}
 function distStrip(dist) {
   const tot = DIST.reduce((s, d) => s + num(dist[d]), 0), col = { walk: '#9b9486', run: '#c9a24a', drive: '#c62a1e', cycle: '#4f8fb0' }, nm = { walk: 'Walked', run: 'Ran', drive: 'Drove', cycle: 'Cycled' };
   return `<div class="zst-strip">${DIST.map(d => `<i style="background:${col[d]}" data-w="${tot ? Math.round(num(dist[d]) / tot * 1000) / 10 : 0}"></i>`).join('')}</div>
@@ -235,7 +239,7 @@ const sec = (title, body, cls = '') => `<section class="zst-sec ${cls}"><h4>${es
 function lifeHTML() {
   const L = life, c = L.c, k = num(c.kills), hp = k ? num(c.heads) / k * 100 : 0;
   const deaths = CAUSES.map(x => [C_ICON[x], C_NAME[x], num(L.deaths[x]), '#8a1810']).filter(r => r[2]);
-  return `<div class="zst-hero">
+  return `${L.runs ? '' : `<div class="zst-welcome">${icon('chart')}<div><b>No runs yet.</b><span>Your record starts here — every zombie, mile and escape is counted from your first day.</span></div></div>`}<div class="zst-hero${L.runs ? '' : ' zst-fresh'}">
       ${tile('skull', k, 'zombies put down', '', 'zst-big')}${tile('check', L.wins, `escapes · ${L.heli} by air`, '', 'zst-big zst-win')}${tile('clock', L.hours, 'time survived', 'hours', 'zst-big')}${tile('note', L.runs, 'runs', '', 'zst-big')}
     </div>
     <div class="zst-cols">
@@ -498,6 +502,20 @@ function injectCSS() {
 }
 @media (max-width: 480px) { .zst-dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .zst-sec:has(.zst-ring) { grid-template-columns: 1fr; } .zst-ring { margin: 0 auto 10px; } }
 @media (prefers-reduced-motion: reduce) { .zst-panel, .zst-new { animation: none; } .zst-bar .t i, .zst-strip i, .zst-dbars .t i { transition: none; } }
+/* [design] the STATS panel wears the same corner brackets + grain as every menu; tiles get a warm edge light; presses you can feel */
+.zst-panel { background: var(--corners, none), var(--grain, none), radial-gradient(120% 50% at 50% 0%, rgba(198,42,30,.07), rgba(0,0,0,0) 60%), linear-gradient(165deg, rgba(29,26,24,.97), rgba(10,9,8,.98)); box-shadow: 0 40px 120px rgba(0,0,0,.78), 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05); }
+.zst-panel h2 { text-shadow: 0 2px 22px rgba(0,0,0,.65); }
+.zst-tile { box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.zst-btn:active, .zst-tabs button:active { transform: scale(.97); filter: brightness(1.2); }
+.zst-btn:focus-visible, .zst-tabs button:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }
+html.touch .zst-btn, html.touch .zst-tabs button { min-height: 44px; }
+/* [design] round 3: a fresh profile reads as a start, not as broken */
+.zst-welcome { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 14px 16px; border: 1px solid rgba(201,162,74,.35); background: linear-gradient(100deg, rgba(201,162,74,.12), rgba(255,255,255,.02)); }
+.zst-welcome > .ic { font-size: 30px; color: #c9a24a; } .zst-welcome b { display: block; font: 400 24px/1.1 'Bebas Neue', Oswald, sans-serif; letter-spacing: .08em; } .zst-welcome span { font-size: 13px; color: #b9b0a3; }
+.zst-fresh .zst-tile { opacity: .55; } .zst-fresh .zst-tile::after { display: none; }
+.zst-none-box { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 2px; } .zst-none-box .ic { font-size: 22px; color: #4a463e; } .zst-none-box p { flex-basis: 100%; margin: 4px 0 0; font-size: 13px; color: #9b9486; }
+.zst-more { margin: 8px 0 0; font-size: 12px; color: #8a8478; line-height: 1.4; }
+.zst-mini span, .zst-bar .l { color: #b9b0a3; }
 `;
   document.head.appendChild(s);
 }

@@ -621,8 +621,14 @@ function masks(geo, skel, sz) {
     if (ft.has(da) && ft.has(db) && ft.has(dc)) tri(Ft, a, b, c);   // [fix100]
     if (da === hi || db === hi || dc === hi) { tri(Hd, a, b, c); if (eye(a) && eye(b) && eye(c)) tri(E, a, b, c); }
   }
-  const Eb = mk(); Eb.filter = 'blur(5px)'; Eb.drawImage(E.canvas, 0, 0);
-  const r = { torso: T.getImageData(0, 0, sz, sz).data, head: Hd.getImageData(0, 0, sz, sz).data, eyes: Eb.getImageData(0, 0, sz, sz).data, feet: Ft.getImageData(0, 0, sz, sz).data };   // [fix100] feet
+  // [design] the eye zone feathered by hand (canvas filters aren't everywhere: a hard-edged zone left a seam on her face)
+  const eyD = E.getImageData(0, 0, sz, sz).data; { const n = sz * sz, a = new Float32Array(n), t = new Float32Array(n), R = Math.max(3, Math.round(sz / 64)); for (let i = 0; i < n; i++) a[i] = eyD[i * 4 + 3];
+    for (let pass = 0; pass < 3; pass++) {
+      for (let y = 0; y < sz; y++) { let sm = 0, c = 0; const row = y * sz; for (let x = -R; x < sz; x++) { if (x + R < sz) { sm += a[row + x + R]; c++; } if (x - R - 1 >= 0) { sm -= a[row + x - R - 1]; c--; } if (x >= 0) t[row + x] = sm / c; } }
+      for (let x = 0; x < sz; x++) { let sm = 0, c = 0; for (let y = -R; y < sz; y++) { if (y + R < sz) { sm += t[(y + R) * sz + x]; c++; } if (y - R - 1 >= 0) { sm -= t[(y - R - 1) * sz + x]; c--; } if (y >= 0) a[y * sz + x] = sm / c; } }
+    }
+    for (let i = 0; i < n; i++) eyD[i * 4 + 3] = Math.min(255, a[i] * 1.25); }
+  const r = { torso: T.getImageData(0, 0, sz, sz).data, head: Hd.getImageData(0, 0, sz, sz).data, eyes: eyD, feet: Ft.getImageData(0, 0, sz, sz).data };   // [fix100] feet
   TORSO.set(geo, r); return r;
 }
 export const masksOf = (geo, skel, sz) => masks(geo, skel, sz);   // (looks.js: the same masks, as a texture)
@@ -644,15 +650,28 @@ export function toneMaterial(src, tone, clothes = null, geo = null, skel = null)
   const MK = geo && skel ? masks(geo, skel, sz) : null, mask = clothes && MK ? MK.torso : null, ml = (mean[0] * 0.299 + mean[1] * 0.587 + mean[2] * 0.114) * 0.92;
   const top = clothes && new THREE.Color(clothes[0]).getHex(), bot = clothes && new THREE.Color(clothes[1]).getHex();
   const tr = top >> 16 & 255, tg = top >> 8 & 255, tb = top & 255, br = bot >> 16 & 255, bg = bot >> 8 & 255, bb = bot & 255;
+  // [design] round the eyes the painting has a dull, blotchy brown shadow where the sunglasses sat. It used to be lifted
+  // pixel by pixel (which blew its mottling up into a grey-brown mask the shader's skin test then skipped, so it
+  // never took her skin tone). Now it's repainted as her own skin: the mean skin colour, with only a whisper of the
+  // painting's local detail (the blotches flattened by a local average), the lashes and brows (much darker than
+  // what's round them) left alone.
+  let BL = null;
+  if (MK) {
+    const n = sz * sz, L0 = new Float32Array(n), L1 = new Float32Array(n), R = 6;
+    for (let i = 0; i < n; i++) { const q = i * 4; L0[i] = d[q] * 0.299 + d[q + 1] * 0.587 + d[q + 2] * 0.114; }
+    for (let y = 0; y < sz; y++) { let s = 0, c = 0; const row = y * sz; for (let x = -R; x < sz; x++) { if (x + R < sz) { s += L0[row + x + R]; c++; } if (x - R - 1 >= 0) { s -= L0[row + x - R - 1]; c--; } if (x >= 0) L1[row + x] = s / c; } }
+    BL = new Float32Array(n);
+    for (let x = 0; x < sz; x++) { let s = 0, c = 0; for (let y = -R; y < sz; y++) { if (y + R < sz) { s += L1[(y + R) * sz + x]; c++; } if (y - R - 1 >= 0) { s -= L1[(y - R - 1) * sz + x]; c--; } if (y >= 0) BL[y * sz + x] = s / c; } }
+  }
+  let MF = mean;   // her face's own skin (round the zone, not the whole atlas): what the zone is repainted with
+  if (MK) { let sr = 0, sg = 0, sb = 0, sn = 0; for (let p = 0; p < d.length; p += 4) { if (MK.head[p + 3] < 128 || MK.eyes[p + 3] > 10 || !BL || !(BL[p >> 2] > 0)) continue; { const q = p >> 2, x = q % sz, y = (q / sz) | 0; let near = 0; for (let k = 6; k <= 18 && !near; k += 6) for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]]) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < sz && yy < sz && MK.eyes[(yy * sz + xx) * 4 + 3] > 40) near = 1; } if (!near) continue; } const [h, s2, l] = hueSat(d[p], d[p + 1], d[p + 2]), w = skinW(h, s2, l, d[p], d[p + 1], d[p + 2]); if (w < 0.5) continue; sr += d[p] * w; sg += d[p + 1] * w; sb += d[p + 2] * w; sn += w; } if (sn > 50) MF = [sr / sn, sg / sn, sb / sn]; }
   for (let p = 0; p < d.length; p += 4) {
     const r = d[p], g = d[p + 1], b = d[p + 2], [hue, sat, lum, mx] = hueSat(r, g, b);
-    // round the eyes the painting has a dull brown shadow where the sunglasses sat: it counts as skin (not the
-    // lashes or brows) and is lifted back up to her skin's brightness
-    const e = MK && lum < 200 ? MK.eyes[p + 3] / 255 * smooth(14, 30, lum) : 0, w = Math.max(skinW(hue, sat, lum, r, g, b), e);
+    const bl = BL ? BL[p >> 2] : lum, dark = BL ? smooth(0.62, 0.8, lum / Math.max(bl, 1)) : 1;   // (a lash or a brow: far darker than its surroundings)
+    const e = MK && lum < 200 ? smooth(0.015, 0.6, MK.eyes[p + 3] / 255) * smooth(14, 30, lum) * dark : 0, w = Math.max(skinW(hue, sat, lum, r, g, b), Math.min(1, e * 3));
     if (w > 0.01) {
-      const lift = e > 0.01 ? 1 + (clamp(ml / Math.max(lum, 1), 1, 4) - 1) * e : 1, rr = r * lift, gg = g * lift, bb2 = b * lift;
-      const sat2 = e > 0.01 ? (rr + gg + bb2) / 3 : 0;   // and its grey taken back toward the skin's own colour
-      const r2 = rr + (sat2 * mean[0] / ml * 0.92 - rr) * e * 0.6, g2 = gg + (sat2 * mean[1] / ml * 0.92 - gg) * e * 0.6, b3 = bb2 + (sat2 * mean[2] / ml * 0.92 - bb2) * e * 0.6;
+      let r2 = r, g2 = g, b3 = b;
+      if (e > 0.01) { const det = clamp(1 + (lum / Math.max(bl, 1) - 1) * 0.3, 0.93, 1.05) * 0.97; r2 = r + (MF[0] * det - r) * e; g2 = g + (MF[1] * det - g) * e; b3 = b + (MF[2] * det - b) * e; }
       d[p] = soft(r2 + (r2 * f[0] - r2) * w); d[p + 1] = soft(g2 + (g2 * f[1] - g2) * w); d[p + 2] = soft(b3 + (b3 * f[2] - b3) * w); continue;
     }
     if (!clothes || MK && MK.head[p + 3] > 128) continue;

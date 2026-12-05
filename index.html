@@ -16,6 +16,7 @@
 </style>
 <script>(function () { function f() { var s = Math.min(1, innerWidth / 1280, innerHeight / 760); document.documentElement.style.setProperty('--uis', Math.max(0.55, s).toFixed(3)); } f(); addEventListener('resize', f); addEventListener('orientationchange', function () { setTimeout(f, 300); }); })();</script>
 <title>Zombie_Apocalypse</title>
+<script>/* [design] which map is building: the loading screen paints its skyline */ (function () { try { var m = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1]; if (!m) m = (JSON.parse(localStorage.getItem('zombieapocalypse.save.v1') || '{}') || {}).map; document.documentElement.setAttribute('data-map', m || 'maple'); } catch (e) { document.documentElement.setAttribute('data-map', 'maple'); } })();</script>
 <!-- runs full screen from the home screen on iPhone / iPad -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -919,7 +920,7 @@ html body .center-panel:is(.center-panel, #_fit2) { padding: var(--pt) var(--pr)
 #who .opts > *, #whoList > * { flex-shrink: 0; }
 #who .opt span { min-width: 0; }
 #who .btns.sticky button.m { white-space: nowrap; letter-spacing: .14em !important; }
-@media (max-width: 1100px) { #whoRandom { font-size: 0 !important; } #whoRandom::after { content: '\1F3B2  Random'; font-size: 13px; letter-spacing: .14em; } }
+@media (max-width: 1100px) { #whoRandom { font-size: 0 !important; } #whoRandom::after { content: 'Random'; font-size: 13px; letter-spacing: .14em; } #whoRandom .ic { font-size: 16px; } }   /* [design] svg dice (was an emoji) */
 @media (max-height: 540px) {
   html.touch #who .setupGrid > div { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 22px), transparent); padding-bottom: 18px; }
   html.touch #who .center-panel label.opt { padding: 5px 10px !important; }
@@ -1132,6 +1133,281 @@ body:not(.menuSeen) #title.show .col { animation-name: riseW3; }
 body:has(#bag.show, #pause.show, #shop.show, #note.show, #result.show) #big { opacity: 0 !important; }
 /* [wave3] the walk-around lobby's corner labels (map name, ROOM MENU) and name tags no longer show through the room panel */
 body:has(#mp.show) #lbHud, body:has(#mp.show) #lbTags { visibility: hidden !important; }
+/* =============================== [design] menus v4: one AAA look for every screen ===============================
+   Corner-bracketed glass panels, a primary red button with a sheen, press / focus states everywhere, map cards with
+   their own skyline, a cinematic title (letterbox, grain, embers), the HUD steps back under every menu. */
+:root { --cc: rgba(236,230,216,.32); --gold: #d8b45a;
+  --corners: linear-gradient(var(--cc), var(--cc)) left 7px top 7px / 14px 1px no-repeat, linear-gradient(var(--cc), var(--cc)) left 7px top 7px / 1px 14px no-repeat,
+    linear-gradient(var(--cc), var(--cc)) right 7px top 7px / 14px 1px no-repeat, linear-gradient(var(--cc), var(--cc)) right 7px top 7px / 1px 14px no-repeat,
+    linear-gradient(var(--cc), var(--cc)) left 7px bottom 7px / 14px 1px no-repeat, linear-gradient(var(--cc), var(--cc)) left 7px bottom 7px / 1px 14px no-repeat,
+    linear-gradient(var(--cc), var(--cc)) right 7px bottom 7px / 14px 1px no-repeat, linear-gradient(var(--cc), var(--cc)) right 7px bottom 7px / 1px 14px no-repeat; }
+/* [design] panels: corner brackets + grain + a warm top light; deeper shadow */
+.center-panel { background: var(--corners), var(--grain), radial-gradient(120% 60% at 50% 0%, rgba(198,42,30,.07), rgba(0,0,0,0) 60%), linear-gradient(165deg, rgba(29,26,24,.96), rgba(10,9,8,.97)) !important;
+  box-shadow: 0 40px 120px rgba(0,0,0,.78), 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05) !important; }
+.center-panel h2 { text-shadow: 0 2px 22px rgba(0,0,0,.65); }
+.center-panel .eyebrow::before { content: ''; display: inline-block; width: 22px; height: 1px; margin-right: 10px; vertical-align: middle; background: currentColor; opacity: .8; }
+/* [design] menu backdrops: the world behind goes dark and soft, with a vignette, the same on every menu */
+.screen:is(#diff, #who, #howto, #mp, #saveSlots) { background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,.25), rgba(0,0,0,.8) 85%), linear-gradient(180deg, rgba(20,6,4,.35), rgba(0,0,0,.55)) !important; }
+#pause { background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,.35), rgba(0,0,0,.82) 85%) !important; }
+#result { background: radial-gradient(ellipse at 50% 40%, rgba(0,0,0,.3), rgba(0,0,0,.86) 85%) !important; }
+#result:has(h2.lose) { background: radial-gradient(ellipse at 50% 40%, rgba(60,4,2,.35), rgba(8,0,0,.9) 85%) !important; }
+#result:has(h2.win) { background: radial-gradient(ellipse at 50% 30%, rgba(80,60,20,.28), rgba(0,0,0,.86) 85%) !important; }
+/* [design] buttons: glass secondary, red primary with a sheen; a press you can feel, a focus ring you can see */
+.center-panel button.m { min-height: 46px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 2px 10px rgba(0,0,0,.35); transition: background .18s, border-color .18s, color .18s, transform .1s, filter .18s, padding .18s !important; }
+.center-panel button.m:active { transform: translateY(1px) scale(.985); filter: brightness(1.2); }
+.center-panel button.m:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }
+.center-panel button.m:disabled { opacity: .45; cursor: default; }
+.center-panel button.m.go, #pause #resume, #result .btns:not(:has(#rCkpt)) #rAgain { background: linear-gradient(180deg, #c42b1f, #8a1810) !important; border-color: #e0402e !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,.4);
+  box-shadow: 0 10px 28px rgba(198,42,30,.3), inset 0 1px 0 rgba(255,255,255,.22) !important; }
+.center-panel button.m.go:hover, #pause #resume:hover, #result .btns:not(:has(#rCkpt)) #rAgain:hover { filter: brightness(1.12); padding-left: 13px !important; }
+.center-panel button.m.go::after, #pause #resume::after { content: ''; position: absolute; top: 0; bottom: 0; left: -45%; width: 30%; pointer-events: none; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.22), rgba(255,255,255,0)); transform: skewX(-20deg); animation: dzSheen 3.4s ease-in-out infinite; }
+@keyframes dzSheen { 0%, 60% { left: -45%; } 100% { left: 130%; } }
+.center-panel select { cursor: pointer; transition: border-color .15s; } .center-panel select:hover { border-color: rgba(255,255,255,.3) !important; }
+.center-panel input[type=range]::-webkit-slider-thumb { transition: transform .12s; } .center-panel input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+.center-panel input[type=checkbox]:active::after { width: 22px; }
+
+/* ---- [design] title: fits a laptop with air above the logo; letterbox, grain and rising embers; one numbering ---- */
+#title::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,.6), rgba(0,0,0,0) 16%, rgba(0,0,0,0) 78%, rgba(0,0,0,.75)), var(--grain); }
+#ash::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: calc(100% + 720px); pointer-events: none; will-change: transform; animation: dzEmber 30s linear infinite;
+  background-image: radial-gradient(3px 3px at 40px 60px, rgba(255,170,80,1), rgba(255,150,60,0)), radial-gradient(2px 2px at 210px 250px, rgba(255,120,50,1), rgba(255,110,40,0)), radial-gradient(3.5px 3.5px at 300px 120px, rgba(255,200,110,.9), rgba(255,190,100,0)), radial-gradient(2px 2px at 120px 300px, rgba(255,100,50,1), rgba(255,90,40,0)), radial-gradient(2.5px 2.5px at 330px 330px, rgba(255,140,60,.9), rgba(255,140,60,0));
+  background-size: 360px 360px; }
+@keyframes dzEmber { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-40px, -720px, 0); } }
+#title:not(.show) #ash, #title:not(.show) #ash::before { animation: none; }
+#title h1 { font-size: clamp(56px, min(8.6vw, 14vh), 140px) !important; text-shadow: 0 6px 30px rgba(0,0,0,.75), 0 0 60px rgba(198,42,30,.12) !important; }
+#title .tag { margin: clamp(10px, 1.8vh, 18px) 0 clamp(12px, 3.2vh, 36px) !important; }
+#title .menu { counter-reset: zmi; gap: clamp(0px, .5vh, 6px); }
+#title .mi { padding: clamp(4px, .9vh, 10px) 18px clamp(4px, .9vh, 10px) 14px; margin-left: -14px; border-radius: 2px; }
+#title .mi > span { position: relative; z-index: 1; }
+html body #title .menu .mi { padding-left: 14px !important; }   /* [design] the touch rules zeroed it: the numbers slid under the column's clip */
+#title .mi::before { content: ''; position: absolute; inset: 0 -40px 0 0; background: linear-gradient(90deg, rgba(198,42,30,.26), rgba(198,42,30,.08) 45%, rgba(198,42,30,0)); opacity: 0; transition: opacity .25s; pointer-events: none; }
+#title .mi::after { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; background: var(--red); box-shadow: 0 0 12px rgba(198,42,30,.8); transform: scaleY(0); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+#title .mi:hover::before, #title .mi:focus-visible::before { opacity: 1; } #title .mi:hover::after, #title .mi:focus-visible::after { transform: none; }
+#title .mi:focus-visible { outline: none; } #title .mi:focus-visible b { color: #fff; }
+#title .mi:active { transform: translateX(10px) scale(.985); }
+html:not(.touch) #title .mi b { font-size: clamp(30px, 4.6vh, 44px); }
+#title .mi .no { font-size: 0 !important; width: 30px; flex: none; }
+#title .mi .no::before { counter-increment: zmi; content: counter(zmi, decimal-leading-zero); font: 500 13px Oswald, sans-serif; letter-spacing: .1em; color: var(--red); }
+#title #btnCont .no::before { counter-increment: none; content: ''; display: inline-block; width: 0; height: 0; border-left: 10px solid var(--red); border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+#title .hint { padding: 9px 14px 9px 22px; background: linear-gradient(270deg, rgba(0,0,0,.6), rgba(0,0,0,0)); border-right: 2px solid var(--red); }
+html.touch #title .mi:active::before { opacity: 1; } html.touch #title .mi:active::after { transform: none; }
+@media (max-height: 540px) { html.touch #title .mi { padding: 2px 18px 2px 14px !important; } }
+@media (prefers-reduced-motion: reduce) { #ash::before, .center-panel button.m.go::after, #pause #resume::after { animation: none; } }
+
+/* ---- [design] map + difficulty cards: each map has its colour and skyline, the picked card wears a check ---- */
+#mapList .dbtn { --mc: #c9a24a; overflow: hidden; border-left-color: var(--mc) !important;
+  background: radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--mc) 24%, transparent), rgba(0,0,0,0) 60%), linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.01)) !important; }
+#mapList .dbtn > * { position: relative; z-index: 1; }
+#mapList .dbtn::after { content: ''; position: absolute; right: 0; bottom: 0; width: 62%; height: 42%; max-height: 64px; pointer-events: none; opacity: .09; background: var(--sky, none) right bottom / auto 100% no-repeat; transition: opacity .2s, transform .3s; }
+#mapList .dbtn:hover::after, #mapList .dbtn.on::after { opacity: .16; }
+#mapList .dbtn small { text-shadow: 0 1px 2px #000, 0 0 8px rgba(0,0,0,.8); } #mapList .dbtn:hover::after { transform: translateX(-4px); }
+#mapList .dbtn[data-m=maple] { --mc: #e0812e; --sky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M0 60V40l14-10 14 10v20zM34 60V36l18-13 18 13v24zM96 60V42l12-9 12 9v18zM150 60V44l16-11 16 11v16zM186 60V46l7-5 7 5v14z'/><circle cx='84' cy='38' r='10'/><rect x='83' y='44' width='2' height='16'/><circle cx='138' cy='32' r='13'/><rect x='137' y='42' width='3' height='18'/></svg>"); }
+#mapList .dbtn[data-m=desert] { --mc: #d9b26a; --sky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M0 60V44h18l9-11h40l10 11h12v16zM112 60V50h30l6-6h26l8 6h18v10z'/><path d='M98 60V30a4 4 0 0 1 8 0v30zM92 46v-9a3 3 0 0 1 6 0v6h0v3zM106 42v-8a3 3 0 0 1 6 0v11h-6z'/><circle cx='170' cy='18' r='7'/></svg>"); }
+#mapList .dbtn[data-m=prison] { --mc: #8aa2bc; --sky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M0 60V46h200v14zM56 46V30h80v16z'/><path d='M28 46V18h-7l11-9 11 9h-7v28zM158 46V14h-7l11-9 11 9h-7v32z'/><path d='M0 44h200v-1.5H0zM0 40h200v-1H0z' opacity='.6'/></svg>"); }
+#mapList .dbtn[data-m=jungle] { --mc: #62b05a; --sky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M42 60l3-30h2l3 30zM46 30c-8-6-18-4-24 2 8-3 16-2 24 0zM46 30c8-7 18-6 24 0-8-3-16-3-24 0zM46 30c-2-8-10-12-16-12 6 3 11 7 16 12zM46 30c3-8 10-11 17-11-7 3-12 7-17 11z'/><path d='M150 60l2-24h2l2 24zM153 36c-6-5-14-3-19 1 6-2 13-2 19-1zM153 36c6-5 14-4 19 0-6-2-13-2-19 0zM153 36c1-7 7-10 13-10-5 3-9 6-13 10z'/><ellipse cx='100' cy='62' rx='44' ry='14'/><ellipse cx='186' cy='62' rx='30' ry='16'/><ellipse cx='10' cy='62' rx='26' ry='12'/></svg>"); }
+#mapList .dbtn[data-m=stadium] { --mc: #7d92f0; --sky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M24 60c12-20 140-20 152 0z'/><path d='M14 60V16h3v44zM183 60V16h3v44z'/><rect x='7' y='8' width='17' height='9' rx='1'/><rect x='176' y='8' width='17' height='9' rx='1'/></svg>"); }
+#mapList .dbtn.rnd { --mc: #e6c170; }
+#mapList .dbtn.on { border-color: var(--mc) !important; box-shadow: inset 0 0 0 1px var(--mc), 0 0 22px color-mix(in srgb, var(--mc) 22%, transparent) !important; }
+.dbtn.on::before, #whoList .dbtn.sel::before { content: '✓'; position: absolute; z-index: 2; top: 7px; right: 7px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 -apple-system, Helvetica, sans-serif; color: #15110a;
+  background: var(--mc, var(--h1, #c9a24a)); box-shadow: 0 0 0 2px rgba(0,0,0,.5), 0 0 12px color-mix(in srgb, var(--mc, var(--h1, #c9a24a)) 60%, transparent); animation: dzPop .28s cubic-bezier(.2,1.6,.4,1); }
+#whoList .dbtn.sel::before { --mc: #c9a24a; }
+#diffList .dbtn.on .sk { margin-right: 22px; }
+@keyframes dzPop { from { transform: scale(.3); opacity: 0; } }
+.dbtn:active { transform: translateY(0) scale(.985) !important; }
+.dbtn:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }
+#diffList .dbtn.on { background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--h1) 16%, transparent), rgba(0,0,0,0) 60%), linear-gradient(160deg, rgba(255,255,255,.06), rgba(255,255,255,.015)) !important; box-shadow: inset 0 0 0 1px var(--h1), 0 0 24px color-mix(in srgb, var(--h1) 18%, transparent); }
+.dbtn .ic.dzDice, .mi .ic.dzDice, button.m .ic.dzDice { width: 1em; height: 1em; vertical-align: -.12em; margin-right: .35em; color: #e6c170; }
+#whoList .face { box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+
+/* ---- [design] how to survive: real keycaps, section marks ---- */
+#howto kbd { background: linear-gradient(180deg, #f3eee4, #cdc6b6) !important; color: #16130f !important; border-radius: 3px; box-shadow: 0 2px 0 #6e685e, 0 3px 6px rgba(0,0,0,.4), inset 0 1px 0 #fff; padding: 1px 7px; font-weight: 600; }
+#howto .cols h3 { display: flex; align-items: center; gap: 8px; } #howto .cols h3::before { content: ''; width: 7px; height: 7px; background: var(--red); transform: rotate(45deg); box-shadow: 0 0 8px rgba(198,42,30,.6); flex: none; }
+
+/* ---- [design] pause: the run card, settings and actions as three clear groups ---- */
+#pause .pset { position: relative; margin-top: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.06); }
+#pause .pbtns button.m { letter-spacing: .14em !important; line-height: 1.2; font-size: 12px !important; }
+#pause #resume { letter-spacing: .4em !important; font-size: 14px !important; }
+
+/* ---- [design] results: the stat tiles fill the row on a phone ---- */
+@media (max-height: 400px) { html.touch #result .zst-rtiles .zst-tile { flex: 1 0 auto !important; } }
+
+/* ---- [design] loading: a lit progress bar and a TIP label ---- */
+#loadbar { position: relative; }
+#loadbar::after { content: ''; position: absolute; right: -2px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: radial-gradient(circle, #fff 0, #ff7a50 35%, rgba(198,42,30,0) 70%); }
+#loadtip::before { content: 'TIP'; display: inline-block; margin-right: 10px; padding: 2px 7px 1px; font: 500 10px Oswald, sans-serif; letter-spacing: .3em; color: #15110a; background: var(--gold); border-radius: 2px; vertical-align: 2px; }
+#loadtip:empty::before { display: none; }
+/* [design] the broadcast's skip hint: a glass chip, not loose text */
+#tv .skip { padding: 7px 16px 6px; background: rgba(8,8,10,.62); border: 1px solid rgba(255,255,255,.16); border-radius: 20px; color: rgba(255,255,255,.85) !important; box-shadow: 0 6px 18px rgba(0,0,0,.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+#load::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 35%, rgba(0,0,0,.75)), var(--grain); }
+
+/* ---- [design] your phone: real app icons, a dusk wallpaper ---- */
+#phoneScreen { background: radial-gradient(circle at 18% 12%, rgba(255,140,80,.32), rgba(255,140,80,0) 42%), radial-gradient(circle at 88% 78%, rgba(90,120,255,.28), rgba(90,120,255,0) 50%), linear-gradient(170deg, #2c3a5e, #151b2e 55%, #0a0d17) !important; }
+.papp:is([data-app=msgs], [data-app=call], [data-app=weather], [data-app=settings], [data-app=store], [data-app=camera]) i { font-size: 0 !important; position: relative; box-shadow: 0 6px 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 6px rgba(0,0,0,.18) !important; }
+.papp i::before { content: ''; position: absolute; inset: 21%; background: var(--ap, none) center / contain no-repeat; }
+.papp[data-app=msgs] i { background: linear-gradient(180deg, #6ee886, #1eae46) !important; --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'><path d='M12 3.5c5 0 9 3.2 9 7.3s-4 7.3-9 7.3c-.9 0-1.8-.1-2.6-.3L4.6 20l1.4-3.6C4.2 15 3 13 3 10.8 3 6.7 7 3.5 12 3.5z'/></svg>"); }
+.papp[data-app=call] i { background: linear-gradient(180deg, #6ee886, #1eae46) !important; --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'><path d='M6.6 3.2l2.6-.4 1.6 4.4-2 1.5a12 12 0 0 0 6.4 6.4l1.5-2 4.4 1.6-.4 2.6c-.2 1.2-1.3 2-2.5 1.9C10.1 18.7 5.3 13.9 4.7 5.7c-.1-1.2.7-2.3 1.9-2.5z'/></svg>"); }
+.papp[data-app=weather] i { background: linear-gradient(180deg, #5cb8ff, #1f6fd6) !important; --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='9' cy='8.5' r='4' fill='%23ffd34a'/><path d='M7.5 19.5h10a3.6 3.6 0 0 0 .4-7.2 5 5 0 0 0-9.6 1.2 3 3 0 0 0-.8 6z' fill='white'/></svg>"); }
+.papp[data-app=settings] i { background: linear-gradient(180deg, #a3a8b1, #5c616b) !important; --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'><circle cx='12' cy='12' r='3.2'/><path d='M12 2.8l1.6 2.4 2.8-.7.7 2.8 2.4 1.6-1.3 2.6 1.3 2.6-2.4 1.6-.7 2.8-2.8-.7L12 21.2l-1.6-2.4-2.8.7-.7-2.8-2.4-1.6L5.8 12 4.5 9.4l2.4-1.6.7-2.8 2.8.7z'/></svg>"); }
+.papp[data-app=store] i { background: linear-gradient(180deg, #4fb2ff, #1462e0) !important; --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'><path d='M9.5 4l6.5 11.5M14.5 4L8 15.5M5 15.5h14M7 19.5l-1.2 1.5M17 19.5l1.2 1.5'/></svg>"); }
+.papp[data-app=camera] i { background: linear-gradient(180deg, #d9dce1, #8d939c) !important; --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M3 8.5A1.5 1.5 0 0 1 4.5 7h3l1.6-2.2h5.8L16.5 7h3A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z' fill='%232b2f36'/><circle cx='12' cy='12.8' r='4' fill='%23596273' stroke='%23c9ced6' stroke-width='1.4'/></svg>"); }
+.papp { transition: transform .12s; } .papp:active { transform: scale(.92); } .papp:hover i { filter: brightness(1.08); }
+.papp b { box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.pframe { background: linear-gradient(145deg, #2a2a30, #0c0c0e 30%, #0c0c0e 70%, #26262c) !important; }
+#phoneAway { background: rgba(255,255,255,.1) !important; border: 1px solid rgba(255,255,255,.14) !important; letter-spacing: .02em; }
+html.touch.phone #phoneAway { background: linear-gradient(180deg, rgba(30,34,48,.96), rgba(14,16,24,.98)) !important; border-width: 1px 0 0 !important; border-radius: 0 !important; }
+
+/* ---- [design] the HUD steps back under every full menu; the chapter card never ghosts through one ---- */
+body:has(:is(#pause, #shop, #stats, #prog, #result, #howto, #bag).show) #help { opacity: 0 !important; transition: opacity .2s !important; }
+body:has(:is(#bag, #pause, #shop, #note, #result, #stats, #prog).show) #big { visibility: hidden !important; }
+body:not(.playing) #obj.hud { opacity: 0 !important; }   /* [design] the objective panel never ghosts over the title / set-up menus */
+/* =============================== [design] round 2: the little things =============================== */
+/* the "You're down" alert owns the top middle: the chapter card steps aside while it shows */
+body:has(#rvDown:not([style*="none"])) #big { visibility: hidden !important; }
+body.touch.phone:has(#rvDown:not([style*="none"])) #caption { opacity: 0 !important; }
+/* pause: one-line labels in the 3-wide button grid */
+#pause #moEmotes { font-size: 0 !important; } #pause #moEmotes::after { content: 'Emotes'; font-size: 12px; letter-spacing: .14em; }
+#pause .pbtns button.m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* one scrollbar for every scrolling panel: thin, dark, a red thumb */
+.center-panel, #slotList, #who .setupGrid > div, .pg-body, #phoneScreen .pchat, #phoneScreen .pcall { scrollbar-width: thin; scrollbar-color: rgba(198,42,30,.55) transparent; }
+.center-panel::-webkit-scrollbar, .pg-body::-webkit-scrollbar, #who .setupGrid > div::-webkit-scrollbar { width: 8px; height: 8px; }
+.center-panel::-webkit-scrollbar-thumb, .pg-body::-webkit-scrollbar-thumb, #who .setupGrid > div::-webkit-scrollbar-thumb { background: rgba(198,42,30,.45); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+.center-panel::-webkit-scrollbar-track { background: transparent; }
+/* one spacing / type scale for panel headers */
+.center-panel .eyebrow { font-size: 11px; letter-spacing: .42em; line-height: 1.4; }
+.center-panel h2 { line-height: 1 !important; }
+.center-panel .sub { line-height: 1.55; }
+/* long names never break a card */
+#whoList .dbtn .top b, .slotcard .sname, .zsNm { overflow-wrap: anywhere; }
+/* hover / press for every option row */
+.opt { transition: background .15s, border-color .15s; } .opt:hover { background: rgba(255,255,255,.055); border-color: rgba(255,255,255,.14); }
+.center-panel label:has(input[type=checkbox]) { cursor: pointer; }
+/* modal open AND close: the panel settles in and lifts away */
+.screen:not(.show) .center-panel { opacity: 0; transition: transform .22s ease, opacity .22s ease; }
+#ask .askbox { box-shadow: 0 40px 120px rgba(0,0,0,.85), 0 0 0 1px rgba(0,0,0,.6) !important; }
+#ask { background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,.45), rgba(0,0,0,.82)) !important; }
+#ask .askbox h2 { font-size: 34px !important; }
+
+/* ---- saves: a save card with the map's colour, a chapter pip and a delete button that looks like one ---- */
+.slotcard { position: relative; overflow: hidden; padding: 14px 18px 13px !important; border-radius: 3px; background: radial-gradient(120% 120% at 100% 100%, rgba(201,162,74,.12), rgba(0,0,0,0) 55%), linear-gradient(160deg, rgba(255,255,255,.06), rgba(255,255,255,.015)) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 4px 14px rgba(0,0,0,.3); }
+.slotcard:not([disabled]):hover { border-color: rgba(201,162,74,.5); }
+.slotcard:not([disabled]):active { transform: scale(.985); filter: brightness(1.15); }
+.slotcard:focus-visible { outline: 2px solid #e6c170; outline-offset: 2px; }
+.slotcard.empty { background: repeating-linear-gradient(-45deg, rgba(255,255,255,.025) 0 8px, rgba(0,0,0,0) 8px 16px) !important; border-style: dashed; }
+.slotcard.empty .sname { color: var(--muted); }
+.slotrow .sdel { border-radius: 3px !important; color: #d8a49a !important; }
+.slotrow .sdel:hover { background: rgba(198,42,30,.3) !important; border-color: var(--red) !important; color: #fff !important; }
+/* checkpoint retry: the primary action, with a flag */
+#result .btns button.m { letter-spacing: .16em !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #result .btns #rCkpt { flex: 1.5 1 0; }
+#result #rCkpt::before { content: '⚑'; position: static; display: inline; width: auto; background: none; margin-right: 8px; font-size: 14px; letter-spacing: 0; z-index: auto; }
+
+/* ---- loading: each map gets its own skyline and light while it builds ---- */
+#load::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 18vh; z-index: -1; pointer-events: none; opacity: .07; background: var(--ldsky, none) center bottom / auto 100% repeat-x; -webkit-mask-image: linear-gradient(180deg, transparent, #000 40%); mask-image: linear-gradient(180deg, transparent, #000 40%); }
+html[data-map] #load { --ldsky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M0 60V40l14-10 14 10v20zM34 60V36l18-13 18 13v24zM96 60V42l12-9 12 9v18zM150 60V44l16-11 16 11v16zM186 60V46l7-5 7 5v14z'/><circle cx='84' cy='38' r='10'/><rect x='83' y='44' width='2' height='16'/><circle cx='138' cy='32' r='13'/><rect x='137' y='42' width='3' height='18'/></svg>"); }
+html[data-map=desert] #load { --ldsky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M0 60V44h18l9-11h40l10 11h12v16zM112 60V50h30l6-6h26l8 6h18v10z'/><path d='M98 60V30a4 4 0 0 1 8 0v30zM92 46v-9a3 3 0 0 1 6 0v9zM106 42v-8a3 3 0 0 1 6 0v11h-6z'/></svg>"); background: radial-gradient(ellipse at 50% 85%, #2a1a0c 0%, #000 70%) !important; }
+html[data-map=prison] #load { --ldsky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M0 60V46h200v14zM56 46V30h80v16z'/><path d='M28 46V18h-7l11-9 11 9h-7v28zM158 46V14h-7l11-9 11 9h-7v32z'/><path d='M0 44h200v-1.5H0zM0 40h200v-1H0z' opacity='.6'/></svg>"); background: radial-gradient(ellipse at 50% 85%, #10161e 0%, #000 70%) !important; }
+html[data-map=jungle] #load { --ldsky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M42 60l3-30h2l3 30zM46 30c-8-6-18-4-24 2 8-3 16-2 24 0zM46 30c8-7 18-6 24 0-8-3-16-3-24 0zM46 30c-2-8-10-12-16-12 6 3 11 7 16 12zM46 30c3-8 10-11 17-11-7 3-12 7-17 11z'/><path d='M150 60l2-24h2l2 24zM153 36c-6-5-14-3-19 1 6-2 13-2 19-1zM153 36c6-5 14-4 19 0-6-2-13-2-19 0zM153 36c1-7 7-10 13-10-5 3-9 6-13 10z'/><ellipse cx='100' cy='62' rx='44' ry='14'/><ellipse cx='186' cy='62' rx='30' ry='16'/><ellipse cx='10' cy='62' rx='26' ry='12'/></svg>"); background: radial-gradient(ellipse at 50% 85%, #0c1a0e 0%, #000 70%) !important; }
+html[data-map=stadium] #load { --ldsky: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60' fill='white'><path d='M24 60c12-20 140-20 152 0z'/><path d='M14 60V16h3v44zM183 60V16h3v44z'/><rect x='7' y='8' width='17' height='9' rx='1'/><rect x='176' y='8' width='17' height='9' rx='1'/></svg>"); background: radial-gradient(ellipse at 50% 85%, #0e1226 0%, #000 70%) !important; }
+#load.ldz::after { opacity: .1; }
+
+/* ---- the title: a slow fog bank rolls across the street behind the menu ---- */
+#title::after { content: ''; position: absolute; left: -50%; right: -50%; bottom: 0; height: 48%; pointer-events: none; will-change: transform; opacity: .8;
+  background: radial-gradient(ellipse 30% 40% at 20% 80%, rgba(150,120,110,.22), rgba(0,0,0,0) 70%), radial-gradient(ellipse 26% 34% at 55% 90%, rgba(130,100,95,.2), rgba(0,0,0,0) 70%), radial-gradient(ellipse 34% 40% at 85% 85%, rgba(150,115,100,.18), rgba(0,0,0,0) 70%);
+  animation: dzFog 60s linear infinite alternate; }
+@keyframes dzFog { from { transform: translate3d(-12%, 0, 0); } to { transform: translate3d(12%, 0, 0); } }
+#title:not(.show)::after { animation: none; }
+#title .col { z-index: 1; } #title .hint { z-index: 1; }
+@media (prefers-reduced-motion: reduce) { #title::after { animation: none; } }
+
+/* ---- your phone: iMessage-like bubbles, a real call screen ---- */
+#phoneScreen .phead { position: relative; z-index: 2; background: rgba(20,24,36,.72); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom-color: rgba(255,255,255,.1) !important; }
+#phoneScreen .pback { font-size: 30px; padding: 0 8px 2px 0; transition: opacity .12s; } #phoneScreen .pback:active { opacity: .5; }
+#phoneScreen .prow { transition: background .12s; } #phoneScreen .prow:hover, #phoneScreen .prow:active { background: rgba(255,255,255,.06); }
+#phoneScreen .prow i { background: linear-gradient(160deg, #8e96a8, #4b5163) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
+#phoneScreen .prow b { font-weight: 600; } #phoneScreen .prow em { min-width: 20px; text-align: center; box-sizing: border-box; font-weight: 600; }
+#phoneScreen .pchat { gap: 4px; padding: 12px 12px 6px; }
+#phoneScreen .pm { font-size: 15px; line-height: 1.32; padding: 8px 13px; box-shadow: 0 1px 1px rgba(0,0,0,.25); animation: dzBub .25s cubic-bezier(.2,.9,.3,1.2); max-width: 76%; }
+#phoneScreen .pm.them { background: linear-gradient(180deg, #45454b, #3a3a3f) !important; }
+#phoneScreen .pm.me { background: linear-gradient(180deg, #2b95ff, #0a7cf2) !important; }
+#phoneScreen .pm + .pm.me, #phoneScreen .pm + .pm.them { margin-top: 2px; }
+#phoneScreen .pm.typing { animation: dzType 1s ease-in-out infinite; }
+@keyframes dzBub { from { transform: scale(.85) translateY(6px); opacity: 0; } }
+@keyframes dzType { 50% { opacity: .45; } }
+#phoneScreen .popts:not(:empty) { border-top: 1px solid rgba(255,255,255,.07); background: rgba(10,12,20,.4); } #phoneScreen .popts:empty { display: none; }
+#phoneScreen .popt { border-radius: 18px !important; padding: 9px 14px !important; transition: background .12s, transform .1s; } #phoneScreen .popt:active { transform: scale(.97); background: rgba(10,132,255,.45); }
+#phoneScreen .pcall { background: radial-gradient(ellipse at 50% 20%, rgba(80,110,170,.35), rgba(0,0,0,0) 60%), linear-gradient(180deg, rgba(10,12,20,.25), rgba(0,0,0,.45)); }
+#phoneScreen .pav { position: relative; background: linear-gradient(160deg, #9aa2b4, #535a6c) !important; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+#phoneScreen .pav::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); animation: dzRing 1.6s ease-out infinite; }
+@keyframes dzRing { from { transform: scale(.95); opacity: .9; } to { transform: scale(1.22); opacity: 0; } }
+html.touch #phoneScreen .pcall { padding-top: 20px !important; }
+#phoneScreen .pname { font-weight: 300; letter-spacing: .01em; } #phoneScreen .pstat { letter-spacing: .04em; }
+#phoneScreen .pline { background: rgba(0,0,0,.28); border-radius: 14px; padding: 10px 14px; font-style: normal; }
+#phoneScreen .pline:empty { display: none; }
+#phoneScreen .pend { display: inline-flex; align-items: center; gap: 8px; background: linear-gradient(180deg, #ff5147, #e0261d) !important; box-shadow: 0 6px 18px rgba(255,59,48,.4); transition: transform .1s, filter .12s; }
+#phoneScreen .pend::before { content: ''; width: 20px; height: 20px; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'><path d='M3 14.2c4.9-4.3 13.1-4.3 18 0l-1.7 3-3.6-1 -.3-2.6a12 12 0 0 0-6.8 0l-.3 2.6-3.6 1z'/></svg>") center / contain no-repeat; }
+#phoneScreen .pend:active { transform: scale(.95); filter: brightness(1.1); }
+#phoneScreen .perr > div { filter: grayscale(.2); } #phoneScreen .perr b { font-weight: 600; font-size: 16px; }
+#phoneScreen .pbar { font-variant-numeric: tabular-nums; }
+/* =============================== [design] round 3: the art director's menu notes =============================== */
+/* the intro card after "Start the day": a real title card over the blurred world, not black with 10% text */
+#intro { background: radial-gradient(ellipse at 50% 45%, rgba(12,8,6,.55), rgba(0,0,0,.93) 80%) !important; -webkit-backdrop-filter: blur(10px) saturate(.6); backdrop-filter: blur(10px) saturate(.6); }
+#intro::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--grain); }
+#intro .lines { color: #e6dfd1 !important; text-shadow: 0 2px 12px rgba(0,0,0,.8); }
+#intro .lines p { color: #e6dfd1; }
+#intro .lines { width: min(900px, 86vw) !important; }
+#intro .lines p.date { font: 400 clamp(30px, 4.2vw, 58px)/1 'Bebas Neue', Oswald, sans-serif !important; letter-spacing: .05em !important; color: var(--bone) !important; margin: 0 0 26px !important; padding-left: 18px; border-left: 4px solid var(--red); opacity: 1 !important; animation: dzIntroIn 1.1s cubic-bezier(.2,.8,.2,1) both; text-shadow: 0 4px 30px rgba(0,0,0,.8); }
+@keyframes dzIntroIn { from { opacity: 0; transform: translateY(14px); letter-spacing: .14em; } }
+#intro .skip { bottom: max(26px, env(safe-area-inset-bottom)) !important; padding: 10px 22px 9px; font: 500 12px Oswald, sans-serif !important; letter-spacing: .3em !important; color: #ece6d8 !important; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.28); border-radius: 22px; white-space: nowrap; animation: dzSkip 2.4s ease-in-out infinite; }
+@keyframes dzSkip { 50% { border-color: rgba(198,42,30,.8); box-shadow: 0 0 18px rgba(198,42,30,.35); } }
+html.touch #intro .lines p.date { font-size: clamp(28px, 9vh, 44px) !important; margin-bottom: 12px !important; }
+
+/* map + difficulty on a desktop / iPad: one wide two-column board, maps (painted thumbnails) left, difficulty right, no scrolling */
+@media (min-width: 1100px) and (min-height: 820px) {
+  #diff .center-panel { width: min(1320px, 94vw) !important; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); column-gap: 26px; align-content: start; }
+  #diff .center-panel > :is(.eyebrow, h2, .sub, .btns) { grid-column: 1 / -1; }
+  #mapList { grid-column: 1; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; align-content: start; margin: 0 !important; gap: 10px !important; }
+  #diffList { grid-column: 2; align-content: start; gap: 10px !important; }
+  #mapList .dbtn { padding: 100px 14px 12px !important; min-height: 160px; background: var(--skyb, linear-gradient(180deg, #3a3020, #1a1610)) !important; background-size: 100% 88px !important; background-repeat: no-repeat !important; background-position: top !important; background-color: rgba(255,255,255,.035) !important; }
+  #mapList .dbtn::after { top: 0; bottom: auto; left: 0; right: 0; width: 100%; height: 88px; max-height: none; opacity: .92 !important; filter: brightness(0); background-size: auto 62% !important; background-position: center bottom !important; background-repeat: repeat-x !important; transform: none !important; }
+  #mapList .dbtn .top b { font-size: 24px !important; }
+  #mapList .dbtn[data-m=maple] { --skyb: radial-gradient(circle at 78% 70%, #ffd27a 0, #f39a4a 10%, rgba(0,0,0,0) 28%), linear-gradient(180deg, #4a2a40, #c0603a 70%, #f0a050); }
+  #mapList .dbtn[data-m=desert] { --skyb: radial-gradient(circle at 80% 32%, #fff4c8 0, #ffe08a 8%, rgba(0,0,0,0) 22%), linear-gradient(180deg, #6fa6d0, #e8c48a 75%, #f2d6a0); }
+  #mapList .dbtn[data-m=prison] { --skyb: radial-gradient(circle at 20% 30%, #e8eef6 0, rgba(232,238,246,.6) 5%, rgba(0,0,0,0) 14%), linear-gradient(180deg, #1c2430, #4a5a70 80%, #6a7a90); }
+  #mapList .dbtn[data-m=jungle] { --skyb: radial-gradient(ellipse at 50% 100%, rgba(200,230,170,.5), rgba(0,0,0,0) 60%), linear-gradient(180deg, #5a8a6a, #9cc08a 80%, #c8d8a0); }
+  #mapList .dbtn[data-m=stadium] { --skyb: radial-gradient(circle at 12% 20%, #fff 0, rgba(220,230,255,.8) 4%, rgba(0,0,0,0) 16%), radial-gradient(circle at 88% 20%, #fff 0, rgba(220,230,255,.8) 4%, rgba(0,0,0,0) 16%), linear-gradient(180deg, #0c1030, #2a3a80 85%, #4a5aa8); }
+  #mapList .dbtn.rnd { --skyb: repeating-linear-gradient(-45deg, rgba(230,193,112,.12) 0 10px, rgba(0,0,0,0) 10px 20px), linear-gradient(180deg, #3a3020, #6a5426); display: flex; flex-direction: column; justify-content: flex-end; }
+  #mapList .dbtn.rnd .dzDice { position: absolute; left: 50%; top: 22px; width: 44px; height: 44px; margin-left: -22px; }
+  #mapList .dbtn.rnd .top { position: static; }
+  #diffList .dbtn { padding: 12px 16px 12px !important; }
+}
+/* card text at 12px+ and readable grey everywhere */
+.dbtn small { font-size: 13px !important; color: #b9b0a3 !important; line-height: 1.4 !important; }
+.dbtn .stat { font-size: 11px !important; color: #9b9486 !important; }
+/* set up your run: one body font for the option sub-lines */
+.opt small { font: 400 12px/1.35 'Oswald', 'Arial Narrow', sans-serif !important; letter-spacing: .02em !important; color: #b9b0a3 !important; }
+/* loading tip readable */
+#loadtip { font-size: 14px !important; color: #b9b0a3 !important; }
+/* phones: the red kicker never touches the top edge */
+@media (max-height: 540px) { html.touch body .screen.show .center-panel { padding-top: max(18px, calc(env(safe-area-inset-top) + 12px)) !important; } html.touch .center-panel .eyebrow { display: block; } }
+
+/* results: tiles stagger in fast and read bigger */
+#result .zst-rtiles .zst-tile { animation: dzTile .32s cubic-bezier(.2,.8,.2,1) both; }
+#result .zst-rtiles .zst-tile:nth-child(2) { animation-delay: .04s; } #result .zst-rtiles .zst-tile:nth-child(3) { animation-delay: .08s; } #result .zst-rtiles .zst-tile:nth-child(4) { animation-delay: .12s; } #result .zst-rtiles .zst-tile:nth-child(5) { animation-delay: .16s; } #result .zst-rtiles .zst-tile:nth-child(6) { animation-delay: .2s; }
+@keyframes dzTile { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@media (min-height: 700px) { #result .zst-results .zst-tile { padding: 16px 16px 14px !important; } #result .zst-results .zst-tile b { font-size: 40px !important; } #result .center-panel { width: min(720px, 94vw) !important; } }
+
+/* your phone: a rugged phone with the game's own icons in the HUD palette (no copies of anyone's app icons), a cracked corner */
+.papp:is([data-app=msgs], [data-app=call], [data-app=weather], [data-app=settings], [data-app=store], [data-app=camera]) i { background: linear-gradient(160deg, #3c3935, #1a1816) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.18), 0 6px 14px rgba(0,0,0,.45) !important; border-radius: 12px !important; }
+.papp i::before { inset: 22% !important; }
+.papp[data-app=msgs] i { --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237fc36a' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'><path d='M4 5.5h16v10H10l-4.5 3.5v-3.5H4z'/><path d='M8 9.5h8M8 12.5h5'/></svg>") !important; }
+.papp[data-app=call] i { --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237fc36a' stroke-width='1.9' stroke-linejoin='round'><path d='M6.8 3.8l2.4-.4 1.5 4-1.8 1.4a11 11 0 0 0 6.3 6.3l1.4-1.8 4 1.5-.4 2.4c-.2 1.1-1.2 1.9-2.3 1.8C10.6 18.4 5.6 13.4 5 6.1c-.1-1.1.7-2.1 1.8-2.3z'/></svg>") !important; }
+.papp[data-app=weather] i { --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238cc0e8' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'><path d='M8.5 3v1.6M3.6 8.5h1.6M5 5l1.1 1.1M12 5l-1.1 1.1'/><path d='M6 10.5a3 3 0 0 1 5.6-1.6'/><path d='M7.5 19.5h9.5a3.3 3.3 0 0 0 .3-6.6 4.6 4.6 0 0 0-8.8 1.1 2.8 2.8 0 0 0-1 5.5z'/></svg>") !important; }
+.papp[data-app=settings] i { --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d8d0c0' stroke-width='1.9' stroke-linecap='round'><path d='M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1'/><circle cx='15' cy='7' r='2'/><circle cx='9' cy='12' r='2'/><circle cx='17' cy='17' r='2'/></svg>") !important; }
+.papp[data-app=store] i { --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e8c860' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'><path d='M5 8h14l-1.2 12H6.2z'/><path d='M9 10V6.5a3 3 0 0 1 6 0V10'/></svg>") !important; }
+.papp[data-app=camera] i { --ap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d8d0c0' stroke-width='1.9' stroke-linejoin='round'><path d='M3.5 8.5h4l1.6-2.5h5.8l1.6 2.5h4v10.5h-17z'/><circle cx='12' cy='13.3' r='3.4'/></svg>") !important; }
+.papp span { color: #e6dfd1; font-weight: 500; letter-spacing: .02em; }
+#phoneScreen { background: radial-gradient(circle at 20% 10%, rgba(198,90,50,.22), rgba(0,0,0,0) 45%), radial-gradient(circle at 85% 85%, rgba(70,90,120,.25), rgba(0,0,0,0) 50%), linear-gradient(170deg, #2a2a2e, #16161a 55%, #0b0b0d) !important; }
+#phoneScreen::after { content: ''; position: absolute; top: 0; right: 0; width: 46%; height: 34%; pointer-events: none; z-index: 5; opacity: .5;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='white' stroke-width='.5' stroke-linecap='round'><path d='M100 6L78 18 64 15 52 26 38 24 26 34M78 18l-4 16-12 8-2 14M64 15l2-15M52 26l-6 14-12 6M74 34l14 10 12-2M62 42l-14 12-4 14M88 44l-8 16'/><path d='M78 18l6 4M66 30l-6-4' opacity='.6'/></svg>") right top / 100% 100% no-repeat; }
+.pframe { box-shadow: 0 0 0 2px #2e2b28, 0 0 0 6px #121110, 0 0 0 7px #3a3631, 0 30px 80px rgba(0,0,0,.7) !important; }
 </style>
 </head>
 <body>
@@ -1331,5 +1607,6 @@ body:has(#mp.show) #lbHud, body:has(#mp.show) #lbTags { visibility: hidden !impo
 
 <script type="module" src="js/perm.js"></script>   <!-- [perm] microphone + notifications, asked first -->
 <script type="module" src="js/main.js"></script>
+<link rel="stylesheet" href="css/hud.css">   <!-- [design] the in-play HUD look; keep LAST so it wins -->
 </body>
 </html>

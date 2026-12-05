@@ -719,7 +719,7 @@ function tyres(V, dt, I) {
     if (!last || Math.hypot(w.x - last.x, w.z - last.z) > 0.32) { skidMark(w.x, w.z, V.yaw, V.y || 0); V[k] = { x: w.x, z: w.z }; }
   }
   V.tyreT = (V.tyreT || 0) - dt;
-  if (V.tyreT <= 0 && E.fx && E.fx.smokePuff) { V.tyreT = 0.07; const w = toWorld(V, (Math.random() < 0.5 ? 1 : -1) * hw, wz); E.fx.smokePuff(tv3.set(w.x, (V.y || 0) + 0.25, w.z), 1, 0.45, 0.78); }
+  if (V.tyreT <= 0 && E.fx && E.fx.smokePuff) { V.tyreT = 0.07; const w = toWorld(V, (Math.random() < 0.5 ? 1 : -1) * hw, wz); if (E.fx.tyreSmoke) E.fx.tyreSmoke(tv3.set(w.x, (V.y || 0) + 0.05, w.z), -Math.sin(V.yaw) * (V.v || 0), -Math.cos(V.yaw) * (V.v || 0), 1); else E.fx.smokePuff(tv3.set(w.x, (V.y || 0) + 0.25, w.z), 1, 0.45, 0.78); }   // [design] a low rolling cloud left behind the wheel
 }
 // off the bike: over the bars and onto the road; the bike goes down on its side and stays there till picked up
 function bail(V, sp) {
@@ -1274,7 +1274,7 @@ const MOTOR = {
   dirt: { name: 'dirt bike', vmax: 23, acc: 7.8, brake: 8, back: 1.1, lock: 0.58, hx: 0.32, hz: 1.14, rough: 0.3, bail: 12, grip: 8.5, idle: 1500, red: 10500, fire: 0.5, gears: [0, 4.5, 9, 13.5, 18], burn: 1 / 190 },
   quad: { name: 'quad bike', vmax: 19, acc: 6.2, brake: 8, back: 4.5, lock: 0.55, hx: 0.66, hz: 1.02, rough: 0.25, bail: 14, grip: 6.5, idle: 1300, red: 8000, fire: 0.5, gears: [0, 4, 8, 12, 16], burn: 1 / 230 },
 };
-const MOTO_COLS = [0xa8160f, 0x14305e, 0x1d1d1f, 0xd8a11a, 0x2d5a2a, 0xc9c6bd, 0x7a2a7a];
+const MOTO_COLS = [0xa8160f, 0x14305e, 0x1d1d1f, 0xd8a11a, 0x2d5a2a, 0xc9c6bd, 0x4e5634];   /* [design] the last was a purple that read as a pink toy (the jungle quad by the south bridge): olive drab */
 const isTouch = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 // where they're left: each map's own plan, [type, a named spot of the map's], then the nearest clear, level, open-sky
 // patch to it (same search on every player's machine, so online everyone has them in the same places)

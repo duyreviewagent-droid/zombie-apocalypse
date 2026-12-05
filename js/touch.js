@@ -65,7 +65,11 @@ export function touchWords(s) {
     .replace(/\bE( again)?:/g, 'USE$1:')   // [fix100]
     .replace(/<b>E<\/b>/g, '<b>USE</b>').replace(/— E\b/g, '— USE')
     .replace(/\bMash (<b>|<kbd>)?Space(<\/b>|<\/kbd>)?/gi, 'Tap MASH')
-    .replace(/\b([Pp])ress (<b>|<kbd>)?(F|Q|Tab|T|C|V|L|G|H|R)(<\/b>|<\/kbd>)?(?![a-zA-Z0-9])/g, (m, p, a = '', k, b = '') => (p === 'P' ? 'Tap' : 'tap') + ' the ' + a + TW[k] + b + ' button');
+    .replace(/\b([Pp])ress (<b>|<kbd>)?(F|Q|Tab|T|C|V|L|G|H|R)(<\/b>|<\/kbd>)?(?![a-zA-Z0-9])/g, (m, p, a = '', k, b = '') => (p === 'P' ? 'Tap' : 'tap') + ' the ' + a + TW[k] + b + ' button')
+    /* [design] key hints in brackets ("bandage it (Q)", "(E)", "(Space)") and bare "Space to …" become the touch button's name */
+    .replace(/\s*\((?:press |key )?(F|Q|Tab|T|C|V|L|G|H|R|E|J|Space|Esc)\)/g, (m, k) => ` (tap ${k === 'E' ? 'USE' : k === 'Space' ? 'JUMP' : k === 'J' ? 'POP' : k === 'Esc' ? '✕' : TW[k]})`)
+    .replace(/\b(Hold|hold) (<b>|<kbd>)?Space(<\/b>|<\/kbd>)?/g, (m, h, a = '', b = '') => h + ' ' + a + 'JUMP' + b)
+    .replace(/\b(Space|SPACE) to\b/g, (m, w) => w === 'SPACE' ? 'TAP JUMP TO' : 'tap JUMP to');
 }
 
 const CSS = `
@@ -685,7 +689,7 @@ export function initTouch(A) {
   const on = () => B.classList.contains('touch') && B.classList.contains('tcOn');
   const shown = e => { if (!e) return null; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return null; const cs = getComputedStyle(e); return cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05 ? null : r; };
   const box = r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
-  const HARD = '#tc .tb, #slots, #vitals, #tut.show, #zCount, #bossBar, #mpChatBtn, #actBuffs, #tcMash.show';
+  const HARD = '#tc .tb, #slots, #vitals, #tut.show, #zCount, #bossBar, #mpChatBtn, #actBuffs, #tcMash.show, #big, #zcStamp.on';   // [design] (+ the chapter card and the place stamp: captions and messages keep out of their lane)
   const SOFT = [['clock', 2.5, 'tcCovClk'], ['compass', 1.5, 'tcCovCmp'], ['obj', 1.5, 'tcCovObj'], ['tcStick', 12, ''], ['prompt', 20, '']];   // id, cost per sqrt(px²) covered, class that hides it
   function obstacles(extra) {
     const hard = []; for (const e of document.querySelectorAll(HARD)) { const r = shown(e); if (r) hard.push(box(r)); }
@@ -716,7 +720,7 @@ export function initTouch(A) {
   const clrI = (el, ks) => { for (const k of ks) el.style.removeProperty(k); };
   const cov = { cap: [], toast: [] };
   const applyCov = () => { const all = new Set([...cov.cap, ...cov.toast]); for (const [, , cls] of SOFT) if (cls) B.classList.toggle(cls, all.has(cls)); };
-  const keyOf = () => { let k = innerWidth + 'x' + innerHeight; for (const e of document.querySelectorAll('#tc .tb, #slots, #vitals, #tut.show')) { const r = shown(e); if (r) k += ';' + (r.left | 0) + ',' + (r.top | 0); } return k; };   // (not the counter / boss bar: lanes() stacks those under the caption)
+  const keyOf = () => { let k = innerWidth + 'x' + innerHeight; for (const e of document.querySelectorAll('#tc .tb, #slots, #vitals, #tut.show, #big, #zcStamp.on')) { const r = shown(e); if (r) k += ';' + (r.left | 0) + ',' + (r.top | 0) + ',' + (r.height | 0); } return k; };   // [design] (+ title card / stamp)   // (not the counter / boss bar: lanes() stacks those under the caption)
   const okOf = (r, O) => !O.hard.some(q => ovA(box(r), q, 3) > 0) && !O.soft.some(([q, , cls]) => cls && ovA(box(r), q, 0) > 0);
   let capKey = '', capRect = null, capMine = null, toastKey = '';
   const CK = ['top', 'bottom', 'left', 'right', 'width', 'max-width', 'min-width', 'transform'];

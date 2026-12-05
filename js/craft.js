@@ -710,6 +710,8 @@ const nameOf = id => id === 'bat' ? 'Baseball bat' : (ITEMS[id] && ITEMS[id].nam
 function tileHtml(icn, name, n, d, btn) { return `<div class="it"><div class="ib">${icn}${n ? `<em>${n}</em>` : ''}</div><div class="nm">${name}</div><div class="d">${d || '&nbsp;'}</div>${btn || ''}</div>`; }
 const BOTTLE_IC = '<path d="M10 2.5h4V6l2 3v11.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9l2-3z"/><path d="M8 13h8"/>';
 ICP.bottle = BOTTLE_IC;
+// [design] "Need 2× nails" on a recipe you can't make yet (the first thing missing)
+function needOf(R) { for (const [id, n] of R.need) { const ok = id === 'bat' ? hasBat() : have(id, n); if (!ok) { const nm = nameOf(id).replace('Handful of nails', 'nails').replace('Wooden boards', 'boards').replace('Baseball bat', 'a bat'); return 'Need ' + (n > 1 ? n + '× ' : '') + nm.toLowerCase(); } } return 'Craft'; }
 export function bagHtml() {
   const I = inv();
   const mats = MATS.map(id => tileHtml(ic(MAT_ICON[id]), nameOf(id), I[id] || 0, (I[id] || 0) ? '' : 'none yet', '')).join('');
@@ -717,7 +719,7 @@ export function bagHtml() {
     const can = canMake(R), doneNB = R.out === 'nailbat' && nailed();
     const chips = R.need.map(([id, n]) => { const ok = id === 'bat' ? hasBat() : have(id, n); return `<span class="cc ${ok ? 'ok' : 'no'}">${ic(id === 'bat' ? 'nailbat' : MAT_ICON[id] || 'boards')}${n > 1 ? n + '× ' : ''}${nameOf(id).replace('Handful of nails', 'nails').replace('Wooden boards', 'board')}</span>`; }).join('');
     const own = R.out !== 'nailbat' ? (I[R.out] || 0) : 0;
-    return `<div class="rcp ${can ? 'can' : ''}" data-r="${R.id}"><div class="rh"><b class="ri">${ic(R.icon)}</b><span><i>${R.name}${own ? ` <small>· have ${own}</small>` : ''}</i><small>${R.does}</small></span></div><div class="rn">${chips}</div><div class="bar"><u></u></div><button data-craft="${R.id}" ${can && !crafting ? '' : 'disabled'}>${doneNB ? 'Done ✓' : crafting && crafting.R === R ? 'Making…' : 'Craft'}</button></div>`;
+    return `<div class="rcp ${can ? 'can' : ''}" data-r="${R.id}"><div class="rh"><b class="ri">${ic(R.icon)}</b><span><i>${R.name}${own ? ` <small>· have ${own}</small>` : ''}</i><small>${R.does}</small></span></div><div class="rn">${chips}</div><div class="bar"><u></u></div><button data-craft="${R.id}" ${can && !crafting ? '' : 'disabled'}${!can && !doneNB ? ' class="need"' : ''}>${doneNB ? 'Done ✓' : crafting && crafting.R === R ? 'Making…' : can ? 'Craft' : needOf(R)}</button></div>`;   // [design] a recipe you can't make says what's missing
   }).join('');
   const how = (icn, t, d) => `<div class="how">${ic(icn)}<span><b>${t}</b><small>${d}</small></span></div>`;
   const tk = A.touch;
@@ -804,7 +806,24 @@ function injectCss() {
 .pocket.craft .how b { font: 400 14px 'Oswald', sans-serif; color: #f2e8d0; }
 .pocket.craft .how small { font: 11.5px/1.35 'Special Elite', monospace; color: rgba(239,226,196,.62); overflow-wrap: anywhere; }
 html.touch #bag .craftTabs { padding: 0 8px 6px; }
-html.touch .pocket.craft .craftList, html.touch .pocket.craft .craftHow { grid-template-columns: 1fr; gap: 8px; }
+html.touch .pocket.craft .craftList, html.touch .pocket.craft .craftHow { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+/* [design] the recipe cards: ready ones glow warm with a gold edge and a solid gold Craft button; the rest sit back, greyed */
+.pocket.craft .rcp { overflow: hidden; background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(0,0,0,.12)); border-color: rgba(0,0,0,.4); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 3px 10px rgba(0,0,0,.4); opacity: .62; filter: saturate(.55); transition: opacity .2s, filter .2s; }
+.pocket.craft .rcp.can { opacity: 1; filter: none; background: linear-gradient(180deg, rgba(224,162,58,.13), rgba(224,162,58,.03) 60%, rgba(0,0,0,.1)); border-color: rgba(224,162,58,.55); }
+.pocket.craft .rcp.can::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: linear-gradient(180deg, #ffd27a, #c8862a); }
+.pocket.craft .rcp.can .ri { background: radial-gradient(circle at 50% 35%, rgba(224,162,58,.28), rgba(0,0,0,.35)); box-shadow: inset 0 0 0 1px rgba(255,210,122,.35); color: #ffd27a; }
+.pocket.craft .ri { box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.pocket.craft .rcp button { margin-top: auto; }
+.pocket.craft .rcp.can button:not(:disabled) { background: linear-gradient(180deg, #e8ae48, #b8761e); color: #1a1208; border-color: rgba(255,226,160,.7); font-family: 'Bebas Neue', Oswald, sans-serif; font-weight: 400; font-size: 20px; letter-spacing: .2em; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 8px rgba(224,162,58,.3); }
+.pocket.craft .rcp.can button:not(:disabled):active { filter: brightness(1.15); transform: translateY(1px); }
+.pocket.craft .rcp button:disabled { background: rgba(0,0,0,.18); border-style: dashed; border-color: rgba(255,255,255,.14); color: rgba(239,226,196,.55); }
+.pocket.craft .rcp button.need:disabled { opacity: 1; color: #ff9a86; border-color: rgba(255,120,100,.4); font-family: 'Oswald', sans-serif; font-weight: 500; font-size: 14px; letter-spacing: .06em; }
+.pocket.craft .rcp:not(.can) { opacity: .85; }
+.pocket.craft .rcp.going { border-color: rgba(255,210,122,.8); }
+.pocket.craft .rcp.going .bar { height: 5px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
+.pocket.craft .bar u { box-shadow: 0 0 8px rgba(232,160,64,.6); }
+.pocket.craft .how { border: 1px solid rgba(0,0,0,.25); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+@media (max-height: 540px) { html.touch .pocket.craft .rcp { gap: 6px; padding: 8px; } html.touch .pocket.craft .rcp button { min-height: 40px; } html.touch .pocket.craft .ri { width: 40px; height: 40px; } }
 `;
   document.head.appendChild(st);
 }

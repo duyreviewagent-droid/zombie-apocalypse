@@ -72,6 +72,20 @@ const P = {
   zwalk: '<circle cx="10.5" cy="4.6" r="2.4"/><path d="M10.8 7.2l.6 7.3"/><path d="M11 9l6.2.6M11.2 11l5.6 1.6"/><path d="M11.4 14.5L8.5 21.5M11.4 14.5l3.4 3 .3 4"/><path d="M9.4 4.3h.01M11.6 4.3h.01"/>',
   zbig: '<circle cx="12" cy="4.4" r="2.2"/><path d="M5.6 10.2c1.6-2.4 4-3.3 6.4-3.3s4.8.9 6.4 3.3l.9 6.8H4.7z"/><path d="M5.8 10.5L2 14.5M18.2 10.5l3.8 4"/><path d="M8.6 17l-1 4.8M15.4 17l1 4.8M10 21.8h-4M14 21.8h4"/><path d="M9.5 11.5l1.4.7M14.5 11.5l-1.4.7"/>',
   horde: '<g stroke-width="1.35"><circle cx="4" cy="5" r="1.7"/><circle cx="9.3" cy="4.2" r="1.7"/><circle cx="14.7" cy="4.2" r="1.7"/><circle cx="20" cy="5" r="1.7"/><path d="M1.4 10.6c.4-1.9 1.4-2.8 2.6-2.8M22.6 10.6c-.4-1.9-1.4-2.8-2.6-2.8M7 9.2c.4-1.6 1.2-2.3 2.3-2.3M17 9.2c-.4-1.6-1.2-2.3-2.3-2.3"/><circle cx="6.2" cy="11.6" r="2.3"/><circle cx="12" cy="10.6" r="2.4"/><circle cx="17.8" cy="11.6" r="2.3"/><path d="M2 21.5v-2.6c0-2.6 1.8-4.2 4.2-4.2s4.2 1.6 4.2 4.2v2.6M13.6 21.5v-2.6c0-2.6 1.8-4.2 4.2-4.2s4.2 1.6 4.2 4.2v2.6"/><path d="M8.2 21.5v-3.8c0-2.4 1.6-4 3.8-4s3.8 1.6 3.8 4v3.8"/><path d="M10.4 15.6l-3.4-1M13.6 15.6l3.4-1"/></g>',
+  // [design] menu icons: dice (random), mic, bell, people (multiplayer), play, book (manual), chart (stats), trophy, gear, exit, chevron, lock, refresh
+  dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.3" cy="8.3" r="1.1" fill="currentColor"/><circle cx="15.7" cy="15.7" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="15.7" cy="8.3" r="1.1" fill="currentColor"/><circle cx="8.3" cy="15.7" r="1.1" fill="currentColor"/>',
+  mic: '<rect x="9" y="2.8" width="6" height="11.4" rx="3"/><path d="M5.5 11.2a6.5 6.5 0 0 0 13 0M12 17.7v3.5M8.5 21.2h7"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.8 2H4.2z"/><path d="M10 20.8a2.2 2.2 0 0 0 4 0"/><path d="M12 3v2"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.5-3.9 2.9-6 6-6s5.5 2.1 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.8 14.3c.4-.2.8-.3 1.2-.3 2.4 0 4.1 1.7 4.5 4.8"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  book: '<path d="M12 6.5C10.3 5 7.8 4.3 3.5 4.5v14c4.3-.2 6.8.5 8.5 2 1.7-1.5 4.2-2.2 8.5-2v-14c-4.3-.2-6.8.5-8.5 2z"/><path d="M12 6.5v14"/>',
+  chart: '<path d="M3.5 20.5h17"/><rect x="5" y="12" width="3.2" height="6" rx=".6"/><rect x="10.4" y="7.5" width="3.2" height="10.5" rx=".6"/><rect x="15.8" y="3.5" width="3.2" height="14.5" rx=".6"/>',
+  trophy: '<path d="M7.5 3.5h9v6a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.2c0 3 1.3 4.6 3.6 4.9M16.5 5.5h3.3c0 3-1.3 4.6-3.6 4.9M12 14v3.5M8 20.5h8l-.8-3H8.8z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.4 2.8-.7.7 2.8 2.4 1.6-1.3 2.6 1.3 2.6-2.4 1.6-.7 2.8-2.8-.7L12 21.2l-1.6-2.4-2.8.7-.7-2.8-2.4-1.6L5.8 12 4.5 9.4l2.4-1.6.7-2.8 2.8.7z"/>',
+  exit: '<path d="M14 4.5H5.5v15H14"/><path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/>',
+  chevron: '<path d="M9 5l7 7-7 7"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="1.6"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/>',
 };
 export const ICON_P = P;   // [content] weapons.js adds the crossbow, bow, flare gun and firecracker icons
 export function icon(name, cls = '') {

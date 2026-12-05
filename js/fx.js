@@ -33,7 +33,7 @@ const FS = `
         vec2 lu = vec2(-sn, -cs) * 0.07; float n2 = texture2D(puff, r + lu).r;
         float lit = clamp(0.8 + (n - n2) * 2.2 - c.y * 0.5, 0.5, 1.25);
         col *= lit * (1.0 - 0.15 * smoothstep(0.35, 0.0, d));
-        a *= mix(smoothstep(0.5, 0.05, d), n * 1.7, 0.6);
+        a *= mix(smoothstep(0.5, 0.05, d), n * 1.6, 0.5);   // [design] a little less noise in the billows
       } else {
         a *= mix(1.0, n * 1.8, 0.6);
       }
@@ -53,8 +53,8 @@ function puffTex() {
   const blob = (x, y, r, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.6, `rgba(255,255,255,${a * 0.45})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); };
   for (let i = 0; i < 7; i++) { const a = Math.random() * 6.28, q = Math.random() * N * 0.2; blob(N / 2 + Math.cos(a) * q, N / 2 + Math.sin(a) * q, 18 + Math.random() * 14, 0.14 + Math.random() * 0.08); }
   for (let i = 0; i < 34; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * N * 0.3; blob(N / 2 + Math.cos(a) * q, N / 2 + Math.sin(a) * q, 7 + Math.random() * 9, 0.12 + Math.random() * 0.16); }
-  for (let i = 0; i < 90; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * N * 0.36; blob(N / 2 + Math.cos(a) * q, N / 2 + Math.sin(a) * q, 2 + Math.random() * 4, 0.08 + Math.random() * 0.14); }
-  for (let i = 0; i < 30; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * N * 0.3, r = 3 + Math.random() * 8; g.globalCompositeOperation = 'destination-out'; blob(N / 2 + Math.cos(a) * q, N / 2 + Math.sin(a) * q, r, 0.18); g.globalCompositeOperation = 'source-over'; }   // gaps between the billows
+  for (let i = 0; i < 55; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * N * 0.34; blob(N / 2 + Math.cos(a) * q, N / 2 + Math.sin(a) * q, 3 + Math.random() * 4, 0.06 + Math.random() * 0.1); }   // [design] fewer, softer wisps (less grain)
+  for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * N * 0.3, r = 5 + Math.random() * 9; g.globalCompositeOperation = 'destination-out'; blob(N / 2 + Math.cos(a) * q, N / 2 + Math.sin(a) * q, r, 0.14); g.globalCompositeOperation = 'source-over'; }   // gaps between the billows
   g.globalCompositeOperation = 'destination-in';
   { const gr = g.createRadialGradient(N / 2, N / 2, N * 0.18, N / 2, N / 2, N / 2); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, N, N); }
   g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.globalCompositeOperation = 'source-over';
@@ -142,11 +142,11 @@ class Streaks {
       P[k] += V[k] * dt; P[k + 1] += V[k + 1] * dt; P[k + 2] += V[k + 2] * dt;
       if (P[k + 1] < F[i] + 0.02 && V[k + 1] < 0) { P[k + 1] = F[i] + 0.02; V[k + 1] *= -0.35; V[k] *= 0.6; V[k + 2] *= 0.6; }
       // tail: ~25 ms of travel back along the velocity, no longer than 35 cm
-      const sp = Math.hypot(V[k], V[k + 1], V[k + 2]), q = Math.min(0.025, 0.35 / Math.max(sp, 0.01));
+      const sp = Math.hypot(V[k], V[k + 1], V[k + 2]), q = Math.min(0.016, 0.14 / Math.max(sp, 0.01));   // [design] short streaks (~10-15 cm), not lines across the screen
       pos[o] = P[k]; pos[o + 1] = P[k + 1]; pos[o + 2] = P[k + 2];
       pos[o + 3] = P[k] - V[k] * q; pos[o + 4] = P[k + 1] - V[k + 1] * q; pos[o + 5] = P[k + 2] - V[k + 2] * q;
       const f = (1 - t * t) * B[i], h = 1 - t * 0.8;
-      col[o] = f * 1.6; col[o + 1] = f * 1.25 * h * h; col[o + 2] = f * 0.7 * h * h * h;   // head: white-hot
+      col[o] = f * 1.5; col[o + 1] = f * 1.0 * h * h; col[o + 2] = f * 0.45 * h * h * h;   // head: white-hot [design] warmer, orange-white
       col[o + 3] = f * 0.9; col[o + 4] = f * 0.4 * h * h; col[o + 5] = f * 0.08 * h;    // tail: fading orange
     }
     this.g.attributes.position.needsUpdate = true; this.g.attributes.color.needsUpdate = true;
@@ -201,21 +201,22 @@ export function makeFX(scene, world = null) {
   // muzzle flash: two crossed star cards, scaled per shot
   const starTex = (() => {
     const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
-    const gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2); gr.addColorStop(0, 'rgba(255,250,220,1)'); gr.addColorStop(0.2, 'rgba(255,200,90,0.9)'); gr.addColorStop(0.5, 'rgba(255,120,30,0.35)'); gr.addColorStop(1, 'rgba(255,80,0,0)');
+    // [design] a hot white-yellow heart, a tight orange petal round it and sharp uneven spikes (no soft orange disc)
+    const gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2); gr.addColorStop(0, 'rgba(255,252,235,1)'); gr.addColorStop(0.1, 'rgba(255,226,140,0.95)'); gr.addColorStop(0.26, 'rgba(255,150,50,0.42)'); gr.addColorStop(0.5, 'rgba(255,90,10,0.06)'); gr.addColorStop(1, 'rgba(255,80,0,0)');
     g.fillStyle = gr; g.fillRect(0, 0, N, N);
     g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 6; i++) { g.save(); g.translate(N / 2, N / 2); g.rotate(i / 6 * Math.PI * 2 + Math.random() * 0.3); const sg = g.createLinearGradient(0, 0, N / 2, 0); sg.addColorStop(0, 'rgba(255,230,160,0.9)'); sg.addColorStop(1, 'rgba(255,140,40,0)'); g.fillStyle = sg; g.beginPath(); g.moveTo(0, -4); g.lineTo(N / 2, 0); g.lineTo(0, 4); g.fill(); g.restore(); }
+    for (let i = 0; i < 9; i++) { const L = N / 2 * (i % 3 === 0 ? 0.98 : 0.45 + Math.random() * 0.35), w = i % 3 === 0 ? 3.2 : 2; g.save(); g.translate(N / 2, N / 2); g.rotate(i / 9 * Math.PI * 2 + Math.random() * 0.35); const sg = g.createLinearGradient(0, 0, L, 0); sg.addColorStop(0, 'rgba(255,240,190,0.95)'); sg.addColorStop(0.45, 'rgba(255,170,70,0.5)'); sg.addColorStop(1, 'rgba(255,110,20,0)'); g.fillStyle = sg; g.beginPath(); g.moveTo(0, -w); g.quadraticCurveTo(L * 0.4, -w * 0.4, L, 0); g.quadraticCurveTo(L * 0.4, w * 0.4, 0, w); g.fill(); g.restore(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
   const flashMat = new THREE.MeshBasicMaterial({ map: starTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   // [gfx] a round hot bloom seen from any side (the star cards alone read as a thin X from behind the gun)
-  const coreTex = (() => { const N = 64, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2); gr.addColorStop(0, 'rgba(255,252,235,1)'); gr.addColorStop(0.18, 'rgba(255,220,140,0.85)'); gr.addColorStop(0.45, 'rgba(255,140,40,0.25)'); gr.addColorStop(1, 'rgba(255,90,10,0)'); g.fillStyle = gr; g.fillRect(0, 0, N, N); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const coreTex = (() => { const N = 64, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2); gr.addColorStop(0, 'rgba(255,252,235,1)'); gr.addColorStop(0.14, 'rgba(255,222,150,0.8)'); gr.addColorStop(0.36, 'rgba(255,140,40,0.16)'); gr.addColorStop(1, 'rgba(255,90,10,0)'); g.fillStyle = gr; g.fillRect(0, 0, N, N); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();   // [design] tighter
   const coreMat = new THREE.SpriteMaterial({ map: coreTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const flashes = [];
   for (let i = 0; i < 12; i++) {
     const g = new THREE.Group();
     const a = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flashMat); const b = a.clone(); b.rotation.y = Math.PI / 2; const c = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), flashMat); c.rotation.x = Math.PI / 2;
-    const core = new THREE.Sprite(coreMat); core.scale.setScalar(1.5); core.position.z = 0.2;   // [gfx]
+    const core = new THREE.Sprite(coreMat); core.scale.setScalar(0.75); core.position.z = 0.16;   // [gfx] [design] a tight hot core (1.5 read as a big orange ball)
     a.position.z = b.position.z = 0.5; g.add(a, b, c, core); g.visible = false; scene.add(g); flashes.push({ g, t: 0 });
   }
   let fi = 0;
@@ -234,7 +235,8 @@ export function makeFX(scene, world = null) {
   let si = 0;
   // debris chunks from explosions
   const chunkGeo = new THREE.DodecahedronGeometry(0.08, 0);
-  const chunkMat = new THREE.MeshStandardMaterial({ color: 0x3a3026, roughness: 1, flatShading: true });
+  const chunkMat = new THREE.MeshStandardMaterial({ color: 0x5a5046, roughness: 1, flatShading: true });
+  const chunkMats = [chunkMat, new THREE.MeshStandardMaterial({ color: 0x6e665c, roughness: 0.95, flatShading: true }), new THREE.MeshStandardMaterial({ color: 0x3e3a36, roughness: 1, flatShading: true })];   // [design] earth, concrete, asphalt
   const chunks = [];
   for (let i = 0; i < 70; i++) { const m = new THREE.Mesh(chunkGeo, chunkMat); m.visible = false; m.castShadow = true; scene.add(m); chunks.push({ m, v: new THREE.Vector3(), w: new THREE.Vector3(), life: 0 }); }
   let ci = 0;
@@ -289,11 +291,35 @@ export function makeFX(scene, world = null) {
   holes.frustumCulled = false; holes.renderOrder = 1; holes.receiveShadow = true;
   { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < HOLE_N; i++) { holes.setMatrixAt(i, z); holes.setColorAt(i, new THREE.Color(1, 1, 1)); } }
   scene.add(holes);
+  // [design] a shot through glass: a small clean hole in a star of radial cracks and a ring or two of crazing (its own
+  // instanced mesh: pale lines, not a chipped dark crater)
+  const GH_N = LOW ? 12 : 24;
+  const glassHoleTex = (() => {
+    const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), m = N / 2;
+    g.strokeStyle = 'rgba(235,242,248,0.85)'; g.lineCap = 'round';
+    for (let i = 0; i < 11; i++) { let a = i / 11 * 6.28 + Math.random() * 0.4, x = m, y = m, L = 20 + Math.random() * 40; g.lineWidth = 0.8 + Math.random() * 0.8; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { a += (Math.random() - 0.5) * 0.35; x += Math.cos(a) * L / 5; y += Math.sin(a) * L / 5; g.lineTo(x, y); } g.stroke(); }
+    for (const r of [9 + Math.random() * 4, 18 + Math.random() * 8]) { g.lineWidth = 0.7; g.beginPath(); for (let a = 0; a < 6.3; a += 0.3) { const rr = r * (0.85 + Math.random() * 0.3); a === 0 ? g.moveTo(m + rr, m) : g.lineTo(m + Math.cos(a) * rr, m + Math.sin(a) * rr); } g.closePath(); g.stroke(); }
+    const gr = g.createRadialGradient(m, m, 0, m, m, 7); gr.addColorStop(0, 'rgba(10,12,14,0.95)'); gr.addColorStop(0.6, 'rgba(200,210,220,0.9)'); gr.addColorStop(1, 'rgba(230,236,240,0)'); g.fillStyle = gr; g.beginPath(); g.arc(m, m, 7, 0, 7); g.fill();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const gHoles = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glassHoleTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), GH_N);
+  gHoles.frustumCulled = false; gHoles.renderOrder = 2; { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < GH_N; i++) gHoles.setMatrixAt(i, z); } gHoles.visible = false; scene.add(gHoles);
+  let ghi = 0;
+  // [design] an explosion's scorch: a ragged black-brown burn on the ground with soot streaks thrown outward
+  const SC_N = LOW ? 4 : 8;
+  const scorchTex = (() => { const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), m = N / 2;
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, L = 30 + Math.random() * 30; g.strokeStyle = `rgba(14,10,8,${0.15 + Math.random() * 0.25})`; g.lineWidth = 2 + Math.random() * 5; g.beginPath(); g.moveTo(m, m); g.lineTo(m + Math.cos(a) * L, m + Math.sin(a) * L); g.stroke(); }
+    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.75); gr.addColorStop(0, 'rgba(8,6,5,0.95)'); gr.addColorStop(0.45, 'rgba(22,16,12,0.85)'); gr.addColorStop(0.8, 'rgba(45,34,26,0.35)'); gr.addColorStop(1, 'rgba(45,34,26,0)'); g.fillStyle = gr; g.beginPath(); for (let a = 0; a < 6.3; a += 0.25) { const r = m * (0.6 + Math.random() * 0.2); g.lineTo(m + Math.cos(a) * r, m + Math.sin(a) * r); } g.fill();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const scorch = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: scorchTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SC_N);
+  scorch.frustumCulled = false; scorch.renderOrder = 1; scorch.receiveShadow = true; { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < SC_N; i++) scorch.setMatrixAt(i, z); } scorch.visible = false; scene.add(scorch);
+  let sci = 0; const afterSmoke = [];   // [design] the smoke that keeps pouring off an explosion for a few seconds
   const holeD = Array.from({ length: HOLE_N }, () => ({ t: 0, s: 0, p: new THREE.Vector3(), q: new THREE.Quaternion() }));
   let hi = 0, holeLive = 0, holeTick = 0;
   const HZ = new THREE.Vector3(0, 0, 1), hq2 = new THREE.Quaternion(), hM = new THREE.Matrix4(), hS = new THREE.Vector3(), hC = new THREE.Color();
   function hole(p, n, mat, big) {
     if (!n || n.lengthSq() < 0.5) return;
+    if (mat === 'glass') { const q = hq2.setFromUnitVectors(HZ, n).multiply(new THREE.Quaternion().setFromAxisAngle(HZ, Math.random() * 6.28)); gHoles.setMatrixAt(ghi, hM.compose(hS.copy(p).addScaledVector(n, 0.003), q, new THREE.Vector3().setScalar(0.16 + Math.random() * 0.1))); gHoles.instanceMatrix.needsUpdate = true; gHoles.visible = true; ghi = (ghi + 1) % GH_N; return; }   // [design]
     const soft = mat === 'dirt' || mat === 'grass' || mat === 'mud' || mat === 'sand' || mat === 'cloth' || mat === 'paper' || mat === 'wire' || mat === 'leaves' || mat === 'carpet' || mat === 'fabric';
     const D = holeD[hi], i = hi; hi = (hi + 1) % HOLE_N;
     D.p.copy(p).addScaledVector(n, 0.004); D.q.setFromUnitVectors(HZ, n).multiply(hq2.setFromAxisAngle(HZ, Math.random() * 6.28));
@@ -471,11 +497,11 @@ export function makeFX(scene, world = null) {
   const beamU = { uK: { value: 0 }, uT: { value: 0 } };
   const beamCone = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 32, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, uniforms: beamU,
-      vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; varying vec3 vL; void main(){ vZ = position.z; vL = position; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: NOISE3 + `uniform float uK; uniform float uT; varying float vZ; varying vec3 vN; varying vec3 vV; varying vec3 vL;
+      vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; varying vec3 vL; varying float vD; void main(){ vZ = position.z; vL = position; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: NOISE3 + `uniform float uK; uniform float uT; varying float vZ; varying vec3 vN; varying vec3 vV; varying vec3 vL; varying float vD;
         void main(){ float e = abs(dot(normalize(vN), normalize(vV))); float edge = e * e * (3.0 - 2.0 * e);
           float n = n3(vec3(atan(vL.y, vL.x) * 1.6, vZ * 5.0 - uT * 0.35, uT * 0.2));
-          float a = uK * pow(1.0 - vZ, 1.4) * smoothstep(0.0, 0.08, vZ) * edge * (0.6 + 0.6 * n);
+          float a = uK * pow(1.0 - vZ, 1.4) * smoothstep(0.0, 0.08, vZ) * edge * edge * (0.6 + 0.6 * n) * smoothstep(0.5, 2.2, vD);   // [design] soft at its silhouette, and no frosted slab right in front of your eyes
           gl_FragColor = vec4(vec3(1.0, 0.95, 0.86), a); }` }));
   beamCone.frustumCulled = false; beamCone.visible = false; beamCone.renderOrder = 4; scene.add(beamCone);
   const MOTES = LOW > 1 ? 40 : LOW ? 60 : 140;
@@ -533,6 +559,8 @@ export function makeFX(scene, world = null) {
     update(dt, cam) {
       if (!pooled) { pool(); if (!pooled && ++F._noW > 120) { pooled = true; for (const l of fxLights) scene.add(l); } }
       { const wr = typeof window !== 'undefined' && window.ZA && window.ZA.scene && window.ZA.scene.userData.weather, gu = wr ? wr.gustNow || 0 : 0.5; smoke.wx = 0.4 + gu * 0.9; smoke.wz = 0.15 + gu * 0.35; }   /* [wave3] the breeze (same gusts as the rain and the trees) */
+      for (let i = afterSmoke.length - 1; i >= 0; i--) { const A = afterSmoke[i]; A.t -= dt; A.e -= dt; if (A.t <= 0) { afterSmoke.splice(i, 1); continue; }   // [design]
+        if (A.e <= 0) { A.e = LOW ? 0.3 : 0.1; const d = 0.1 + 0.08 * (1 - A.t / 4); smoke.emit(A.x + rnd(0.8 * A.k), A.y + 0.3, A.z + rnd(0.8 * A.k), rnd(0.4) + 0.3, 1.6 + Math.random() * 1.4, rnd(0.4), 5 + Math.random() * 3, 0.9 * A.k, 4 * A.k, d, d * 0.95, d * 0.9, 0.62 * Math.min(1, A.t), -0.12, 0.25); if (A.t > 2.5 && !LOW && Math.random() < 0.5) glow.emit(A.x + rnd(0.6), A.y + 0.05, A.z + rnd(0.6), rnd(0.1), 0.8 + Math.random(), rnd(0.1), 0.3 + Math.random() * 0.2, 0.5, 0.1, 1, 0.45, 0.12, 0.8, -0.6, 1.5, true); } }
       glow.update(dt); smoke.update(dt); bits.update(dt); streaks.update(dt); debUpdate(dt); holeUpdate(dt); beamUpdate(dt);   // [gfx] streaks, flashlight beam
       if (MEMLOG && (memT += dt) >= 30) { memT = 0; memLog(); }   // [mob]
       if (!F._lights) { F._lights = {}; scene.traverse(o => { if (o.isHemisphereLight) F._lights.hemi = o; else if (o.isDirectionalLight && o.castShadow) F._lights.sun = o; }); }
@@ -561,14 +589,14 @@ export function makeFX(scene, world = null) {
         s.life -= dt; if (s.life <= 0) { s.m.visible = false; continue; }
         if (s.rest) continue;
         s.v.y -= 9.8 * dt; s.m.position.addScaledVector(s.v, dt); s.m.rotation.x += s.w.x * dt; s.m.rotation.y += s.w.y * dt; s.m.rotation.z += s.w.z * dt;
-        if (s.m.position.y < 0.005) { s.m.position.y = 0.005; s.v.y *= -0.35; s.v.x *= 0.5; s.v.z *= 0.5; s.w.multiplyScalar(0.5); s.bounced++; if (s.bounced === 1 && F.onShellLand) F.onShellLand(s.m.position, !!s.big); if (Math.abs(s.v.y) < 0.4) { s.rest = true; s.m.rotation.set(0, Math.random() * 6, Math.PI / 2 * (Math.random() < 0.5 ? 0 : 1)); s.m.rotation.x = 0; } }
+        if (s.m.position.y < (s.fl || 0) + 0.005) { s.m.position.y = (s.fl || 0) + 0.005; s.v.y *= -0.35; s.v.x *= 0.5; s.v.z *= 0.5; s.w.multiplyScalar(0.5); s.bounced++; if (s.bounced === 1 && F.onShellLand) F.onShellLand(s.m.position, !!s.big); if (Math.abs(s.v.y) < 0.4) { s.rest = true; s.m.rotation.set(0, Math.random() * 6, Math.PI / 2 * (Math.random() < 0.5 ? 0 : 1)); s.m.rotation.x = 0; } }
       }
       for (const c of chunks) {
         if (c.life <= 0) continue;
         c.life -= dt; if (c.life <= 0) { c.m.visible = false; continue; }
         c.v.y -= 9.8 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += c.w.x * dt; c.m.rotation.y += c.w.y * dt;
         if (c.m.position.y < 0.05) { c.m.position.y = 0.05; c.v.y *= -0.25; c.v.x *= 0.5; c.v.z *= 0.5; c.w.multiplyScalar(0.4); }
-        if (c.life < 0.6) c.m.scale.setScalar(c.life / 0.6 * c.size);
+        if (c.life < 0.6) { if (!c.s0) c.s0 = c.m.scale.clone(); c.m.scale.copy(c.s0).multiplyScalar(c.life / 0.6); } else c.s0 = null;   // [design] keeps its shape as it sinks
         if (Math.random() < 0.3 && c.v.lengthSq() > 4) smoke.emit(c.m.position.x, c.m.position.y, c.m.position.z, 0, 0.2, 0, 0.8, 0.15, 0.5, 0.18, 0.16, 0.14, 0.5, -0.1, 1);
       }
       for (const B of balls) {
@@ -603,16 +631,19 @@ export function makeFX(scene, world = null) {
       s.m.material = hull ? shellRed : shellMat; s.big = hull || rifle;
       if (hull) s.m.scale.set(2.6, 2.4, 2.4); else if (rifle) s.m.scale.set(2.9, 1.35, 1.35); else s.m.scale.setScalar(1);
       s.m.position.copy(p); s.v.copy(dir).multiplyScalar(2 + Math.random() * 1.5); s.v.y += 1.5 + Math.random();
-      s.w.set(rnd(30), rnd(30), rnd(30)); s.life = 6; s.rest = false; s.bounced = 0; s.m.visible = true;
+      s.w.set(rnd(30), rnd(30), rnd(30)); s.life = 6; s.rest = false; s.bounced = 0; s.m.visible = true; s.fl = floorAt(p) || 0;   /* [design] lands on the floor you're standing on (a porch, a sidewalk, upstairs), not at street level under it */
     },
     impact(p, n, mat = 'dirt', big = 1, opt = null) {
       const c = surf[mat] || surf.dirt;
       if (mat !== 'flesh' && !(opt && opt.nohole)) hole(p, n, mat, big);   // [realism]
       if (mat === 'metal' || mat === 'barrel' || mat === 'alu') {
         for (let i = 0; i < 4 * big; i++) glow.emit(p.x, p.y, p.z, n.x * 3 + rnd(3), n.y * 3 + rnd(3) + 1, n.z * 3 + rnd(3), 0.15 + Math.random() * 0.25, 0.03, 0.01, 1, 0.8, 0.45, 1, 9.8, 0.5);
-        spray(p, Math.round(12 * big), n.x * 5, n.y * 5 + 1, n.z * 5, 4, 2, 0.45);   // [gfx] a spray of streaking sparks
+        spray(p, Math.round(12 * big), n.x * 4, n.y * 4 + 1, n.z * 4, 3, 2, 0.3);   // [design] shorter-lived   // [gfx] a spray of streaking sparks
         glow.emit(p.x + n.x * 0.03, p.y + n.y * 0.03, p.z + n.z * 0.03, 0, 0, 0, 0.06, 0.35, 0.1, 1, 0.9, 0.6, 1, 0, 0);   // [gfx] the hit flash
         flashLight(p, 1.5, 0.04, 4, 0xffd090);
+        for (let i = 0; i < 2; i++) smoke.emit(p.x + n.x * 0.04, p.y + n.y * 0.04, p.z + n.z * 0.04, n.x * 0.6 + rnd(0.2), n.y * 0.6 + 0.3, n.z * 0.6 + rnd(0.2), 0.6 + Math.random() * 0.4, 0.05, 0.22 * big, 0.22, 0.21, 0.2, 0.35, -0.1, 3);   // [design] a whiff of dark smoke
+        for (let i = 0; i < 3 * big; i++) bits.emit(p.x, p.y, p.z, n.x * 2 + rnd(1.2), n.y * 2 + 1 + Math.random(), n.z * 2 + rnd(1.2), 0.5 + Math.random() * 0.4, 0.012, 0.01, 0.3, 0.3, 0.31, 1, 9.8, 0.5);   // [design] flakes of paint / metal
+        return;   // [design] metal doesn't throw a pale dust cloud (it read as a glowing ball at night)
       }
       if (mat === 'flesh') {
         for (let i = 0; i < 6; i++) smoke.emit(p.x, p.y, p.z, n.x * 1 + rnd(0.5), rnd(0.5), n.z * 1 + rnd(0.5), 0.5, 0.05, 0.25, 0.45, 0.42, 0.36, 0.35, 0, 3);
@@ -627,6 +658,8 @@ export function makeFX(scene, world = null) {
       if (mat === 'wood' || mat === 'plank' || mat === 'paper') for (let i = 0; i < 5; i++) bits.emit(p.x, p.y, p.z, n.x * 2 + rnd(1.5), rnd(1.5) + 1, n.z * 2 + rnd(1.5), 0.8, 0.035, 0.02, 0.7, 0.58, 0.4, 1, 9.8, 0.6);
     },
     explosion(p, power = 1, opts = {}) {
+      { const fy = floorAt(p); scorch.setMatrixAt(sci, hM.compose(hS.set(p.x, fy + 0.02, p.z), hq2.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28), new THREE.Vector3(2.6 * power, 1, 2.6 * power))); scorch.instanceMatrix.needsUpdate = true; scorch.visible = true; sci = (sci + 1) % SC_N;
+        afterSmoke.push({ x: p.x, y: fy, z: p.z, t: LOW ? 2.5 : 4, e: 0, k: power }); if (afterSmoke.length > 4) afterSmoke.shift(); }   // [design] scorch + lingering smoke
       const B = balls[bi++ % balls.length]; B.t = 0; B.size = 1.8 * power; B.b.position.copy(p); B.b.position.y = Math.max(p.y, 0.6 * power); B.r.position.set(p.x, floorAt(p) + 0.06, p.z); B.b.visible = true; B.r.visible = true;
       B.b.material.uniforms.uSeed.value = Math.random() * 50; B.fl.position.copy(B.b.position); B.fl.visible = true;   // [gfx]
       // [gfx] rolling fire: big billows of flame that boil up and cool to red, then the sparks and burning bits
@@ -640,7 +673,7 @@ export function makeFX(scene, world = null) {
       const dc = surf[opts.mat || 'dirt'] || surf.dirt;
       for (let i = 0; i < 60 * power; i++) bits.emit(p.x + rnd(0.6), p.y + 0.2, p.z + rnd(0.6), rnd(7), 4 + Math.random() * 10 * power, rnd(7), 1.2 + Math.random() * 1.2, 0.06, 0.04, dc[0] * 0.6, dc[1] * 0.6, dc[2] * 0.6, 1, 9.8, 0.2);
       for (let i = 0; i < 12 * power; i++) {
-        const c = chunks[ci++ % chunks.length]; c.m.position.set(p.x + rnd(0.4), p.y + 0.3, p.z + rnd(0.4)); c.v.set(rnd(9), 5 + Math.random() * 9, rnd(9)).multiplyScalar(Math.sqrt(power)); c.w.set(rnd(15), rnd(15), 0); c.life = 2.5 + Math.random() * 2; c.size = 0.6 + Math.random() * 1.4; c.m.scale.setScalar(c.size); c.m.visible = true;
+        const c = chunks[ci++ % chunks.length]; c.m.position.set(p.x + rnd(0.4), p.y + 0.3, p.z + rnd(0.4)); c.v.set(rnd(9), 5 + Math.random() * 9, rnd(9)).multiplyScalar(Math.sqrt(power)); c.w.set(rnd(15), rnd(15), 0); c.life = 2.5 + Math.random() * 2; c.size = 0.35 + Math.random() * 0.8; c.m.scale.set(c.size * (0.7 + Math.random() * 0.8), c.size * (0.45 + Math.random() * 0.5), c.size * (0.7 + Math.random() * 0.8)); c.m.material = chunkMats[(Math.random() * chunkMats.length) | 0]; c.m.visible = true;   /* [design] flat, broken pieces in the ground's own colours (not black balls) */
       }
     },
     smokePuff(p, n = 1, s = 1, dark = 0.2) { for (let i = 0; i < n; i++) smoke.emit(p.x + rnd(0.4), p.y, p.z + rnd(0.4), rnd(0.3) + 0.4, 1.2 + Math.random() * 1.2, rnd(0.3), 5 + Math.random() * 4, 0.6 * s, 3.2 * s, dark, dark * 0.95, dark * 0.9, 0.55, -0.15, 0.3); },
@@ -651,14 +684,23 @@ export function makeFX(scene, world = null) {
       smoke.emit(p.x, p.y, p.z, rnd(0.3), rnd(0.3) + 0.2, rnd(0.3), 1.6 + Math.random(), 0.15, 1.2, 0.7, 0.68, 0.64, 0.45, -0.1, 1.2);
     },
     backblast(p, d) { for (let i = 0; i < 30; i++) smoke.emit(p.x, p.y, p.z, d.x * (4 + Math.random() * 6) + rnd(1.5), d.y * 4 + rnd(1) + 0.5, d.z * (4 + Math.random() * 6) + rnd(1.5), 1.2 + Math.random() * 1.2, 0.2, 1.6, 0.6, 0.58, 0.55, 0.5, -0.1, 2.5); flashLight(p, 10, 0.12, 10); },
+    // [design] a road flare burning: a fierce red-white jet of flame and a pink-lit plume (the flare lights its own smoke)
+    flare(p, k = 1) { glow.emit(p.x + rnd(0.02), p.y + 0.03, p.z + rnd(0.02), rnd(0.15), 0.9 + Math.random() * 0.7, rnd(0.15), 0.14 + Math.random() * 0.12, 0.22 * k, 0.05, 1, 0.32, 0.26, 1, -0.5, 2, true); glow.emit(p.x, p.y + 0.02, p.z, 0, 0.1, 0, 0.08, 0.16, 0.08, 1, 0.85, 0.8, 1, 0, 0); if (Math.random() < 0.4) glow.emit(p.x, p.y + 0.1, p.z, 0, 0.05, 0, 0.25, 0.9 * k, 1.1 * k, 1, 0.12, 0.08, 0.14, 0, 0);   /* a red halo round it */
+      if (Math.random() < 0.5) smoke.emit(p.x + rnd(0.05), p.y + 0.2, p.z + rnd(0.05), rnd(0.15), 0.9 + Math.random() * 0.5, rnd(0.15), 3 + Math.random() * 2, 0.15, 1.6, 0.72, 0.42, 0.44, 0.34, -0.12, 0.6); },
+    // [design] dust / spray blown out along the ground (a rotor's downwash): fast, low, slowing as it spreads
+    blow(p, vx, vz, c = [0.5, 0.46, 0.4], s = 1) { smoke.emit(p.x, p.y + 0.05, p.z, vx, 0.15 + Math.random() * 0.35, vz, 1.1 + Math.random() * 0.9, 0.3 * s, 1.5 * s, c[0], c[1], c[2], 0.42, -0.06, 1.6); },
+    // [design] water thrown up (a bow wave, a hull slapping, rotor spray): drops that arc and fall, and a little mist
+    splash(p, vx, vy, vz, n = 5, s = 1) { for (let i = 0; i < n; i++) bits.emit(p.x + rnd(0.1), p.y, p.z + rnd(0.1), vx * (0.6 + Math.random() * 0.6) + rnd(0.5), vy * (0.6 + Math.random() * 0.6), vz * (0.6 + Math.random() * 0.6) + rnd(0.5), 0.5 + Math.random() * 0.4, 0.02 * s, 0.012 * s, 0.8, 0.84, 0.86, 0.85, 9.8, 0.3); smoke.emit(p.x, p.y + 0.1, p.z, vx * 0.4, 0.4 + vy * 0.2, vz * 0.4, 0.8 + Math.random() * 0.6, 0.2 * s, 0.9 * s, 0.86, 0.9, 0.92, 0.3, -0.1, 1.8); },
+    // [design] tyre smoke: a thick white roll that stays low, trails off behind the wheel and spreads before it lifts
+    tyreSmoke(p, vx = 0, vz = 0, k = 1) { if (LOW) k *= 0.7; smoke.emit(p.x + rnd(0.12), p.y + 0.12, p.z + rnd(0.12), vx * 0.3 + rnd(0.4), 0.2 + Math.random() * 0.35, vz * 0.3 + rnd(0.4), 2.2 + Math.random() * 1.4, 0.35, 2.4 * k, 0.84, 0.84, 0.83, 0.5 * Math.min(1, k), -0.08, 1.1); },
     dust(p, n = 6, c = [0.36, 0.3, 0.22], s = 0.5) { for (let i = 0; i < n; i++) smoke.emit(p.x + rnd(0.3), p.y + 0.05, p.z + rnd(0.3), rnd(0.8), 0.3 + Math.random() * 0.6, rnd(0.8), 1.2 + Math.random(), s * 0.3, s, c[0], c[1], c[2], 0.35, -0.2, 2); },
     // a hit: a spray of dark droplets thrown along the blow, a fine red mist, drops falling to the ground
     blood(p, d, amt = 1) {
       const dx = d ? d.x : 0, dy = d ? d.y : 0, dz = d ? d.z : 0;
       /* [wave3] real blood: dark arterial red to near-black drops (not one bright red), big and small, thrown along the blow */
-      for (let i = 0; i < 22 * amt; i++) { const k = 0.8 + Math.random() * 2.6, dk = 0.55 + Math.random() * 0.45, big = Math.random() < 0.2; bits.emit(p.x, p.y, p.z, dx * k * 1.4 + rnd(1.3), dy * k + rnd(1) + 0.6, dz * k * 1.4 + rnd(1.3), 0.5 + Math.random() * 0.5, big ? 0.04 + Math.random() * 0.02 : 0.016 + Math.random() * 0.018, big ? 0.03 : 0.01, 0.62 * dk, 0.035 * dk, 0.03 * dk, 1, 9.8, big ? 0.15 : 0.35); }   // [blood] properly red drops
-      for (let i = 0; i < 4 * amt; i++) bits.emit(p.x + rnd(0.06), p.y - 0.03, p.z + rnd(0.06), dx * 0.3 + rnd(0.15), -0.2 - Math.random() * 0.4, dz * 0.3 + rnd(0.15), 0.45 + Math.random() * 0.3, 0.02, 0.016, 0.34, 0.02, 0.02, 1, 9.8, 0.1);   /* [wave3] drips running straight off the wound */
-      for (let i = 0; i < 5 * amt; i++) smoke.emit(p.x + rnd(0.05), p.y + rnd(0.05), p.z + rnd(0.05), dx * 1.1 + rnd(0.4), dy * 0.5 + rnd(0.3), dz * 1.1 + rnd(0.4), 0.3 + Math.random() * 0.3, 0.04, 0.26 * amt, 0.42, 0.03, 0.025, 0.5, 0.5, 4);   /* [wave3] a darker, tighter mist */
+      for (let i = 0; i < 22 * amt; i++) { const k = 0.8 + Math.random() * 2.6, dk = 0.55 + Math.random() * 0.45, big = Math.random() < 0.2; bits.emit(p.x, p.y, p.z, dx * k * 1.4 + rnd(1.3), dy * k + rnd(1) + 0.6, dz * k * 1.4 + rnd(1.3), 0.5 + Math.random() * 0.5, big ? 0.026 + Math.random() * 0.014 : 0.009 + Math.random() * 0.012, big ? 0.02 : 0.006, (Math.random() < 0.3 ? 0.2 : 0.34) * dk, (Math.random() < 0.3 ? 0.03 : 0.018) * dk, 0.016 * dk, 1, 9.8, big ? 0.15 : 0.35); }   // [blood] [design] dark arterial crimson (#5a0a0a-#8a1010), some near-black, finer
+      for (let i = 0; i < 4 * amt; i++) bits.emit(p.x + rnd(0.06), p.y - 0.03, p.z + rnd(0.06), dx * 0.3 + rnd(0.15), -0.2 - Math.random() * 0.4, dz * 0.3 + rnd(0.15), 0.45 + Math.random() * 0.3, 0.02, 0.016, 0.24, 0.015, 0.014, 1, 9.8, 0.1);   /* [wave3] drips running straight off the wound */
+      for (let i = 0; i < 5 * amt; i++) smoke.emit(p.x + rnd(0.05), p.y + rnd(0.05), p.z + rnd(0.05), dx * 1.1 + rnd(0.4), dy * 0.5 + rnd(0.3), dz * 1.1 + rnd(0.4), 0.3 + Math.random() * 0.3, 0.04, 0.22 * amt, 0.27, 0.025, 0.022, 0.42, 0.5, 4);   /* [wave3] a darker, tighter mist [design] deep crimson, not red paint */
       if (F.onBlood) F.onBlood(p, d, amt);
     },
     // a thrown bottle shattering: glints of glass
@@ -667,7 +709,8 @@ export function makeFX(scene, world = null) {
     flames(p, r = 1.5, n = 3) {
       // tongues of flame: they lick up fast from the fuel and die within half a metre or so (not floating orbs),
       // the hottest yellow low in the middle, deep orange at the tips
-      for (let i = 0; i < n * 2; i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r, edge = q / Math.max(0.1, r); glow.emit(p.x + Math.cos(a) * q, p.y + 0.04, p.z + Math.sin(a) * q, rnd(0.12), 1.6 + Math.random() * 1.8 * (1 - edge * 0.5), rnd(0.12), 0.25 + Math.random() * 0.3 * (1.2 - edge), 0.8 + Math.random() * 0.6 * (1.2 - edge), 0.2, 1, 0.38 + (1 - edge) * 0.3 + Math.random() * 0.12, 0.06, 0.6, -0.8, 2.2, true); }
+      for (let i = 0; i < n * (LOW ? 2 : 3); i++) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r, edge = q / Math.max(0.1, r);   /* [design] desktop: a denser bed of tongues */ glow.emit(p.x + Math.cos(a) * q, p.y + 0.04, p.z + Math.sin(a) * q, rnd(0.12), 1.6 + Math.random() * 1.8 * (1 - edge * 0.5), rnd(0.12), 0.25 + Math.random() * 0.3 * (1.2 - edge), 0.8 + Math.random() * 0.6 * (1.2 - edge), 0.34, 1, 0.38 + (1 - edge) * 0.3 + Math.random() * 0.12, 0.06, 0.6, -0.8, 2.2, true); }
+      if (Math.random() < (LOW ? 0.3 : 0.8)) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r * 0.7; glow.emit(p.x + Math.cos(a) * q, p.y + 0.1, p.z + Math.sin(a) * q, 0, 0.3, 0, 0.3 + Math.random() * 0.2, r * (LOW ? 0.8 : 1.0), r * 0.6, 1, 0.55, 0.14, 0.45, 0, 1); }   /* [design] the burning bed under the tongues: one fire, not loose flames */
       if (Math.random() < 0.7) { const a = Math.random() * 6.28, q = Math.random() * r * 0.45; glow.emit(p.x + Math.cos(a) * q, p.y + 0.03, p.z + Math.sin(a) * q, rnd(0.08), 0.9 + Math.random() * 0.8, rnd(0.08), 0.18 + Math.random() * 0.14, 0.55 + Math.random() * 0.3, 0.15, 1, 0.82, 0.45, 0.7, -0.6, 2.5, true); }   /* [wave3] the white-yellow heart low in the fire */
       if (Math.random() < 0.5) glow.emit(p.x + rnd(r * 0.3), p.y + 0.3, p.z + rnd(r * 0.3), 0, 0.4, 0, 0.5, r * 2.4, r * 2.8, 1, 0.42, 0.1, 0.1, 0, 0);   /* [gfx] the heat glow round the fire */ if (Math.random() < 0.3 * n) { const a = Math.random() * 6.28, q = Math.random() * r * 0.8; glow.emit(p.x + Math.cos(a) * q, p.y + 0.3, p.z + Math.sin(a) * q, rnd(0.6), 1.5 + Math.random() * 2, rnd(0.6), 1.2 + Math.random() * 1.2, 0.035, 0.02, 1, 0.55, 0.15, 1, -0.4, 0.8); }   /* [gfx] embers */ if (Math.random() < 0.35 + Math.min(0.2, r * 0.08)) { const sd = 0.06 + Math.random() * 0.08; smoke.emit(p.x + rnd(r * 0.6), p.y + 1.1 + Math.random() * 0.4, p.z + rnd(r * 0.6), rnd(0.3), 1.6 + Math.random(), rnd(0.3), 3 + Math.random() * 2.5, 0.4, 2.2 + Math.random() * 0.8, sd, sd * 0.92, sd * 0.85, 0.6, -0.15, 0.4); }   /* [wave3] sootier, uneven smoke */ holdLight(p, tv.set(p.x, p.y + 0.6, p.z), 4 + r * 2.5, 5 + r * 2.2, 0xff7a2a); },
     // a small flame on a rag or a wick: a few tight tongues of fire and a thread of smoke
@@ -678,7 +721,7 @@ export function makeFX(scene, world = null) {
     holdLight,
     dropLight,
     sparks(p, n = 10) { for (let i = 0; i < Math.ceil(n / 3); i++) glow.emit(p.x, p.y, p.z, rnd(3), Math.random() * 3, rnd(3), 0.3, 0.03, 0.01, 1, 0.8, 0.4, 1, 9.8, 0.5); spray(p, n, 0, 0.5, 0, 3.5, 2.5, 0.5); },   // [gfx] streaks
-    clear() { debClear(); for (let i = 0; i < HOLE_N; i++) { holeD[i].s = 0; holes.setMatrixAt(i, hM.makeScale(0, 0, 0)); } holes.instanceMatrix.needsUpdate = true; holeLive = 0; for (const P of [glow, smoke, bits]) { P.L.fill(0); P.dirty = true; } streaks.clear(); for (const s of shells) { s.life = 0; s.m.visible = false; } for (const c of chunks) { c.life = 0; c.m.visible = false; } for (const T of tracers) T.m.visible = false; for (const H of held) { H.hold = 0; H.cur = 0; H.key = null; H.l.intensity = 0; } },
+    clear() { debClear(); for (let i = 0; i < HOLE_N; i++) { holeD[i].s = 0; holes.setMatrixAt(i, hM.makeScale(0, 0, 0)); } holes.instanceMatrix.needsUpdate = true; holeLive = 0; afterSmoke.length = 0; { const z1 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < SC_N; i++) scorch.setMatrixAt(i, z1); scorch.instanceMatrix.needsUpdate = true; } { const z0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < GH_N; i++) gHoles.setMatrixAt(i, z0); gHoles.instanceMatrix.needsUpdate = true; } for (const P of [glow, smoke, bits]) { P.L.fill(0); P.dirty = true; } streaks.clear(); for (const s of shells) { s.life = 0; s.m.visible = false; } for (const c of chunks) { c.life = 0; c.m.visible = false; } for (const T of tracers) T.m.visible = false; for (const H of held) { H.hold = 0; H.cur = 0; H.key = null; H.l.intensity = 0; } },
   };
   return F;
 }

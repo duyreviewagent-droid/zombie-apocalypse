@@ -29,16 +29,16 @@ export function colorFor(id) { if (C && C.colorOf) { const c = C.colorOf(id); if
 const CSS = `
 #zcChat { position: fixed; left: 22px; bottom: var(--zc-bottom, 178px); z-index: 30; width: min(360px, calc(100vw - 44px)); font: 500 13px/1.35 Oswald, 'Helvetica Neue', Arial, sans-serif; color: #e9e4d8; pointer-events: none; display: flex; flex-direction: column; gap: 5px; transition: opacity .6s; }
 #zcChat.hidden { display: none; }
-#zcChat .log { box-sizing: border-box; max-height: min(210px, max(52px, calc(100vh - var(--zc-bottom, 178px) - 240px))); overflow-y: auto; overflow-x: hidden; padding: 6px 9px; background: rgba(8,8,7,.45); border-left: 2px solid rgba(232,176,74,.55); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; transition: opacity .8s, background .3s; overflow-wrap: anywhere; }
+#zcChat .log { box-sizing: border-box; max-height: min(210px, max(52px, calc(100vh - var(--zc-bottom, 178px) - 240px))); overflow-y: auto; overflow-x: hidden; padding: 6px 10px 7px; background: linear-gradient(90deg, rgba(10,9,8,.62), rgba(10,9,8,.38) 70%, rgba(10,9,8,0)); border-left: 2px solid rgba(232,176,74,.6); scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent; transition: opacity .8s, background .3s; overflow-wrap: anywhere; }   /* [content] design pass: fades out to the right instead of a hard box */
 #zcChat .log:empty { display: none; }
 #zcChat .ln { padding: 1px 0; text-shadow: 0 1px 2px rgba(0,0,0,.9); }
-#zcChat .ln .tm { color: #8d877b; font-size: 10px; margin-right: 6px; letter-spacing: .05em; }
+#zcChat .ln .tm { color: #8d877b; font-size: 10px; margin-right: 6px; letter-spacing: .05em; font-variant-numeric: tabular-nums; }
 #zcChat .ln .nm { font-weight: 700; margin-right: 5px; }
 #zcChat .ln.sys { color: #a9a395; font-style: italic; font-weight: 400; }
-#zcChat .row { display: none; align-items: center; gap: 6px; background: rgba(8,8,7,.78); border: 1px solid rgba(232,176,74,.5); padding: 4px 8px; }
-#zcChat .row span { font-size: 10px; letter-spacing: .2em; color: #e8b04a; text-transform: uppercase; flex: none; }
+#zcChat .row { display: none; align-items: center; gap: 8px; background: var(--grain, none), linear-gradient(180deg, rgba(24,22,19,.94), rgba(11,10,9,.92)); border: 1px solid rgba(232,176,74,.55); border-radius: 2px; padding: 5px 10px; box-shadow: 0 0 0 3px rgba(232,176,74,.12), 0 6px 18px rgba(0,0,0,.45); }
+#zcChat .row span { font: 500 10px Oswald, sans-serif; letter-spacing: .22em; color: #1a1408; background: #e8b04a; padding: 3px 6px 2px; border-radius: 2px; text-transform: uppercase; flex: none; }
 #zcChat input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: #fff; font: inherit; font-size: 14px; padding: 3px 0; }
-#zcChat .hint { font-size: 9px; letter-spacing: .25em; text-transform: uppercase; color: rgba(233,228,216,.45); transition: opacity .8s; text-shadow: 0 1px 2px #000; }
+#zcChat .hint { align-self: flex-start; font-size: 9px; letter-spacing: .25em; text-transform: uppercase; color: rgba(233,228,216,.6); transition: opacity .8s; text-shadow: 0 1px 2px #000; padding: 2px 7px 1px; border: 1px solid rgba(233,228,216,.16); border-radius: 2px; background: rgba(10,9,8,.35); }
 #zcChat.open { pointer-events: auto; }
 #zcChat.open .row { display: flex; }
 #zcChat.open .hint { display: none; }
@@ -46,8 +46,8 @@ const CSS = `
 #zcChat.idle .log { opacity: 0; }
 #zcChat.idle .hint { opacity: .55; }
 #zcBubbles { position: fixed; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
-#zcBubbles .bb { position: absolute; transform: translate(-50%, -100%); max-width: min(240px, 60vw); padding: 5px 9px; background: rgba(250,247,240,.93); color: #1b1a17; font: 500 13px/1.3 Oswald, Arial, sans-serif; border-radius: 9px; box-shadow: 0 3px 10px rgba(0,0,0,.45); white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
-#zcBubbles .bb::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(250,247,240,.93); }
+#zcBubbles .bb { position: absolute; transform: translate(-50%, -100%); max-width: min(240px, 60vw); padding: 6px 11px; background: linear-gradient(180deg, rgba(252,249,242,.96), rgba(236,230,216,.95)); color: #1b1a17; font: 500 13px/1.3 Oswald, Arial, sans-serif; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.5), inset 0 -2px 0 rgba(0,0,0,.08); white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .3s; }
+#zcBubbles .bb::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(236,230,216,.95); }
 #zcChat.tight:not(.open) .log { display: none; }
 body.zcCovObj #obj { opacity: 0 !important; transition: opacity .25s; }
 #zcChat .ln.qc { font-style: italic; letter-spacing: .03em; }
@@ -174,11 +174,11 @@ function fit() {
     const rr = root.getBoundingClientRect(), lr = logEl.getBoundingClientRect(), bot = lr.height ? lr.bottom : rr.top + 2;   // (hidden: where its bottom edge would be)
     // [content] the objectives (they step back for a talkative log) — and the squad chip and a game mode's score card, which
     // never get covered (the iPhone SE: the log ran over SQUAD and HOLD THE RADIO's score)
-    for (const id of ['obj', 'sqBar', 'mmHud']) {
-      const e = document.getElementById(id); if (!e) continue;
+    for (const id of ['obj', 'sqBar', 'mmHud', '#lbHud .lbWhere']) {   /* [content] design pass: + the lobby's room card (the log ran under it on a phone) */
+      const e = id[0] === '#' ? document.querySelector(id) : document.getElementById(id); if (!e) continue;
       const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
       if (!(r.height > 4 && r.width > 4 && cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05)) continue;
-      if (!(r.left < rr.right && rr.left < r.right && r.top < bot && r.bottom < bot)) continue;
+      if (!(r.left < rr.right && rr.left < r.right && r.top < bot)) continue;   /* [content] design pass: a card reaching below the log's bottom edge counts too (it left no room at all: they overlapped) */
       const l = Math.floor(bot - r.bottom - 6);
       if (id === 'obj') { if (lim == null || l < lim) lim = l; }
       else { if (l < 30) hudTight = true; else if (limHud == null || l < limHud) limHud = l; }

@@ -9,14 +9,24 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { detailPatch } from './tex.js';   // [design3]
+import { detailPatch, tier } from './tex.js';   // [design3] [design] tier: phones skip the extra glass reflection and the dial texture
 
 const M = {};
 const canvasTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
 function mats() {
   if (M.glass) return M;
   // real glass: tinted, reflective, see-through (double-sided so you see the far window from inside the car too)
-  M.glass = new THREE.MeshPhysicalMaterial({ color: 0x1a242c, roughness: 0.05, metalness: 0, transmission: 0, transparent: true, opacity: 0.45, depthWrite: false, envMapIntensity: 1.5, side: THREE.DoubleSide });
+  M.glass = new THREE.MeshPhysicalMaterial({ color: 0x1a252e, roughness: 0.04, metalness: 0, transmission: 0, transparent: true, opacity: 0.46, depthWrite: false, envMapIntensity: 2.2, side: THREE.DoubleSide });
+  // [design] glass you can tell is there: the sky's reflection takes over toward grazing angles (fresnel), so a raked
+  // windscreen reads as glass and a side window you look straight through stays clear
+  M.glass.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+    { float fr = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0); fr = fr * sqrt(fr);
+      #if defined(USE_ENVMAP) && !defined(VEH_LOW)
+        gl_FragColor.rgb += getIBLRadiance(geometryViewDir, geometryNormal, 0.03) * (0.06 + fr * 0.5);
+      #endif
+      gl_FragColor.a = clamp(gl_FragColor.a + fr * 0.55, 0.0, 0.94); }`); };
+  { let low = false; try { low = tier() > 0; } catch (e) { } if (low) M.glass.defines = { VEH_LOW: 1 }; }
+  M.glass.customProgramCacheKey = () => 'vehGlassF';
   // cracked safety glass: white crazing over a darker, cloudier pane
   M.broken = new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, (g) => {
     g.fillStyle = 'rgba(24,32,40,0.62)'; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(225,235,245,0.85)';
@@ -68,6 +78,24 @@ function mats() {
   M.tail = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tailT, emissiveMap: tailT, roughness: 0.15, emissive: 0x400000 });
   const amberT = canvasTex(64, 32, (g, w, h) => { g.fillStyle = '#d88a18'; g.fillRect(0, 0, w, h); for (let x = 2; x < w; x += 5) { g.fillStyle = 'rgba(255,220,140,0.35)'; g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(90,40,0,0.3)'; g.fillRect(x + 2, 0, 1, h); } g.strokeStyle = '#3a2408'; g.lineWidth = 3; g.strokeRect(1, 1, w - 2, h - 2); });
   M.amber = new THREE.MeshStandardMaterial({ color: 0xffffff, map: amberT, emissiveMap: amberT, roughness: 0.15 });   // [realism] fluted amber lens
+  // [design] the instrument cluster you look at from the driver's seat: speedometer and rev counter with ticks and
+  // numerals, a fuel and a temperature gauge, warning lamps; faintly backlit (reads at night, no light of its own)
+  { const gT = canvasTex(512, 160, (g, w, h) => {
+      g.fillStyle = '#0b0c0d'; g.fillRect(0, 0, w, h);
+      const dial = (cx, cy, r, n, max, lab) => {
+        const gr = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r); gr.addColorStop(0, '#16181a'); gr.addColorStop(1, '#050606'); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+        g.strokeStyle = '#6a6e72'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke();
+        for (let i = 0; i <= n * 2; i++) { const a = Math.PI * 0.75 + i / (n * 2) * Math.PI * 1.5, big = i % 2 === 0; g.strokeStyle = i > n * 1.6 ? '#d23a2a' : '#e8e4d8'; g.lineWidth = big ? 2.5 : 1.2; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * (big ? 0.78 : 0.85), cy + Math.sin(a) * r * (big ? 0.78 : 0.85)); g.lineTo(cx + Math.cos(a) * r * 0.93, cy + Math.sin(a) * r * 0.93); g.stroke();
+          if (big) { g.fillStyle = '#e8e4d8'; g.font = `bold ${r * 0.17 | 0}px Helvetica`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(Math.round(i / (n * 2) * max)), cx + Math.cos(a) * r * 0.6, cy + Math.sin(a) * r * 0.6); } }
+        g.fillStyle = '#9a9890'; g.font = `${r * 0.14 | 0}px Helvetica`; g.fillText(lab, cx, cy + r * 0.45);
+        const na = Math.PI * 0.78; g.strokeStyle = '#ff5a1e'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(na) * r * 0.82, cy + Math.sin(na) * r * 0.82); g.stroke(); g.fillStyle = '#2a2c2e'; g.beginPath(); g.arc(cx, cy, r * 0.09, 0, 7); g.fill();
+      };
+      dial(150, 82, 70, 6, 120, 'MPH'); dial(362, 82, 70, 4, 8, 'x1000 rpm');
+      for (const [x, lab] of [[38, 'F'], [474, 'H']]) { g.strokeStyle = '#e8e4d8'; g.lineWidth = 2; g.beginPath(); g.arc(x, 110, 26, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); g.fillStyle = '#e8e4d8'; g.font = 'bold 14px Helvetica'; g.textAlign = 'center'; g.fillText(lab, x, 132); }
+      for (const [x, c] of [[232, '#3a1010'], [256, '#3a2a08'], [280, '#0e2a10']]) { g.fillStyle = c; g.fillRect(x - 8, 140, 16, 9); }
+    });
+    try { M.low = tier() > 0; } catch (e) { M.low = false; }   // [design] phones: no dial face (its own material = a draw call per car)
+    M.gauges = new THREE.MeshStandardMaterial({ map: gT, emissiveMap: gT, emissive: 0x6a6258, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0 }); }
   M.reverse = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.1, metalness: 0.2 });
   M.under = new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 1, side: THREE.DoubleSide });   // underside, liners, carpet
   M.seat = new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.9 });
@@ -316,13 +344,30 @@ export function buildCar(type, paint, opts = {}) {
     if (!C.bench && type !== 'van') piece(list, plasticM, rb(0.2, 0.2, 0.55, 0.04), 0, f + 0.1, C.front + 0.3);   // centre console
     const dy = Gp[3][1] - 0.07, dz = C.z1 - 0.14;
     piece(list, plasticM, rb(iw, 0.17, 0.42, 0.06), 0, dy, dz);                                                     // dash
-    if (!burnt) { piece(list, plasticM, rb(0.38, 0.07, 0.14, 0.03), 0.33, dy + 0.09, dz - 0.12); piece(list, K.under, rb(0.36, 0.06, 0.01, 0.004), 0.33, dy + 0.09, dz - 0.205);   // [realism] instrument binnacle and its dark dials
+    if (!burnt) { piece(list, plasticM, rb(0.38, 0.07, 0.14, 0.03), 0.33, dy + 0.09, dz - 0.12); piece(list, K.under, rb(0.36, 0.06, 0.01, 0.004), 0.33, dy + 0.09, dz - 0.205); if (!K.low) piece(list, K.gauges, new THREE.PlaneGeometry(0.34, 0.1).rotateY(Math.PI), 0.33, dy + 0.09, dz - 0.2115);   /* [design] the dials */   // [realism] instrument binnacle and its dark dials
       for (const vx of [-0.05, 0.05]) piece(list, trimM, rb(0.06, 0.02, 0.012, 0.004), vx, dy + 0.06, dz - 0.215); piece(list, trimM, rb(0.2, 0.1, 0.012, 0.004), 0, dy - 0.02, dz - 0.215); }   // vents, radio
     if (!burnt) {
       piece(swl, K.trim, new THREE.TorusGeometry(0.17, 0.02, 6, 20));                                              // steering wheel (driver on the left; its own little mesh so it can turn)
       bar(list, K.trim, new THREE.Vector3(0.33, dy + 0.04, dz - 0.28), new THREE.Vector3(0.33, dy - 0.02, dz - 0.1), 0.05, 0.05);
       piece(swl, K.trim, rb(0.32, 0.05, 0.08, 0.02));                                                              // its spokes
+      piece(swl, K.trim, new THREE.CylinderGeometry(0.055, 0.065, 0.05, 16).rotateX(Math.PI / 2), 0, 0, -0.012); piece(swl, K.trim, new THREE.CylinderGeometry(0.014, 0.014, 0.004, 12).rotateX(Math.PI / 2), 0, 0, -0.038);   // [design] the horn pad and its badge
       swAt = [0.33, dy + 0.06, dz - 0.3];
+      // [design] the rest of a real cabin: door cards in seat cloth with an armrest and a pull, the rear-view mirror on
+      // its stem, two sun visors, a gear lever and handbrake on the console, a glovebox line and a dark dash top
+      const top = Gp[2], beltY = Gp[3][1] - 0.04, xi = hw - 0.1 - P.tumble * 0.2, dc0 = Math.max(C.z0 + 0.06, C.z0), dc1 = dz - 0.16;
+      for (const sx of [-1, 1]) {
+        piece(list, seatM, rb(0.022, beltY - f - 0.12, dc1 - dc0, 0.008), sx * xi, (beltY + f + 0.12) / 2, (dc0 + dc1) / 2);
+        piece(list, trimM, rb(0.06, 0.035, Math.min(0.5, (dc1 - dc0) * 0.5), 0.012), sx * (xi - 0.03), f + 0.36, dc1 - Math.min(0.5, (dc1 - dc0) * 0.5) / 2 - 0.12);
+        piece(list, trimM, rb(0.03, 0.022, 0.1, 0.008), sx * (xi - 0.02), beltY - 0.1, dc1 - 0.18);
+        piece(list, plasticM, rb(0.34, 0.012, 0.16, 0.005), sx * 0.33, top[1] - 0.035, top[0] - 0.14, 0.12);
+      }
+      piece(list, plasticM, rb(0.03, 0.05, 0.03, 0.008), 0, top[1] - 0.04, top[0] - 0.06);
+      piece(list, plasticM, rb(0.22, 0.065, 0.03, 0.012), 0, top[1] - 0.095, top[0] - 0.08, 0.1);
+      piece(list, K.mirror, new THREE.PlaneGeometry(0.2, 0.05).rotateY(Math.PI), 0, top[1] - 0.095, top[0] - 0.097, -0.1);
+      piece(list, K.under, rb(iw - 0.1, 0.012, 0.3, 0.004), 0, dy + 0.088, dz + 0.02);
+      piece(list, trimM, rb(0.3, 0.004, 0.006, 0.002), -0.3, dy - 0.02, dz - 0.212);
+      if (!C.bench && type !== 'van') { bar(list, trimM, new THREE.Vector3(0, f + 0.2, C.front + 0.42), new THREE.Vector3(0, f + 0.38, C.front + 0.36), 0.014, 0.014, 0.006); piece(list, plasticM, new THREE.SphereGeometry(0.03, 10, 8), 0, f + 0.39, C.front + 0.355);
+        bar(list, trimM, new THREE.Vector3(0, f + 0.2, C.front + 0.12), new THREE.Vector3(0, f + 0.27, C.front + 0.3), 0.03, 0.022, 0.008); }
     }
     if (wreck) for (let k = 0; k < 9; k++) piece(list, K.broken, new THREE.BoxGeometry(0.03 + Math.random() * 0.06, 0.004, 0.02 + Math.random() * 0.05), (Math.random() - 0.5) * 0.9, f + 0.215, C.front + 0.1 + Math.random() * 0.4, 0, Math.random() * 6, 0);   // glass on the seats
   }
