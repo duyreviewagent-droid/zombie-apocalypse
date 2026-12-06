@@ -222,7 +222,7 @@ export default function setup(A) {
       if (!e || !e.s || !A.world) return;
       const [id, iS] = String(e.s).split(':'), i = +iS, S = SYNC[id]; if (!S) return;
       let I = A.find.spots(id).find(q => q.i === i);
-      if (!I || (e.x != null && Math.hypot(I.x - e.x, I.z - e.z) > 0.6)) I = A.find.spots(id).sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
+      if (!I || (e.x != null && Math.hypot(I.x - e.x, I.z - e.z) > 0.6)) I = A.find.spots(id).slice().sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
       if (!I || S.get(I) === e.v) return;
       if (S.set) S.set(I, e.v); else { try { I.def.use(ghostCtx(I)); } catch (er) { console.warn('[home] sync', er); } }
     };

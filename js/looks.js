@@ -120,11 +120,12 @@ const GLSL_HSV = `
     if (dl > 0.0) { if (mx == s.r) hue = mod((s.g - s.b) / dl + 6.0, 6.0); else if (mx == s.g) hue = (s.b - s.r) / dl + 2.0; else hue = (s.r - s.g) / dl + 4.0; hue /= 6.0; }
     return vec4(hue, sat, dot(s, vec3(0.299, 0.587, 0.114)), mx); }`;
 const GLSL = {
-  1: `uniform vec3 lkA; uniform float lkF;${GLSL_HSV}
+  1: `uniform vec3 lkA; uniform float lkF; uniform vec4 lkR;${GLSL_HSV}
   vec3 lkDye(vec3 c, vec2 uv){
     vec3 s = pow(max(c, 0.0), vec3(1.0 / 2.2)) * 255.0; vec4 h = lkHsl(s);
     float k = 0.5 + 0.5 * clamp(h.z / 80.0, 0.0, 1.9), keep = smoothstep(150.0, 205.0, h.z) * (1.0 - h.y) * (1.0 - lkF), w = mix(0.85, 0.97, lkF) * (1.0 - keep);   // [fix100] lkF: a jumpsuit hides the built-in suit
-    return pow(mix(s, lkA * 255.0 * k, w) / 255.0, vec3(2.2)); }`,
+    vec3 col = lkA; if (lkR.w > 0.0) col = mix(lkA, lkR.rgb, lkR.w * (1.0 - smoothstep(0.64, 0.72, h.x) * smoothstep(0.12, 0.22, h.y)));   /* [w9] the raincoat (wardrobe.js): only the jacket goes yellow; the waistcoat / tie under it keep the outfit's colour */
+    return pow(mix(s, col * 255.0 * k, w) / 255.0, vec3(2.2)); }`,
   // mode 2: trousers/skirts (Ready Player Me Outfit_Bottom): dyed right through — only near-white trims survive, so a
   //         cream pair of trousers doesn't stay cream on everybody (nobody's twin from the waist down either)
   2: `uniform vec3 lkA; uniform float lkF;${GLSL_HSV}
@@ -158,6 +159,7 @@ const v3 = hex => { const [r, g, b] = rgbOf(hex); return new THREE.Vector3(r / 2
 function dyeMat(src, mode, U) {
   const m = src.clone();
   LKU.set(m, { U, mode });
+  if (mode === 1 && !U.lkR) U.lkR = { value: new THREE.Vector4(0, 0, 0, 0) };   // [w9] the raincoat over it (wardrobe.js)
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL[mode])

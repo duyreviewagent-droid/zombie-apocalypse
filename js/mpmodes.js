@@ -129,7 +129,7 @@ function tick(dt) {
   if (NET.isOnline() && !NET.inGame()) lobbyRules();
   const inGame = NET.isOnline() && NET.inGame() && G && G.state !== 'title' && G.state !== 'loading';
   const id = modeNow();
-  if (!inGame || id === 'story') { if (M.on) stop(); return; }
+  if (!inGame || id === 'story' || (MODES[id] && MODES[id].ext)) { if (M.on) stop(); return; }   /* [w9] ext: mpmodes2.js runs it */
   fixOpts();
   const s = NET.settings() || {}, key = `${s.room || ''}:${s.seed || 0}:${id}`;
   if (!M.on || M.key !== key) reset(id, key);
@@ -175,7 +175,7 @@ function mine(dt, G, P) {
   if ((M.scT -= dt) <= 0) { M.scT = 2; const d = M.veh ? Math.round(Math.hypot(P.s.pos.x - M.veh.x, P.s.pos.z - M.veh.z)) : null; M.kills[me] = (G.stats && G.stats.kills) || 0; M.dist[me] = d; send({ a: 'sc', k: M.kills[me], d }); }
 }
 function gotDied(id, by) { if (by != null && by !== id) M.td[by] = (M.td[by] || 0) + 1; }
-function gotInf(id, by) {
+export function gotInf(id, by) {   /* [w9] export: mpmodes2.js (a bite turns you) */
   if (M.inf.has(id)) return; M.inf.add(id); M.order.push(id);
   if (by != null) M.infBy[by] = (M.infBy[by] || 0) + 1;
   const n = M.names[id] || 'Somebody', me = id === NET.localId;
@@ -734,7 +734,7 @@ function nmLocal(dt, G, P) {
   barUI(G.state === 'play' && P.alive, c);
 }
 // a body in the dead's skin (k: the class) or back to normal (k null)
-function dressBody(s, k) {
+export function dressBody(s, k) {   /* [w9] export: mpmodes2.js (infection: the infected in the dead's skin) */
   try {
     if (s.nmK) {   // undo the last one
       s.root.traverse(o => { if (o.isMesh && o.userData.nmMat0) { o.material = o.userData.nmMat0; delete o.userData.nmMat0; o.userData.zDressed = null; } });
@@ -1086,6 +1086,7 @@ export function showEnd(inf) {
   const rows = (inf.rows || []).map((r, i) => `<div class="mmRowE ${r.id === me ? 'me' : ''} ${(Array.isArray(inf.win) ? inf.win.includes(r.id) : inf.win === r.id) ? 'win' : ''}"><i>${r.place ? ordinal(r.place) : i + 1}</i><b>${esc(r.name)}${r.id === me ? ' <small>YOU</small>' : ''}</b><span>${esc(r.a || '')}</span></div>`).join('');
   endEl.innerHTML = `<div class="mmCard ${won ? 'won' : ''}"><small>${I.name} · GAME OVER</small><h2>${esc(inf.title)}</h2>${you ? `<div class="mmYou">${you}</div>` : ''}<p>${esc(inf.sub || '')}</p><div class="mmRows">${rows}</div><div class="mmBtns"><button class="mmB" data-m="stay">KEEP PLAYING</button><button class="mmB go" data-m="leave">LEAVE THE ROOM</button></div></div>`;
   endUI(true);
+  try { const P2 = window.ZA && window.ZA.MP2; if (P2 && P2.podium) P2.podium(inf); } catch (e) { console.warn(e); }   /* [w9] the podium first */
 }
 function endUI(on) { if (endEl) endEl.classList.toggle('show', !!on); }
 const ordinal = n => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');

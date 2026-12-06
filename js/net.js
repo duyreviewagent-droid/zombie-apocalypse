@@ -38,7 +38,7 @@ const HOLD = new Set(['Death_D', 'Hit_Knockback']), LOOP = new Set(['Fixing_Knee
 // settings (settings.opts) — mp.js makes them happen in the game. Defaults = how online play always worked.
 export const OPT_DEF = { mode: 'story', /* [content] mpmodes.js */ spawn: 'group', pvp: 0, ff: 1, revive: 5, lives: 0, zmul: 1, bosses: 1, giant: 1, tod: 'auto', weather: 'random', loot: 'shared', voice: 1, text: 1 };
 export const OPT_UI = [
-  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue'], ['radio', 'Hold the radio'], ['escort', 'Escort the medic'], ['hunt', 'Scavenger hunt'], ['nightmare', 'Nightmare']]],   // [content] mpmodes.js runs the modes (+ radio / escort / hunt, + nightmare: play as the zombie)
+  ['mode', 'GAME MODE', [['story', 'Story co-op'], ['waves', 'Survival waves'], ['lastone', 'Last one standing'], ['infect', 'Infection'], ['race', 'Race to rescue'], ['radio', 'Hold the radio'], ['escort', 'Escort the medic'], ['hunt', 'Scavenger hunt'], ['nightmare', 'Nightmare'], ['vrace', 'Vehicle race'], ['koth', 'King of the hill']]],   /* [w9] + mpmodes2.js */   // [content] mpmodes.js runs the modes (+ radio / escort / hunt, + nightmare: play as the zombie)
   ['spawn', 'SPAWN', [['group', 'All together'], ['random', 'Random spread']]],
   ['pvp', 'PLAYERS ARE', [[0, 'One team'], [1, 'Enemies (PvP)']]],
   ['ff', 'FRIENDLY FIRE', [[1, 'On'], [0, 'Off']]],
@@ -1128,8 +1128,9 @@ const MODE_IC = {
   hunt: '<path d="M6 3.5h12l3 5-9 12-9-12z"/><path d="M3 8.5h18M9 3.5l3 17M15 3.5l-3 17" opacity=".6"/>',
   nightmare: '<path d="M12 2.5c-4.7 0-8 3.3-8 7.8 0 2.6 1.2 4.4 3 5.5v3.7h10v-3.7c1.8-1.1 3-2.9 3-5.5 0-4.5-3.3-7.8-8-7.8z"/><circle cx="9" cy="11" r="1.7" fill="currentColor"/><circle cx="15" cy="11" r="1.7" fill="currentColor"/><path d="M10 19.5v-2.5M14 19.5v-2.5"/>',
 };
+Object.assign(MODE_IC, { vrace: '<path d="M4.5 15.5l1.6-5.2A2 2 0 0 1 8 9h8a2 2 0 0 1 1.9 1.3l1.6 5.2"/><path d="M3.5 15.5h17v3h-17z"/><circle cx="7.5" cy="19" r="1.6"/><circle cx="16.5" cy="19" r="1.6"/><path d="M15 3.5h5v3.5h-5zM15 3.5v7" opacity=".7"/>', koth: '<path d="M2.5 20.5l7-9 3.5 4 2.5-3 6 8z"/><path d="M8 8.5L7 3.5l2.5 2 2.5-3 2.5 3 2.5-2-1 5z"/>' });   /* [w9] */
 const MI = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MODE_IC[k] || MODE_IC.story}</svg>`;
-const MODE_NAMES = { story: 'Story co-op', waves: 'Survival waves', lastone: 'Last one standing', infect: 'Infection', race: 'Race to rescue', radio: 'Hold the radio', escort: 'Escort the medic', hunt: 'Scavenger hunt', nightmare: 'Nightmare' };
+const MODE_NAMES = { story: 'Story co-op', waves: 'Survival waves', lastone: 'Last one standing', infect: 'Infection', race: 'Race to rescue', radio: 'Hold the radio', escort: 'Escort the medic', hunt: 'Scavenger hunt', nightmare: 'Nightmare', vrace: 'Vehicle race', koth: 'King of the hill' };   /* [w9] */
 function publicHTML() {
   const rows = [...DIR.list.values()].filter(r => r.n < r.m).sort((a, b) => b.n - a.n || b.t - a.t).slice(0, 5);
   const body = rows.length ? rows.map(r => `<button class="mppub" data-a="pubjoin" data-c="${r.c}"><span class="mppn"><b>${esc(r.h)}</b><small>${esc(mapName(r.map) || '')}${r.mode ? ' · ' + esc(MODE_NAMES[r.mode] || r.mode) : ''}${r.g ? ' · in game' : ''}</small></span><span class="mppc"><i>${'<s class="on"></s>'.repeat(r.n)}${'<s></s>'.repeat(Math.max(0, r.m - r.n))}</i>${r.n}/${r.m}</span><em>JOIN</em></button>`).join('')

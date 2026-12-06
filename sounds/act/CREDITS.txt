@@ -78,3 +78,7 @@ j_horn.mp3   - "Fog signal Bremerhaven.ogg" (a ship's fog horn), CC0 https://com
 # [wave3] desert.js — the caravan camels and goats (made here, no recordings):
 camel_0/1/2.mp3 - synthesized camel grumbles (rough period-doubled low voice through long-throat formants, soft-palate gurgle, nostril blow), original, CC0
 goat_0/1/2.mp3  - synthesized goat bleats (tremolo "meh-eh-eh"), original, CC0
+# [w9] rides.js — the horse (and it reuses mp_skate / mp_mower / m_scrape / mp_board / mp_chain for the board, the mower, the grind and the cart):
+rd_whinny.mp3, rd_whinny_low.mp3 - "Wiehern.ogg" (a horse neighing), Public domain https://commons.wikimedia.org/wiki/File:Wiehern.ogg (the low one slowed to 0.82)
+rd_gallop.mp3    - "Six Horses Galloping By.ogg" (Freesound Community via Pixabay), CC0 https://commons.wikimedia.org/wiki/File:Six_Horses_Galloping_By.ogg — 3.2 s from the pass, levelled, looped with a crossfade
+rd_hoof_0..3.mp3 - single hoof strikes cut from the same recording (CC0)

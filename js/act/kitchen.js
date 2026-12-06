@@ -347,20 +347,22 @@ export default function setup(A) {
   const EGGS_PER_HOUSE = 6;
   const fridgeHouse = c => c.house || (A.world.houseAt ? A.world.houseAt(c.x, c.z, (c.floorY || 0) + 0.5) : null);
   const eggsLeft = H => EGGS_PER_HOUSE - ((saved().eggs || {})[H ? H.id : 'x'] || 0);
-  const useEggs = (H, n) => { const s = saved(); s.eggs ||= {}; const k = H ? H.id : 'x'; s.eggs[k] = (s.eggs[k] || 0) + n; };
+  const useEggs = (H, n) => { const s = saved(); s.eggs ||= {}; const k = H ? H.id : 'x'; s.eggs[k] = (s.eggs[k] || 0) + n; if (s.fresh && s.fresh[k]) s.fresh[k] = Math.max(0, s.fresh[k] - n); };   /* [w9] fresh: the coop's (pets.js) */
+  const stale = G => G.phase === 'outbreak' && G.day > 3;   /* [w9] integration: the shop eggs are off by day 4 — the coop's fresh ones still fry */
+  const eggsOk = (G, H) => stale(G) ? Math.min(eggsLeft(H), ((saved().fresh || {})[H ? H.id : 'x'] || 0)) : eggsLeft(H);
   A.registerSpot({
     id: 'kitchen.eggs', map: '*', radius: 1.5,
     where: W => W.containers.filter(c => c.kind === 'fridge' && !/sample|drink|bar/i.test(c.label || '')).map(c => ({ x: c.x, z: c.z, y: 0.95, yaw: c.stand ? c.stand.yaw : c.yaw || 0, floorY: c.floorY ?? (c.y > 2.4 ? c.y - 1.2 : 0), c, rec: { kind: 'fridge', H: fridgeHouse(c) } })),
-    label: 'Take out the eggs', sub: c => `${eggsLeft(c.rec.H)} left in the carton — fry them on the stove`,
+    label: 'Take out the eggs', sub: c => `${eggsOk(c.G, c.rec.H)} ${stale(c.G) ? 'fresh ' : ''}left in the carton — fry them on the stove`,
     bias: 0.03,
-    canUse: (G, P, c) => { if (KB.carry || othersHold()) return false; if (eggsLeft(c.rec.H) < 2) return false; if (G.phase === 'outbreak' && G.day > 3) return false; const W = c.world; return (W.furn || []).some(r => r.kind === 'stove' && Math.hypot(r.x - c.spot.x, r.z - c.spot.z) < 12) ? true : false; },
+    canUse: (G, P, c) => { if (KB.carry || othersHold()) return false; if (eggsOk(G, c.rec.H) < 2) return false;   /* [w9] (past day 3: only the coop's fresh eggs) */ const W = c.world; return (W.furn || []).some(r => r.kind === 'stove' && Math.hypot(r.x - c.spot.x, r.z - c.spot.z) < 12) ? true : false; },
     use(c) {
       const p = c.at, cc = c.c; c.face(p.x, p.z);
       c.hands(1, { x: p.x, y: p.y + 0.3, z: p.z }, { inT: 0.32, hold: 0.25, out: 0.3, curl: 0.9 });
       c.later(() => { if (cc && c.world.open(cc)) c.SND.opening && c.SND.opening('fridge', V3(cc.x, cc.y, cc.z)); }, 0.3);
       c.later(() => {
         c.hands(1, { x: p.x, y: p.y, z: p.z }, { inT: 0.3, hold: 0.1, out: 0.1, curl: 0.8 });
-        c.later(() => { const n = eggsLeft(c.rec.H); const m = makeCarton(n); KB.hold(c, 'carton', m, { H: c.rec.H, n }); c.sound('r/rummage', p, { n: 29, gain: 0.2, ref: 1.2 }); c.toast(`A carton of eggs — ${n} left. To the stove.`, 'grey', 'food'); }, 0.32);
+        c.later(() => { const n = eggsOk(c.G, c.rec.H); const m = makeCarton(n); KB.hold(c, 'carton', m, { H: c.rec.H, n }); c.sound('r/rummage', p, { n: 29, gain: 0.2, ref: 1.2 }); c.toast(`A carton of eggs — ${n} left. To the stove.`, 'grey', 'food'); }, 0.32);
       }, 0.75);
     },
   });

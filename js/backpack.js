@@ -222,6 +222,7 @@ export function itemModel(id) {
   else if (MELEEISH[id]) { const w = makeMeleeMesh(id); w.position.y = -0.0; g.add(w); r = 0.016; g.userData.weapon = true; }
   else if (GUNISH[id]) { const w = makeWeaponMesh(id); g.add(w); r = 0.02; g.userData.gun = true; }
   else if (ARMOR_DEF[id]) { const w = armorModel(id); g.add(w); r = 0.03; }   // [armor] a vest, a helmet, pads: held by an edge
+  else if (typeof window !== 'undefined' && window.ZA_ITEM_MODEL && (r = window.ZA_ITEM_MODEL(id, add, g)) != null) { }   // [w9] [content] fish, vegetables, seed packets, the rod, the watering can (outdoor.js)
   else { add(new THREE.BoxGeometry(0.06, 0.08, 0.03), m.white); r = 0.016; }
   g.userData.r = r; return g;
 }

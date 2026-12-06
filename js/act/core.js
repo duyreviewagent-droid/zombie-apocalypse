@@ -31,6 +31,11 @@ import wardrobe from './wardrobe.js'; BUILDERS.push(['wardrobe', wardrobe]);   /
 import homelife from './homelife.js'; BUILDERS.push(['homelife', homelife]);   // [content] locks, fans, the bed, the armchair, games, the phone charger... (js/act/homelife.js)
 import kitchen from './kitchen.js'; BUILDERS.push(['kitchen', kitchen]);   // [content] [life-kb] the burner, eggs, the table, the sink, toaster, trash (js/act/kitchen.js)
 import bathroom from './bathroom.js'; BUILDERS.push(['bathroom', bathroom]);   // [content] [life-kb] wash your face, the toilet, steam, towel, hair dryer (js/act/bathroom.js)
+import base from './base.js'; BUILDERS.push(['base', base]);   // [w9] generators, traps, floodlights, CB radio, solar, water filter (js/act/base.js + js/base.js)
+import pets from './pets.js'; BUILDERS.push(['pets', pets]);   // [w9] house cats, hens + eggs, the cow / goats to milk, songbirds, the parrot (js/act/pets.js + js/pets.js)
+import camp from './camp.js'; BUILDERS.push(['camp', camp]);   // [w9] survivor camps + traders: jobs, trade, the gate, the fire (js/act/camp.js + js/camp.js)
+import outdoor from './outdoor.js'; BUILDERS.push(['outdoor', outdoor]);   // [w9] [content] fishing, gardening, foraging, campfire cooking, rain barrels (js/act/outdoor.js + js/outdoor.js)
+import rides from './rides.js'; BUILDERS.push(['rides', rides]);   // [w9] skateboard, kick scooter, shopping cart, horse, armored truck, ride-on mower (js/act/rides.js + js/rides.js)
 let E = null;            // the game: { scene, world, camera, G, C, Z, P(), SND, MP, toast, think, noise, later, ... }
 const SPOTS = [];        // registered definitions
 const BUILDS = [];       // [{ map, fn }] — run while the map is built (before it's merged and gridded)
@@ -84,13 +89,14 @@ export function findFree(x, z, r = 1.2, maxR = 4, y = null) {
   for (let R = 0.4; R <= maxR; R += 0.4) for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; const qx = x + Math.cos(a) * R, qz = z + Math.sin(a) * R; if (ok(qx, qz)) return { x: qx, z: qz }; }
   return null;
 }
+const SPC = { L: null, m: new Map() };   // [w9] find.spots cache
 export const find = {
   furn: k => findFurn(Array.isArray(k) ? k : [k]),
   containers: k => findContainers(Array.isArray(k) ? k : [k]),
   doors: (f = null) => (E && E.world ? E.world.doors.filter(D => !f || f(D)) : []),
   houses: () => (E && E.world ? E.world.houses : []),
   benches: () => findFurn(['bench']),
-  spots: id => (INST || []).filter(i => !id || i.def.id === id),
+  spots: id => { const L = INST || []; if (L !== SPC.L) { SPC.L = L; SPC.m.clear(); } let r = SPC.m.get(id || ''); if (!r) { r = L.filter(i => !id || i.def.id === id); SPC.m.set(id || '', r); } return r; },   /* [w9] integration: cached per instance list (several ticks ask every frame) */
 };
 
 // ---------------------------------------------------------------- the API every builder gets

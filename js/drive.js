@@ -15,6 +15,7 @@ import * as NET from './net.js';   // [content] a passenger on the back of a fri
 import { aimBone, addTurn, clamp, lerp, damp, wrapPi, smooth, dampAngle } from './soldier.js';
 import { knockDown } from './zombies.js';
 import * as AIR from './aircraft.js';   // [air] the helicopter and the boats
+import * as RIDES from './rides.js';   // [w9] skateboard, kick scooter, shopping cart, horse, armored truck, ride-on mower (rides.js)
 
 let E = null;                    // { scene, world, SND, fx, camera, damage, noise, Z, C }
 export const bikes = [];         // { kind: 'bike', g, U, x, z, yaw, y, v, steer, lean, crank, spin, home }
@@ -80,6 +81,7 @@ export function initDrive(env) {
   hookAlarms();    // [content] a parked car that's shot or rammed: its alarm goes off
   try { AIR.initAir(E, { hudToast, audio: () => audio() ? { AC, OUT } : null, loadBuf, fill: T => startSiphon(T, 'fill'),   // [air]
     seize: (V, P) => { if (cur) return false; cur = V; rider = P; return true; }, release: V => { if (cur === V) { cur = null; rider = null; } hudDirty = true; } }); } catch (e) { console.error('[air]', e); }
+  try { RIDES.init(E, { hudToast, pushRect, cars, bikes, others, seize: (V, P) => { if (cur) return false; cur = V; rider = P; hudDirty = true; return true; }, release: V => { if (cur === V) { cur = null; rider = null; } hudDirty = true; } }); } catch (e) { console.error('[w9] rides', e); }   // [w9]
 }
 function freeSpot(x, z, r) {
   const W = E.world, p = { x, z, gy: 0 };
@@ -173,6 +175,7 @@ export function exit(P = rider, force = false) {
   const V = cur;
   if (V.pillion) { pillionOff(); return true; }   // [content]
   if (V.air) return AIR.exit(P, force);   // [air]
+  if (V.ride) return RIDES.exit(P, force);   // [w9]
   if (V.anim && !force) { if (V.anim.dir > 0) V.wantOut = true; return false; }   // [mob] tapped while still climbing in: out as soon as you're sat
   if (!force && Math.abs(V.v) > (V.kind === 'car' ? 2.2 : 3)) { V.wantOut = true; return false; }   // slow down first (it brakes for you)
   const W = E.world;
@@ -316,6 +319,7 @@ export const current = () => cur;
 export function reset() {
   if (cur && rider) exit(rider, true); cur = null; rider = null; stopLoops();
   AIR.reset();   // [air] the helicopter back on its pad, the boats at their moorings, full of what fuel they had
+  RIDES.reset();   // [w9]
   for (const V of cars) { if (V.pass) unseatPassenger(V, { x: V.x, z: V.z }); V.pv = null; V.anim = null; }
   for (const B of bikes) { B.anim = null; if (B.down) { B.down = false; park(B); } if (B.motor) { B.fuel = B.fuel0; B.engineOn = false; B.remoteT = 0; } }   // [content]
   for (const V of cars) { V.siphoned = false; V.radio = 0; }   // [content]
@@ -359,6 +363,7 @@ export function pushBodies(p, r = 0.33) {
     else if (gy <= 0.9) hit = pushRect(p, r * 0.8, O.x, O.z, O.yaw, 0.12, 0.8, -0.02) || hit;
   }
   AIR.solids((x, z, yaw, hx, hz, bo, y) => { if (gy > y + 1.7 || gy < y - 1.5) return; hit = pushRect(p, r, x, z, yaw, hx, hz, bo) || hit; });   // [air] a parked helicopter, a boat at the dock
+  RIDES.solids((x, z, yaw, hx, hz, bo, y) => { if (gy > y + 1.7 || gy < y - 1.5) return; hit = pushRect(p, r, x, z, yaw, hx, hz, bo) || hit; });   // [w9] a parked horse, cart, truck, mower
   return hit;
 }
 // [traffic] a car somebody left (traffic.js): from now on it's one of the parked cars — keys in it, its boxes where it
@@ -411,6 +416,7 @@ function pushRect(p, r, x, z, yaw, hx, hz, bo) {
 export function cameraTarget() {
   if (!cur) return null;
   if (cur.air) return AIR.camera(cur, camT);   // [air]
+  if (cur.ride) return RIDES.camera(cur, camT);   // [w9]
   const V = cur.pillion ? cur.B : cur;   // [content] (riding pillion: the camera follows the bike)
   if (V.kind === 'car') { camT.pos.set(V.x, V.y + 1.25, V.z); camT.dist = V.type === 'van' || V.type === 'pickup' ? 7.2 : 6.4; camT.height = 1.1; camT.fov = 58 + Math.min(10, Math.abs(V.v) * 0.5); }
   else if (V.motor) { camT.pos.set(V.x, V.y + 1.3, V.z); camT.dist = V.type === 'quad' ? 4.8 : 4.4; camT.height = 0.7; camT.fov = 56 + Math.min(12, Math.abs(V.v) * 0.45); }   // [content]
@@ -431,6 +437,7 @@ export function update(dt, input = {}) {
   const V = cur;
   if (V.pillion) { pillionStep(dt, input); return; }   // [content] on the back of a friend's motorbike
   if (V.air) { AIR.update(dt, input); return; }   // [air] flying the helicopter / driving a boat (or riding in a friend's)
+  if (V.ride) { RIDES.update(dt, input); return; }   // [w9]
   idleCars(dt);
   if (V.anim) { if (V.anim.dir > 0) { if (input.exit && !V.exitHeld) { V.exitHeld = true; V.wantOut = true; } if (!input.exit) V.exitHeld = false; } animStep(V, dt); if (cur === V) seatPassengerPose(V, dt); return; }   // [mob] EXIT tapped while still climbing in: out as soon as you're sat
   if (input.exit && !V.exitHeld) { V.exitHeld = true; exit(rider); if (cur !== V || V.anim) return; }
@@ -469,6 +476,7 @@ if (typeof window !== 'undefined') {
 let HORN = null;
 export function horn(on) {
   if (cur && cur.air) on = false;   // [air]
+  if (cur && cur.ride && !cur.motor) on = false;   // [w9] (no bell on a horse or a skateboard)
   if (!E || !cur || cur.pillion) on = false;
   if (on === hornK) return; hornK = on;
   if (!audio()) return;
@@ -599,6 +607,7 @@ function collideCar(V) {
     for (const O of others) if (Math.hypot(O.x - V.x, O.z - V.z) < 8 && (O.kind === 'car' ? pushRect(cp, R.r, O.x, O.z, O.yaw, O.hx, O.hz, O.bo) : pushRect(cp, R.r, O.x, O.z, O.yaw, 0.15, 0.8, 0))) { b = b || { mat: 'metal' }; hitO = O; }   // [traffic]
     for (const O of bikes) if (O.motor && O !== cur && Math.hypot(O.x - V.x, O.z - V.z) < 7 && pushRect(cp, R.r, O.x, O.z, O.yaw, O.hx, O.hz, 0)) b = b || { mat: 'metal' };   // [content] a parked motorbike / quad is solid
     AIR.solids((x, z, yaw, hx, hz, bo) => { if (Math.hypot(x - V.x, z - V.z) < 9 && pushRect(cp, R.r, x, z, yaw, hx, hz, bo)) b = b || { mat: 'metal' }; });   // [air] a parked helicopter
+    RIDES.solids((x, z, yaw, hx, hz, bo) => { if (Math.hypot(x - V.x, z - V.z) < 9 && pushRect(cp, R.r, x, z, yaw, hx, hz, bo)) b = b || { mat: 'metal' }; });   // [w9]
     const dx = cp.x - x0, dz = cp.z - z0, d = Math.hypot(dx, dz);
     if (d < 1e-5) continue;
     // move the body out, and turn it a little about the hit (a glancing blow swings the car)
@@ -1627,7 +1636,7 @@ function pillionOn(id, B) {
   cur = PIL; rider = P; P.s.vel.set(0, 0, 0); P.s.speed = 0; P.s.resetActs && P.s.resetActs();
   sound('bikeOn', B);
 }
-export const pillionVeh = () => (cur && cur.pillion ? ['r', cur.id] : cur && cur.air ? AIR.netVeh(cur) : null);   // [air] (the helicopter / a boat: its own code for the others)
+export const pillionVeh = () => (cur && cur.pillion ? ['r', cur.id] : cur && cur.air ? AIR.netVeh(cur) : RIDES.netVeh(cur));   /* [w9] (a ride, or pushing a cart on foot) */   // [air] (the helicopter / a boat: its own code for the others)
 function pillionOff(msg) {
   const Q = PIL, P = rider; PIL = null; if (cur && cur.pillion) { cur = null; rider = null; }
   if (!Q || !P) return;
@@ -1658,6 +1667,7 @@ export function tick(dt) {
   if (PIL && rider && rider.alive === false) pillionOff();   // (down on the back of the bike: you come off it)
   if (NET.isOnline()) remoteTick(dt);
   AIR.tick(dt); AIR.uiTick();   // [air] the craft nobody here is in: friends flying them, rotors running down, wakes
+  RIDES.tick(dt);   // [w9]
   hudTick();
 }
 function remoteTick(dt) {
@@ -1732,7 +1742,7 @@ function hudTick() {
   const show = playing && ((V && !V.anim) || SIPH);
   if (!show) { if (HUD && HUD.el.classList.contains('on')) HUD.el.classList.remove('on'); return; }
   const H = hud();
-  const air = V && V.air ? AIR.hudInfo(V) : null;   // [air] speed, fuel and the altitude (or the start-up)
+  const air = V && V.air ? AIR.hudInfo(V) : V && V.ride ? RIDES.hudInfo(V) : null;   /* [w9] */   // [air] speed, fuel and the altitude (or the start-up)
   const sp = air ? air.spd : V ? Math.round(Math.abs(V.v) * 3.6) : 0, motor = V && V.motor, car = V && V.kind === 'car', gas = motor || (air && !air.pass), fuel = air ? air.fuel : motor ? V.fuel : 0;
   const k = [!!V, sp, gas ? Math.round(fuel * 50) : -1, car ? (V.radio || 0) : -1, SIPH ? Math.round(SIPH.t / SIPH.dur * 40) : -1, air ? `${air.alt}|${air.spool}` : ''].join();
   if (k === hudLast && !hudDirty && H.el.classList.contains('on')) return;

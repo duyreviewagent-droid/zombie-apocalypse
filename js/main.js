@@ -55,6 +55,7 @@ import * as DOG from './dog.js';   // [content] your dog: a kennel or a stray on
 import * as CRAFT from './craft.js';   // [content] crafting (the CRAFT tab in the bag) + barricades (boards on doors and windows)
 import * as WARD from './wardrobe.js';   // [content] shoes and clothes as real things (wardrobe.js)
 import * as SAFE from './safehouse.js';   // [content] the safehouse: claim a building, stash / bed / generator / rain barrel / workbench, night raids (safehouse.js)
+import * as CAMP from './camp.js';   // [w9] survivor camps + traders (camp.js; activities in act/camp.js)
 import * as CARRY from './carry.js';   // [content] carrying things: pick up, put down, throw (carry.js)
 import './squad.js';   // [content] your squad: recruitable survivors, orders (squad.js)
 import BODY from './body.js';   // [life:body] bladder, tiredness, dirt, temperature + the little human idles (body.js; window.BODY)
@@ -1052,6 +1053,7 @@ function playerStep(dt) {
   if (DRIVE.active()) {   // at the wheel / on the bike: WASD drives, Space brakes, E gets out
     S.update(dt, { move: null, speed: 0, aimYaw: S.yaw, aimPitch: 0, combat: 0 });
     DRIVE.update(dt, { up: keys.has('KeyW'), down: keys.has('KeyS'), left: keys.has('KeyA'), right: keys.has('KeyD'), brake: keys.has('Space'), jump: G.jumpReq, sprint: keys.has('ShiftLeft') || keys.has('ShiftRight'), exit: G.useReq });
+    { const RD = window.ZA_RIDES; if (RD && RD.armed()) { RD.armedStep(dt, { G, P, A, MEL, fire, MP, STATS, refreshHitShapes, cursorAim }); return; } }   // [w9] shooting from the saddle / the armored truck's turret / a cart (rides.js)
     G.useReq = false; G.jumpReq = false; G.clickReq = false; A.update(dt, { trigger: false }); for (const id in A.guns) A.guns[id].visible = false; MEL.hideAll(); refreshHitShapes(P); return;
   }
   cursorAim();
@@ -2110,8 +2112,10 @@ function runData() {
     safe: SAFE.snap(),   // [content] your safehouse and its stash (safehouse.js)
     carry: CARRY.snap(),   // [content] the things you carried somewhere / broke (carry.js)
     home: (() => { try { return window.ZA_HOME ? window.ZA_HOME.snap() : null; } catch { return null; } })(),   // [content] the deadbolt, the phone's battery, your bed, the thermostat (act/homelife.js)
+    rides: (() => { try { return window.ZA_RIDES ? window.ZA_RIDES.snap() : null; } catch { return null; } })(),   // [w9] where you left the rides, the lawn you mowed (rides.js)
     wear: WARD.snap(),   // [content] your shoes (and where they are) and clothes (wardrobe.js)
     body: BODY.snap(),   // [life:body] bladder / tired / dirt / wet (body.js)
+    base: (() => { try { return window.ZA_BASE ? window.ZA_BASE.snap() : null; } catch { return null; } })(),   // [w9] generators, traps, base gear (base.js)
   };
   return JSON.parse(JSON.stringify(d));
 }
@@ -2127,8 +2131,10 @@ function applyRun(d) {
   SAFE.restore(d.safe);   // [content] your safehouse comes back (safehouse.js)
   CARRY.restore(d.carry);   // [content] the chairs, boxes, plates where you left them (carry.js)
   try { window.ZA_HOME && window.ZA_HOME.restore(d.home); } catch { }   // [content] (act/homelife.js)
+  try { window.ZA_RIDES && window.ZA_RIDES.restore(d.rides); } catch { }   // [w9] (rides.js)
   WARD.restore(d.wear);   // [content] your shoes and clothes (wardrobe.js)
   BODY.restore(d.body);   // [life:body] (body.js)
+  try { window.ZA_BASE && window.ZA_BASE.restore(d.base); } catch { }   // [w9] (base.js)
   // the story so far
   if (d.G.phase === 'outbreak') { if (MAPLE()) { startNews(); endNews(true, true); } else { G.phase = 'calm'; startMapNews(); endMapNews(true, true); } G.obT = G.t - (d.obElapsed || 0); }
   Object.assign(G, JSON.parse(JSON.stringify(d.G))); G.radioDone = !!d.radioDone; G.phase = d.G.phase === 'news' ? 'calm' : d.G.phase; if (G.phase === 'calm') G.hour = Math.min(G.hour, obHour() - 0.05);
@@ -3320,7 +3326,9 @@ function renderBag() {
   $('bagBody').innerHTML = pocket('main', 'MAIN COMPARTMENT', 'weapons · ammo · gear', weapons + items(['ammo9', 'shells', 'rifleAmmo', 'bolts', 'arrows', 'flares', 'battery', 'flashlight', 'lantern', 'bottle', 'molotov', 'firecracker', 'gascan']), '')
     + ARM.bagHtml(tile, pocket)   // [armor] the ARMOUR pocket
     + CRAFT.bagHtml()   // [content] the CRAFT tab
+    + (window.ZA_BASE ? window.ZA_BASE.bagHtml() : '')   // [w9] TRAPS & BASE GEAR (base.js)
     + WARD.bagHtml(tile, pocket)   // [content] the CLOTHES pocket (wardrobe.js)
+    + (window.ZA_OD && ZA_OD.bagHtml ? ZA_OD.bagHtml(tile, pocket, items) : '')   // [w9] [content] the OUTDOORS pocket: rod, watering can, seeds, fish, vegetables (outdoor.js)
     + pocket('food', 'FOOD POCKET', 'eat and drink', items(['beans', 'soup', 'chips', 'bar', 'apple', 'cereal', 'dates', 'bread', 'water', 'soda', 'juice']), 'Nothing to eat. Kitchens, pantries and fridges.')
     + pocket('med', 'MEDICINE POCKET', 'patch yourself up', items(['bandage', 'medkit', 'pills', 'antibiotics']), 'No medicine. Bathroom cabinets, the pharmacy, the ambulance.')
     + pocket('front', 'FRONT POCKET', 'phone · keys · notes', front, '');
@@ -3329,6 +3337,7 @@ function renderBag() {
   for (const b of $('bagBody').querySelectorAll('[data-gun]')) b.onclick = () => { equipGun(b.dataset.gun); renderBag(); };
   ARM.bindBag($('bagBody'), renderBag);   // [armor]
   CRAFT.bindBag($('bagBody'), renderBag);   // [content]
+  try { window.ZA_BASE && window.ZA_BASE.bindBag($('bagBody'), renderBag); } catch (e) { console.error('[base] bag', e); }   // [w9]
   for (const b of $('bagBody').querySelectorAll('[data-note]')) b.onclick = () => { showScreen(null); showNote(b.dataset.note, () => { openBag(); }); };
   $('bagPhone').onclick = () => { closeBag(); openPhone(); };
 }
@@ -3818,6 +3827,7 @@ function hud(dt) {
   $('objCh').textContent = calm && !MP ? 'PROLOGUE · ' + String(mapName()).toUpperCase() : calm ? 'PROLOGUE · SATURDAY' : `CHAPTER ${st2 + 1} · ${CH.title}`;
   oh += EV.objHTML();   // [content] side jobs + world events
   oh += SAFE.objHTML();   // [content] a raid on your safehouse
+  oh += CAMP.objHTML();   // [w9] the survivor camp: a job, a horde at the gate (camp.js)
   if (TOUCH) oh = touchWords(oh);
   if ($('objList')._h !== oh) { $('objList').innerHTML = oh; $('objList')._h = oh; document.documentElement.style.setProperty('--objB', Math.round($('obj').getBoundingClientRect().bottom) + 'px'); }
   // compass with where you're going on it
@@ -3835,6 +3845,7 @@ function hud(dt) {
   if (tg && tg[0]) { const a = Math.atan2(tg[0].x - P.s.pos.x, tg[0].z - P.s.pos.z), rel = wrapPi(a - G.camYaw), d = Math.hypot(tg[0].x - P.s.pos.x, tg[0].z - P.s.pos.z); if (Math.abs(rel) < 1.4) ch += `<span class="m" style="left:${clamp(hw - rel / 1.4 * hw, Math.max(70, cw * 0.3), Math.min(cw - 70, cw * 0.7))}px;white-space:nowrap">▼ ${tg[1]} ${d.toFixed(0)}m</span>`; }
   ch += EV.compassHTML(P.s.pos, G.camYaw, cw);   // [content]
   ch += SAFE.compassHTML(P.s.pos, G.camYaw, cw);   // [content] ⚑ your safehouse
+  ch += CAMP.compassHTML(P.s.pos, G.camYaw, cw);   // [w9] ⛺ the survivor camp once found (camp.js)
   $('compass').innerHTML = ch;
   // weapon
   const A = P.arms;

@@ -324,12 +324,15 @@ export function dress(s, look, local = false) {
     const wet = look.wet || 0, mud = look.mud || 0, blood = look.blood || 0, T = look.top && TOPS[look.top];
     // the top: ours, or the look's own; wet goes darker, then mud and blood
     if (R.base.topU && R.base.top) {
-      const c = T ? hexV(T.col) : R.base.top.clone();
-      c.multiplyScalar(1 - (T && T.hood === 'rain' ? 0.08 : 0.32) * wet).lerp(MUD_V, mud * 0.18).lerp(BLOOD_V, blood * 0.5);
-      R.base.topU.lkA.value.copy(c);
-      if (R.base.topU.lkF) { if (R.base.lkF0 == null) R.base.lkF0 = R.base.topU.lkF.value; R.base.topU.lkF.value = T && T.hood !== 'rain' ? 1 : R.base.lkF0; }   /* [integ] the raincoat: the shirt and the light trims under it keep their own colour (only the jacket goes yellow) */   // (a coat is one colour right through: no shirt and waistcoat dyed yellow)
+      const TU = R.base.topU, rainR = T && T.hood === 'rain' && TU.lkR;   /* [w9] integration: the raincoat goes on over the outfit (looks.js lkR: just the jacket yellow) */
+      if (R.lastTop && !TU.lkA.value.equals(R.lastTop)) R.base.top = TU.lkA.value.clone();   /* [w9] the look's own colour changed since (a uniform, the jacket cosmetic): that's the base now */
+      const c = T && !rainR ? hexV(T.col) : R.base.top.clone();
+      c.multiplyScalar(1 - (T && !rainR ? (T.hood === 'rain' ? 0.08 : 0.32) : 0.32) * wet).lerp(MUD_V, mud * 0.18).lerp(BLOOD_V, blood * 0.5);
+      TU.lkA.value.copy(c); R.lastTop = c.clone();
+      if (TU.lkR) { if (rainR) { const y = hexV(T.col).multiplyScalar(1 - 0.08 * wet).lerp(MUD_V, mud * 0.18).lerp(BLOOD_V, blood * 0.5); TU.lkR.value.set(y.x, y.y, y.z, 1); } else TU.lkR.value.w = 0; }
+      if (R.base.topU.lkF) { if (R.base.lkF0 == null) R.base.lkF0 = R.base.topU.lkF.value; R.base.topU.lkF.value = T ? (T.hood !== 'rain' ? 1 : 0) : R.base.lkF0; }   /* [w9] integration: lkF 0 under the raincoat even on a survivor's look (theirs is 1: the whole top went yellow, shirt and all) */   /* [integ] the raincoat: the shirt and the light trims under it keep their own colour (only the jacket goes yellow) */   // (a coat is one colour right through: no shirt and waistcoat dyed yellow)
     }
-    if (R.base.botU && R.base.bot) { const u = R.base.botU.lkB || R.base.botU.lkA; u.value.copy(R.base.bot).multiplyScalar(1 - 0.3 * wet).lerp(MUD_V, mud * 0.62).lerp(BLOOD_V, blood * 0.22); }
+    if (R.base.botU && R.base.bot) { const u = R.base.botU.lkB || R.base.botU.lkA; if (R.lastBot && !u.value.equals(R.lastBot)) R.base.bot = u.value.clone(); /* [w9] */ u.value.copy(R.base.bot).multiplyScalar(1 - 0.3 * wet).lerp(MUD_V, mud * 0.62).lerp(BLOOD_V, blood * 0.22); R.lastBot = u.value.clone(); }
     for (const [o, w, r0] of R.mats) if (o.material && 'roughness' in o.material) o.material.roughness = clamp(w === 'top' && T ? T.rough * (1 - 0.3 * wet) : r0 * (1 - 0.42 * wet), 0.08, 1);
     // the feet
     const fw = R.m.fw;

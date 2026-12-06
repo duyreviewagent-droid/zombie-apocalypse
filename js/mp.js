@@ -177,6 +177,7 @@ export function update(dt) {
   coopStep(dt);   // [content] carrying, gestures, votes
   if (X.G.state === 'title' && !reloading && !NET.isOnline() && NET.pendingLink() && !NET.lobbyOpen()) NET.linkJoin();   // [content] opened from an invite link: straight into that room
   if ((micFitT -= dt) <= 0) { micFitT = 0.5; micFit(); }   // [content]
+  { const P2 = window.ZA && window.ZA.MP2; if (P2 && P2.post) try { P2.post(dt); } catch (e) { console.warn(e); } }   /* [w9] mpmodes2.js: the podium, drawn after the game's render */
 }
 /* [content] a small desktop window (1000×620): the MIC OFF pill (voice.js, bottom-right) sat on hotbar slots 5–6 — it goes up
    above the slots (and anything else down there) instead */
@@ -254,6 +255,7 @@ function onEvent(e) {
     case 'stage': if (isClient() && e.stage > (e.prev ?? 0)) { G.stage = e.prev ?? 0; X.setStage(e.stage, 0.3); } break;
     case 'shot': { const W = WEAPONS[e.w]; if (W && X.SND.gun && e.x != null) X.SND.gun(W.snd, V(e.x, 1.4, e.z)); break; }
     case 'kb': if (hooks.kb) hooks.kb(e); break;   /* [content] [life-kb] a friend's running water, steam, a lit burner, a fire (act/kitchen.js) */
+    case 'od': if (hooks.od) hooks.od(e); break;   /* [w9] [content] a friend's rod / float / catch / stringer, a lit fire, a garden bed, a picked bush (outdoor.js) */
     case 'secret': if (hooks.secret) hooks.secret(e); break;   /* [rand] a friend found a hidden sword / armour (act/secrets.js) */
     case 'home': if (hooks.home) hooks.home(e); break;   /* [content] a friend's light, curtains, lock, fan, bed (act/homelife.js) */
     case 'secretsKnown': { const n = (e.ids || []).length; if (n > 0 && opt('loot') !== 'individual') { const t = `Your friends already found ${n} secret stash${n === 1 ? '' : 'es'} — ${n === 1 ? 'it\'s' : 'they\'re'} empty now`; CHAT.system(t); X.toast(t, 'grey'); } break; }   /* [wave3] joined late: told what's already been found (net.js full sync) */
@@ -1078,6 +1080,7 @@ const _sh = V(), _sd = V(), _sc = V();
 // main.js updateCamera(), after the camera is placed: while you watch a friend, the camera is behind them instead.
 // You can still look round (drag / right-drag turns G.camYaw / camPitch as usual). true = the camera is ours this frame.
 export function specCam(camera, camPos, dt) {
+  { const P2 = window.ZA && window.ZA.MP2; if (P2 && P2.freeCam && P2.freeCam(camera, camPos, dt)) return true; }   /* [w9] mpmodes2.js: free cam */
   if (!TM.spec) return false;
   const p = NET.players().find(q => q.id === TM.spec.id), u = p && p.unit; if (!u || !u.s) return false;
   const G = X.G, s = u.s;
@@ -1122,6 +1125,7 @@ function boardTable() {
   return `<table><thead><tr><th>Survivor</th><th>Kills</th><th>Revives</th><th>Damage</th><th>Downs</th><th>zLux</th></tr></thead><tbody>${tr}</tbody></table>${mvp ? `<div class="ms">MVP · ${esc(mvp.name.replace(' (you)', ''))}${mvp.id === NET.localId ? ' — that\'s you!' : ''}</div>` : ''}`;
 }
 function boardRender() { if (!TM.ui || !TM.board) return; TM.ui.board.innerHTML = `<div class="hd">${TSVG(TI.team)}<h3>Team<small>${NET.roomCode() ? 'ROOM ' + esc(NET.roomCode()) + ' · ' : ''}${X.touch ? 'TAP ✕ TO CLOSE' : 'K OR ESC TO CLOSE'}</small></h3><button class="x" aria-label="Close">✕</button></div><div class="bd">${boardTable()}</div>`; }
+export const showBoard = v => boardShow(v);   /* [w9] mpmodes2.js: hold Tab */
 function boardShow(v) {
   if (v) { if (!on()) return; const ui = tmDom(); wheelClose(); giveClose(); TM.board = true; statsSend(true); boardRender(); ui.board.classList.add('show'); }
   else { if (!TM.board) return; TM.board = false; if (TM.ui) TM.ui.board.classList.remove('show'); }

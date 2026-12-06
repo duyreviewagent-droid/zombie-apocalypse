@@ -152,7 +152,8 @@ export default function setup(A) {
       R.slide = { x: px + 5, z: pz - 4.45, top: { x: px + 5, y: 1.53, z: pz - 3.3 } };
     }
     // ---- 47 · skateboards: on the home drive's apron, by the playground path, in front of the corner store
-    for (const [lx, lz, H, yaw] of [[8.0, 9.4, HOME, 0.4], [-1.6, 3.2, null, 2.2], [3.5, 6.6, 'store', -0.6]]) {
+    /* [w9] integration: the boards are rides now (rides.js: ollies, grinds, the others see you) — same three places, so none here */
+    for (const [lx, lz, H, yaw] of []) {
       let x, z;
       if (H === HOME) [x, z] = HL(HOME, lx, lz); else if (H === 'store') { x = 20 + lx; z = -17 + lz; } else { x = -20 + lx; z = -17 + lz; }
       R.skates.push({ x, z, yaw, y: 0, home: { x, z, yaw } });

@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { Soldier, clamp, lerp, damp, wrapPi, dampAngle } from './soldier.js';
 import * as MODES from './mpmodes.js';
+import * as MODES2 from './mpmodes2.js';   // [w9] vehicle race, king of the hill, trade, free cam, podium
 import * as TX from './tex.js';   // [content] round 3: the game's own surfaces (grass, sand, rock, crates, canvas)   // [content] the online game modes (it runs itself once started here)
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -25,7 +26,7 @@ const THEMES = new Map();     // map id -> built theme (kept: switching back is 
 const chars = () => (X.characters ? X.characters() : []);
 
 export function init(ctx) { X = ctx.X; NET = ctx.NET; CHAT = ctx.CHAT; VOICE = ctx.VOICE; NET.on('state', m => { if (L.on && m.d && m.d.lb) remoteIn(m.from, m.d.lb); if (L.on && m.d && m.d.lbb) ballIn(m.d.lbb); if (L.on && m.d && m.d.lbd) dartIn(m.d.lbd); if (L.on && m.d && m.d.lbr) shotIn(m.d.lbr, false); });   /* [content] + the hoop's balls, darts, the bottle range */
-  try { MODES.init({ X, CHAT }); } catch (e) { console.error(e); } }
+  try { MODES.init({ X, CHAT }); } catch (e) { console.error(e); } try { MODES2.init({ X, CHAT }); } catch (e) { console.error(e); } /* [w9] */ }
 export const active = () => L.on;
 
 // ---------------------------------------------------------------- in / out
